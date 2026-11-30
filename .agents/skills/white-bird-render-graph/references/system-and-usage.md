@@ -174,7 +174,7 @@ constructor column names the generated `graph.<constructor>()`.
 | `RTTriggeredVK` | task `trigger` option | — | Records its child on triggered or enabled frames |
 | `RTToggleVK` | task `toggle` option | — | Records its child while enabled |
 
-Types without a constructor are created with `graph.task(type, params, options?)`, whose params name no resource. Compute tasks default to `GRAPHICS`; graphics
+Types without a constructor are created with `task.custom(type, params, options?)`, whose params name no resource. Compute tasks default to `GRAPHICS`; graphics
 tasks always run on graphics. Prefer an existing type before adding one.
 
 ## Debug output

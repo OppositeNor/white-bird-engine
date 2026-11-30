@@ -26,7 +26,9 @@ local sort = require("rend_graph_utils.sort")
 
 local type wbe = require("wbe")
 local type voxel = require("rend_graph_utils.features.voxel")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 
 local record voxel_svo
     -- The subgraph injects radiance from the target's reflective-shadow-map slots.
@@ -37,26 +39,26 @@ voxel_svo.injects_radiance = true
 
 -- The subgraph's tasks, by role. The publication lists are empty in the atomic implementation.
 local record Tasks
-    frame_begin: graph.Task
-    reset: graph.Task
-    build: graph.Task
-    build_double_sided: graph.Task
-    static_publication: {graph.Task}
-    static_deferred: graph.Task
-    clear_dynamic: graph.Task
-    dynamic: {graph.Task}
-    dynamic_publication: {graph.Task}
-    capture_pre_deferred_debug: graph.Task
-    dynamic_deferred: graph.Task
-    occupancy_injection: graph.Task
-    occupancy_propagation: graph.Task
-    reset_radiance_index: graph.Task
-    radiance_injection: graph.Task
-    setup_debug_draw: graph.Task
-    find_debug_draw_nodes: graph.Task
-    debug_draw: graph.Task
-    pre_deferred_debug_draw: graph.Task
-    radiance_sort: graph.Task
+    frame_begin: task.Task
+    reset: task.Task
+    build: task.Task
+    build_double_sided: task.Task
+    static_publication: {task.Task}
+    static_deferred: task.Task
+    clear_dynamic: task.Task
+    dynamic: {task.Task}
+    dynamic_publication: {task.Task}
+    capture_pre_deferred_debug: task.Task
+    dynamic_deferred: task.Task
+    occupancy_injection: task.Task
+    occupancy_propagation: task.Task
+    reset_radiance_index: task.Task
+    radiance_injection: task.Task
+    setup_debug_draw: task.Task
+    find_debug_draw_nodes: task.Task
+    debug_draw: task.Task
+    pre_deferred_debug_draw: task.Task
+    radiance_sort: task.Task
 end
 
 -- The subgraph under construction, shared by the build steps.
@@ -66,13 +68,13 @@ local record Builder
     -- Whether this is the pass-published implementation, rather than the atomic one.
     pass_published: boolean
     -- The resources the shaders use, by the names they reflect.
-    buffers: {string:graph.Resource}
-    color: graph.Resource
-    depth: graph.Resource
-    static_mesh: graph.Resource
-    dynamic_mesh: graph.Resource
-    compute_pipelines: {string:graph.Resource}
-    graphics_pipelines: {string:graph.Resource}
+    buffers: {string:res.Resource}
+    color: res.Resource
+    depth: res.Resource
+    static_mesh: res.Resource
+    dynamic_mesh: res.Resource
+    compute_pipelines: {string:res.Resource}
+    graphics_pipelines: {string:res.Resource}
     -- The render area of the construction rasterization.
     extent: wbe.RendExtent2DParamsVK
     tasks: Tasks
@@ -91,16 +93,16 @@ end
 -- The application's buffers, the scratch buffers, and the enclosing graph's camera and lights, by the names the shaders
 -- reflect. Each frame's dynamic clear (and the static reset) empties the dynamic nodes' range and the deferred lists before
 -- the construction fills them, and the pre-deferred capture rewrites its copies before the debug draw reads them.
-local function create_buffers(parameters: wbe.SVORecipeParams): {string:graph.Resource}
-    local buffers: {string:graph.Resource} = {}
+local function create_buffers(parameters: wbe.SVORecipeParams): {string:res.Resource}
+    local buffers: {string:res.Resource} = {}
     for _, id in ipairs({ "svo_info", "svo_node_buffer", "svo_leaf_buffer", "svo_debug_draw_index_buffer",
         "svo_debug_draw_indirect_buffer", "svo_pre_deferred_debug_draw_indirect_buffer", "svo_debug_draw_settings",
         "svo_debug_draw_solid_index_buffer", "gbuffer_camera_info", "spot_light_infos" }) do
-        buffers[id] = graph.import(id)
+        buffers[id] = res.import(id)
     end
     local sizes = parameters.buffer_sizes
     local function scratch(name: string, size: integer)
-        buffers[name] = graph.storage_buffer({ name = name, size = size })
+        buffers[name] = res.storage_buffer({ name = name, size = size })
     end
     scratch("svo_deferred_list_ping", sizes.deferred_list)
     scratch("svo_deferred_list_pong", sizes.deferred_list)
@@ -120,8 +122,8 @@ local function create_buffers(parameters: wbe.SVORecipeParams): {string:graph.Re
 end
 
 -- Bindings of the named shader resources to the buffers of the same names.
-local function bind_named(builder: Builder, names: {string}): {string:graph.Resource}
-    local result: {string:graph.Resource} = {}
+local function bind_named(builder: Builder, names: {string}): {string:res.Resource}
+    local result: {string:res.Resource} = {}
     for _, name in ipairs(names) do
         local buffer = builder.buffers[name]
         if buffer == nil then
@@ -150,37 +152,37 @@ local PRE_DEFERRED_DRAW = { "gbuffer_camera_info", "svo_leaf_buffer", "svo_node_
     "svo_pre_deferred_debug_list_buffer" }
 
 -- The compute pipelines, registered from the shaders of their keys when a task names them.
-local function make_compute_pipelines(parameters: wbe.SVORecipeParams): {string:graph.Resource}
+local function make_compute_pipelines(parameters: wbe.SVORecipeParams): {string:res.Resource}
     local prefix = parameters.shader_prefix
     local dynamic_prefix = parameters.dynamic_shader_prefix
     return {
-        reset = graph.shader_compute_pipeline(prefix .. "_reset_shader"),
-        clear_dynamic = graph.shader_compute_pipeline(dynamic_prefix .. "_clear_shader"),
-        static_ping = graph.shader_compute_pipeline(prefix .. "_build_deferred_propagation_pong_write_shader"),
-        static_pong = graph.shader_compute_pipeline(prefix .. "_build_deferred_propagation_ping_write_shader"),
-        dynamic_ping = graph.shader_compute_pipeline(dynamic_prefix .. "_build_deferred_propagation_pong_write_shader"),
-        dynamic_pong = graph.shader_compute_pipeline(dynamic_prefix .. "_build_deferred_propagation_ping_write_shader"),
-        static_publication = graph.shader_compute_pipeline("svo_2_update_states_shader"),
-        dynamic_publication = graph.shader_compute_pipeline("svo_2_dynamic_update_states_shader"),
-        reset_ping = graph.shader_compute_pipeline("svo_deferred_count_reset_shader"),
-        reset_pong = graph.shader_compute_pipeline("svo_deferred_count_reset_shader", "reset_ping_count"),
-        capture_pre_deferred_debug = graph.shader_compute_pipeline("svo_pre_deferred_debug_capture_shader"),
-        setup_debug_draw = graph.shader_compute_pipeline("svo_debug_draw_setup_shader"),
-        find_debug_draw_nodes = graph.shader_compute_pipeline("svo_debug_draw_find_nodes_shader"),
-        occupancy_injection = graph.shader_compute_pipeline("svogi_occupancy_injection"),
-        occupancy_propagation = graph.shader_compute_pipeline("svogi_occupancy_propagation"),
-        radiance_injection = graph.shader_compute_pipeline("svogi_radiance_injection"),
+        reset = res.shader_compute_pipeline(prefix .. "_reset_shader"),
+        clear_dynamic = res.shader_compute_pipeline(dynamic_prefix .. "_clear_shader"),
+        static_ping = res.shader_compute_pipeline(prefix .. "_build_deferred_propagation_pong_write_shader"),
+        static_pong = res.shader_compute_pipeline(prefix .. "_build_deferred_propagation_ping_write_shader"),
+        dynamic_ping = res.shader_compute_pipeline(dynamic_prefix .. "_build_deferred_propagation_pong_write_shader"),
+        dynamic_pong = res.shader_compute_pipeline(dynamic_prefix .. "_build_deferred_propagation_ping_write_shader"),
+        static_publication = res.shader_compute_pipeline("svo_2_update_states_shader"),
+        dynamic_publication = res.shader_compute_pipeline("svo_2_dynamic_update_states_shader"),
+        reset_ping = res.shader_compute_pipeline("svo_deferred_count_reset_shader"),
+        reset_pong = res.shader_compute_pipeline("svo_deferred_count_reset_shader", "reset_ping_count"),
+        capture_pre_deferred_debug = res.shader_compute_pipeline("svo_pre_deferred_debug_capture_shader"),
+        setup_debug_draw = res.shader_compute_pipeline("svo_debug_draw_setup_shader"),
+        find_debug_draw_nodes = res.shader_compute_pipeline("svo_debug_draw_find_nodes_shader"),
+        occupancy_injection = res.shader_compute_pipeline("svogi_occupancy_injection"),
+        occupancy_propagation = res.shader_compute_pipeline("svogi_occupancy_propagation"),
+        radiance_injection = res.shader_compute_pipeline("svogi_radiance_injection"),
     }
 end
 
 -- The graphics pipelines. The constructions rasterize without attachments; the tree draws draw the cubes' edges, or their
 -- faces in the solid styles, onto the target.
-local function make_graphics_pipelines(parameters: wbe.SVORecipeParams, target: voxel.Target): {string:graph.Resource}
-    local function construction_pipeline(key: string): graph.Resource
-        return graph.graphics_pipeline(key, { pipeline = key })
+local function make_graphics_pipelines(parameters: wbe.SVORecipeParams, target: voxel.Target): {string:res.Resource}
+    local function construction_pipeline(key: string): res.Resource
+        return res.graphics_pipeline(key, { pipeline = key })
     end
-    local function overlay_pipeline(key: string, topology: wbe.PrimitiveTopologyVK): graph.Resource
-        return graph.graphics_pipeline(key, {
+    local function overlay_pipeline(key: string, topology: wbe.PrimitiveTopologyVK): res.Resource
+        return res.graphics_pipeline(key, {
             pipeline = key,
             color_formats = { target.color_format },
             depth_format = target.depth_format,
@@ -201,18 +203,18 @@ local function make_graphics_pipelines(parameters: wbe.SVORecipeParams, target: 
 end
 
 -- A single-dispatch compute task on compute_1, bound to the named buffers.
-local function compute(builder: Builder, task_name: string, pipeline: graph.Resource,
-    group_count_x: integer, names: {string}): graph.Task
-    local params: graph.RTParamsRunComputePipelineVK =
+local function compute(builder: Builder, task_name: string, pipeline: res.Resource,
+    group_count_x: integer, names: {string}): task.Task
+    local params: task.RTParamsRunComputePipelineVK =
         { pipeline = pipeline, group_count_x = group_count_x, queue_family = "compute_1" }
-    return graph.compute(params, { name = task_name, bindings = bind_named(builder, names) })
+    return task.compute(params, { name = task_name, bindings = bind_named(builder, names) })
 end
 
 -- A construction pass rasterizing one part of a mesh into the SVO.
-local function construction(builder: Builder, task_name: string, mesh: graph.Resource, pipeline: graph.Resource,
-    mesh_part: wbe.MeshPartVK, transform: graph.Resource, load_existing: boolean): graph.Task
+local function construction(builder: Builder, task_name: string, mesh: res.Resource, pipeline: res.Resource,
+    mesh_part: wbe.MeshPartVK, transform: res.Resource, load_existing: boolean): task.Task
     local load_op: wbe.AttachmentLoadOpVK = load_existing and "load" or "clear"
-    local params: graph.RTParamsGraphicsDrawMeshVK = {
+    local params: task.RTParamsGraphicsDrawMeshVK = {
         mesh = mesh,
         pipeline = { default = pipeline },
         parts = { mesh_part },
@@ -221,12 +223,12 @@ local function construction(builder: Builder, task_name: string, mesh: graph.Res
         color_load_op = load_op,
         depth_load_op = load_op,
     }
-    return graph.draw_mesh(params, { name = task_name, bindings = bind_named(builder, CONSTRUCTION) })
+    return task.draw_mesh(params, { name = task_name, bindings = bind_named(builder, CONSTRUCTION) })
 end
 
 -- The deferred construction after rasterization. Rasterization allocates depth one's children; every propagation round
 -- publishes one further level, and an extra retry consumes leaf occupancy and drains the remaining deferred entries.
-local function deferred_construction(builder: Builder, task_name: string, is_dynamic: boolean): graph.Task
+local function deferred_construction(builder: Builder, task_name: string, is_dynamic: boolean): task.Task
     local parameters = builder.parameters
     local pipelines = builder.compute_pipelines
     local ping = is_dynamic and pipelines.dynamic_ping or pipelines.static_ping
@@ -235,7 +237,7 @@ local function deferred_construction(builder: Builder, task_name: string, is_dyn
         local publication = is_dynamic and pipelines.dynamic_publication or pipelines.static_publication
         local publication_group_count =
             is_dynamic and parameters.dynamic_publication_group_count or parameters.static_publication_group_count
-        local dispatches: {graph.RTParamsComputeDispatchVK} = {}
+        local dispatches: {task.RTParamsComputeDispatchVK} = {}
         for iteration = 0, parameters.max_depth - 1 do
             local write_pong = iteration % 2 == 0
             dispatches[#dispatches + 1] = {
@@ -244,11 +246,11 @@ local function deferred_construction(builder: Builder, task_name: string, is_dyn
             dispatches[#dispatches + 1] = { pipeline = write_pong and ping or pong, group_count_x = parameters.deferred_dispatch_group_count }
             dispatches[#dispatches + 1] = { pipeline = publication, group_count_x = publication_group_count }
         end
-        local params: graph.RTParamsRunComputePipelinesSequentialVK = { dispatches = dispatches, queue_family = "compute_1" }
-        return graph.compute_sequential(params, { name = task_name, bindings = bind_named(builder, DEFERRED_CONSTRUCTION) })
+        local params: task.RTParamsRunComputePipelinesSequentialVK = { dispatches = dispatches, queue_family = "compute_1" }
+        return task.compute_sequential(params, { name = task_name, bindings = bind_named(builder, DEFERRED_CONSTRUCTION) })
     end
     -- A single raster pass can leave contenders at any depth; allow one retry per tree level.
-    local params: graph.RTParamsPingPongVK = {
+    local params: task.RTParamsPingPongVK = {
         ping_pipeline = ping,
         pong_pipeline = pong,
         iterations = parameters.max_depth,
@@ -257,27 +259,27 @@ local function deferred_construction(builder: Builder, task_name: string, is_dyn
         pong_prefix_pipeline = pipelines.reset_pong,
         queue_family = "compute_1",
     }
-    return graph.ping_pong(params, { name = task_name, bindings = bind_named(builder, DEFERRED_CONSTRUCTION) })
+    return task.ping_pong(params, { name = task_name, bindings = bind_named(builder, DEFERRED_CONSTRUCTION) })
 end
 
 -- An indexed indirect overlay drawn on the target's color and depth while its toggle is enabled.
-local function overlay(builder: Builder, task_name: string, pipeline: graph.Resource, indirect_buffer: graph.Resource,
-    names: {string}, toggle: wbe.RendRecipeToggleVK): graph.Task
-    local params: graph.RTParamsRunGraphicsPipelineIndirectVK = {
+local function overlay(builder: Builder, task_name: string, pipeline: res.Resource, indirect_buffer: res.Resource,
+    names: {string}, toggle: wbe.RendRecipeToggleVK): task.Task
+    local params: task.RTParamsRunGraphicsPipelineIndirectVK = {
         pipeline = pipeline,
         index_buffer = builder.buffers.svo_debug_draw_index_buffer,
         indirect_buffer = indirect_buffer,
         color_load_op = "load",
         depth_load_op = "load",
     }
-    local task = graph.draw_indirect(params, {
+    local overlay = task.draw_indirect(params, {
         name = task_name,
         bindings = bind_named(builder, names),
         toggle = toggle,
     })
-    task:color_target(0, builder.color)
-    task:depth_target(builder.depth)
-    return task
+    overlay:color_target(0, builder.color)
+    overlay:depth_target(builder.depth)
+    return overlay
 end
 
 -- The frame-begin barrier and the static scene, built once into the shared buffers unless the application rebuilds it
@@ -287,8 +289,8 @@ local function add_static_construction(builder: Builder)
     local tasks = builder.tasks
     local static_build = parameters.static_build
     -- The frame-begin barrier orders this frame's SVO mutation after the previous frame's consumers.
-    local barrier_params: graph.RTParamsFullMemoryBarrierVK = { resource = builder.buffers.svo_info }
-    tasks.frame_begin = graph.full_memory_barrier(barrier_params, { name = "svo_frame_begin" })
+    local barrier_params: task.RTParamsFullMemoryBarrierVK = { resource = builder.buffers.svo_info }
+    tasks.frame_begin = task.full_memory_barrier(barrier_params, { name = "svo_frame_begin" })
     tasks.reset = compute(builder, "reset_svo", builder.compute_pipelines.reset, parameters.reset_group_count, CLEAR)
     tasks.reset.trigger = static_build
     local pipeline = builder.graphics_pipelines.static_construction
@@ -338,7 +340,7 @@ local function add_svogi_injection(builder: Builder)
     local buffers = builder.buffers
     local pipelines = builder.compute_pipelines
     local tasks = builder.tasks
-    local occupancy_injection_params: graph.RTParamsRunComputePipelineVK = {
+    local occupancy_injection_params: task.RTParamsRunComputePipelineVK = {
         pipeline = pipelines.occupancy_injection,
         group_count_x = parameters.occupancy_injection_group_count_x,
         group_count_y = parameters.occupancy_injection_group_count_y,
@@ -346,11 +348,11 @@ local function add_svogi_injection(builder: Builder)
     }
     local occupancy_bindings = bind_named(builder, OCCUPANCY)
     occupancy_bindings.atlas = buffers.svogi_occupancy_buffer
-    tasks.occupancy_injection = graph.compute(occupancy_injection_params, {
+    tasks.occupancy_injection = task.compute(occupancy_injection_params, {
         name = "inject_svogi_occupancy",
         bindings = occupancy_bindings,
     })
-    local propagation_dispatches: {graph.RTParamsComputeDispatchVK} = {}
+    local propagation_dispatches: {task.RTParamsComputeDispatchVK} = {}
     for child_depth = parameters.max_depth - 1, 2, -1 do
         propagation_dispatches[#propagation_dispatches + 1] = {
             pipeline = pipelines.occupancy_propagation,
@@ -358,17 +360,17 @@ local function add_svogi_injection(builder: Builder)
             push_constants = { child_depth = child_depth },
         }
     end
-    local propagation_params: graph.RTParamsRunComputePipelinesSequentialVK =
+    local propagation_params: task.RTParamsRunComputePipelinesSequentialVK =
         { dispatches = propagation_dispatches, queue_family = "compute_1" }
-    tasks.occupancy_propagation = graph.compute_sequential(propagation_params, {
+    tasks.occupancy_propagation = task.compute_sequential(propagation_params, {
         name = "propagate_svogi_occupancy",
         bindings = occupancy_bindings,
     })
     -- The radiance index buffer is a GPU vector, whose element byte size shares the deferred lists' count element; the
     -- pong list's count reset clears it.
-    local reset_radiance_index_params: graph.RTParamsRunComputePipelineVK =
+    local reset_radiance_index_params: task.RTParamsRunComputePipelineVK =
         { pipeline = pipelines.reset_ping, queue_family = "compute_1" }
-    tasks.reset_radiance_index = graph.compute(reset_radiance_index_params, {
+    tasks.reset_radiance_index = task.compute(reset_radiance_index_params, {
         name = "reset_svogi_radiance_index",
         bindings = { svo_deferred_list_pong = buffers.svogi_radiance_index_buffer },
     })
@@ -376,11 +378,11 @@ local function add_svogi_injection(builder: Builder)
     radiance_bindings.index_buffer = buffers.svogi_radiance_index_buffer
     radiance_bindings.staged_buffer = buffers.svogi_radiance_staged_buffer
     -- The slots and the shadow sampler belong to the enclosing graph, so the subgraph reaches them through ports.
-    radiance_bindings.shadow_sampler = graph.port("shadow_sampler")
+    radiance_bindings.shadow_sampler = res.port("shadow_sampler")
     for slot in pairs(builder.target.rsm_slots) do
-        radiance_bindings[slot] = graph.port(slot)
+        radiance_bindings[slot] = res.port(slot)
     end
-    tasks.radiance_injection = graph.compute({
+    tasks.radiance_injection = task.compute({
         pipeline = pipelines.radiance_injection,
         group_count_x = parameters.radiance_injection_group_count,
         group_count_y = parameters.radiance_injection_group_count,
@@ -426,25 +428,25 @@ local function add_debug_views(builder: Builder)
     tasks.find_debug_draw_nodes.toggle = toggles.tree_view
     -- One multiplexer of every style and coloring, whose branches share the indirect command and the targets. The solid
     -- styles index the cube's faces.
-    local tree_draw_branches: {graph.Task} = {}
+    local tree_draw_branches: {task.Task} = {}
     for _, branch in ipairs({
         { pipeline = pipelines.tree_draw_wireframe, index_buffer = buffers.svo_debug_draw_index_buffer },
         { pipeline = pipelines.tree_draw_solid, index_buffer = buffers.svo_debug_draw_solid_index_buffer },
         { pipeline = pipelines.tree_draw_wireframe_occupancy, index_buffer = buffers.svo_debug_draw_index_buffer },
         { pipeline = pipelines.tree_draw_solid_occupancy, index_buffer = buffers.svo_debug_draw_solid_index_buffer },
     }) do
-        local params: graph.RTParamsRunGraphicsPipelineIndirectVK = {
+        local params: task.RTParamsRunGraphicsPipelineIndirectVK = {
             pipeline = branch.pipeline,
             index_buffer = branch.index_buffer,
             indirect_buffer = buffers.svo_debug_draw_indirect_buffer,
             color_load_op = "load",
             depth_load_op = "load",
         }
-        tree_draw_branches[#tree_draw_branches + 1] = graph.draw_indirect(params, { name = "tree_draw_" .. #tree_draw_branches })
+        tree_draw_branches[#tree_draw_branches + 1] = task.draw_indirect(params, { name = "tree_draw_" .. #tree_draw_branches })
             :color_target(0, builder.color):depth_target(builder.depth)
     end
     -- The occupancy branches also read the occupancy.
-    tasks.debug_draw = graph.multiplex({
+    tasks.debug_draw = task.multiplex({
         name = "run_svo_debug_draw",
         branches = tree_draw_branches,
         select = toggles.tree_draw,
@@ -456,11 +458,11 @@ local function add_debug_views(builder: Builder)
 end
 
 -- The tasks of every part, concatenated in order.
-local function sequence(...: {graph.Task}): {graph.Task}
-    local result: {graph.Task} = {}
+local function sequence(...: {task.Task}): {task.Task}
+    local result: {task.Task} = {}
     for _, part in ipairs({ ... }) do
-        for _, task in ipairs(part) do
-            result[#result + 1] = task
+        for _, overlay in ipairs(part) do
+            result[#result + 1] = overlay
         end
     end
     return result
@@ -519,13 +521,13 @@ local function connect_tasks(builder: Builder)
 end
 
 -- The SVO as a subgraph task named name, whose overlays draw on its `color` and `depth` ports, bound to the target's.
-function voxel_svo.subgraph(name: string, parameters: wbe.SVORecipeParams, target: voxel.Target): graph.Task
+function voxel_svo.subgraph(name: string, parameters: wbe.SVORecipeParams, target: voxel.Target): task.Task
     local pass_published = is_pass_published(parameters)
     local buffers = create_buffers(parameters)
-    local color = graph.port("color")
-    local depth = graph.port("depth")
-    local static_mesh = graph.mesh("static_mesh")
-    local dynamic_mesh = graph.mesh("dynamic_mesh")
+    local color = res.port("color")
+    local depth = res.port("depth")
+    local static_mesh = res.mesh("static_mesh")
+    local dynamic_mesh = res.mesh("dynamic_mesh")
     local builder: Builder = {
         parameters = parameters,
         target = target,
@@ -545,7 +547,7 @@ function voxel_svo.subgraph(name: string, parameters: wbe.SVORecipeParams, targe
     add_svogi_injection(builder)
     add_debug_views(builder)
     connect_tasks(builder)
-    local ports: {string:graph.Resource} = {
+    local ports: {string:res.Resource} = {
         color = target.color_target,
         depth = target.depth_target,
         shadow_sampler = target.shadow_sampler,
@@ -554,7 +556,7 @@ function voxel_svo.subgraph(name: string, parameters: wbe.SVORecipeParams, targe
         ports[slot] = resource
     end
     local tasks = builder.tasks
-    return graph.subgraph({
+    return task.subgraph({
         name = name,
         tasks = sequence({ tasks.frame_begin, tasks.reset, tasks.build, tasks.build_double_sided }, tasks.static_publication,
             { tasks.static_deferred, tasks.clear_dynamic }, tasks.dynamic, tasks.dynamic_publication, {

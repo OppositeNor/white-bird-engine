@@ -19,43 +19,45 @@
 -- `light_billboard_info` buffers.
 
 local type wbe = require("wbe")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 
 local exports = {}
 
 function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {string:any}): wbe.RendGraphRecipeVK
-    local swap_chain = graph.import("swap_chain")
+    local swap_chain = res.import("swap_chain")
     local shadow_extent: wbe.RendExtent2DParamsVK = { width = context.shadow_extent.width, height = context.shadow_extent.height }
 
-    local mesh = graph.mesh("static_mesh", { mesh = "sponza.mesh" })
+    local mesh = res.mesh("static_mesh", { mesh = "sponza.mesh" })
     local function pipeline(key: string, pipeline_key: string, color_format: wbe.ImageFormatVK,
-        depth_format?: wbe.ImageFormatVK): graph.Resource
-        return graph.graphics_pipeline(key, {
+        depth_format?: wbe.ImageFormatVK): res.Resource
+        return res.graphics_pipeline(key, {
             pipeline = pipeline_key,
             color_formats = { color_format },
             depth_format = depth_format,
         })
     end
 
-    local shadow_depth = graph.image({
+    local shadow_depth = res.image({
         name = "shadowmap_depth",
         usage = "image_depth_target",
         format = context.shadow_depth_format,
         extent = shadow_extent,
     }):view()
-    local shadow_color = graph.image({
+    local shadow_color = res.image({
         name = "shadowmap_color",
         usage = "image_rend_target",
         format = context.shadow_color_format,
         extent = shadow_extent,
     }):view()
-    local depth = graph.image({ name = "sponza_depth", usage = "image_depth_target", format = context.depth_format }):view()
+    local depth = res.image({ name = "sponza_depth", usage = "image_depth_target", format = context.depth_format }):view()
 
     -- The masked passes load what the opaque pass of their targets wrote.
-    local function draw(name: string, pipeline_handle: graph.Resource, part: wbe.MeshPartVK, load: boolean,
-        extent: wbe.RendExtent2DParamsVK, bindings: {string:graph.Resource}): graph.Task
+    local function draw(name: string, pipeline_handle: res.Resource, part: wbe.MeshPartVK, load: boolean,
+        extent: wbe.RendExtent2DParamsVK, bindings: {string:res.Resource}): task.Task
         local load_op: wbe.AttachmentLoadOpVK = load and "load" or "clear"
-        return graph.draw_mesh({
+        return task.draw_mesh({
             mesh = mesh,
             pipeline = { default = pipeline_handle },
             parts = { part },
@@ -65,7 +67,7 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
             depth_load_op = load_op,
         }, { name = name, bindings = bindings })
     end
-    local shadow_bindings = { shadow_light_info = graph.import("shadow_light_info") }
+    local shadow_bindings = { shadow_light_info = res.import("shadow_light_info") }
     local shadow_opaque = draw("draw_shadow_map_opaque", pipeline("forward_sponza_shadow_opaque", "shadowmap_spot",
         context.shadow_color_format, context.shadow_depth_format), "opaque", false, shadow_extent, shadow_bindings)
         :color_target(0, shadow_color):depth_target(shadow_depth)
@@ -74,10 +76,10 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
         :color_target(0, shadow_color):depth_target(shadow_depth)
     local main_bindings = {
         shadowmap = shadow_depth,
-        shadow_sampler = graph.clamp_to_edge_sampler({ name = "shadow_sampler" }),
-        camera_info = graph.import("camera_info"),
-        spot_light_info = graph.import("spot_light_info"),
-        spot_light_count = graph.import("spot_light_count"),
+        shadow_sampler = res.clamp_to_edge_sampler({ name = "shadow_sampler" }),
+        camera_info = res.import("camera_info"),
+        spot_light_info = res.import("spot_light_info"),
+        spot_light_count = res.import("spot_light_count"),
     }
     local main_opaque = draw("draw_main_opaque", pipeline("forward_sponza_main_opaque", "forward_cook_torrance_pbr",
         context.swap_chain_format, context.depth_format), "opaque", false, nil, main_bindings)
@@ -85,19 +87,19 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
     local main_masked = draw("draw_main_masked", pipeline("forward_sponza_main_masked", "forward_cook_torrance_pbr_masked",
         context.swap_chain_format, context.depth_format), "masked", true, nil, main_bindings)
         :color_target(0, swap_chain):depth_target(depth)
-    local light_billboard_params: graph.RTParamsRunGraphicsPipelineVK = {
+    local light_billboard_params: task.RTParamsRunGraphicsPipelineVK = {
         pipeline = pipeline("light_billboard_pipeline", "billboard_face_camera_pipeline", context.swap_chain_format),
         color_load_op = "load",
         draw_vertex_count = 6,
     }
-    local light_billboard = graph.draw(light_billboard_params, {
+    local light_billboard = task.draw(light_billboard_params, {
         name = "draw_light_billboard",
         bindings = {
-            gbuffer_camera_info = graph.import("gbuffer_camera_info"),
-            light_billboard_info = graph.import("light_billboard_info"),
+            gbuffer_camera_info = res.import("gbuffer_camera_info"),
+            light_billboard_info = res.import("light_billboard_info"),
             -- The billboard texture is registered on the graph, which binds the registered view for its import.
-            light_billboard_texture = graph.registered_image("light_billboard_texture", { texture = "spot_light_billboard" }),
-            light_billboard_sampler = graph.clamp_to_edge_sampler({ name = "light_billboard_sampler" }),
+            light_billboard_texture = res.registered_image("light_billboard_texture", { texture = "spot_light_billboard" }),
+            light_billboard_sampler = res.clamp_to_edge_sampler({ name = "light_billboard_sampler" }),
         },
     }):color_target(0, swap_chain)
 

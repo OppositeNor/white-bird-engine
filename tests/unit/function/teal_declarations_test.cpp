@@ -60,23 +60,29 @@ TEST(WBETealDeclarationsTest, DeclaresTheScriptTypesOfTheTestExecutablesInTestTa
 }
 
 TEST(WBETealDeclarationsTest, GeneratesTheGraphConstructorsOfTheNamedRendTasks) {
-    const std::string declarations = read_declarations("rend_graph_utils/rend_graph.tl");
+    const std::string declarations = read_declarations("rend_graph_utils/task_types.tl");
     const std::string constructors = read_declarations("rend_graph_utils/rend_graph_tasks.tl");
-    // The shared API owns the authoring types and module functions; the installer depends only on those declarations.
-    // There is no graph instance: tasks are free-standing like resources.
-    EXPECT_NE(declarations.find("    record Resource\n"), std::string::npos);
+    // The generated task declarations own the task types and functions and name resources through the resource
+    // declarations; the installer depends only on the task declarations. There is no graph instance: tasks are
+    // free-standing like resources.
+    EXPECT_NE(declarations.find("local type res_types = require(\"rend_graph_utils.res_types\")"), std::string::npos);
     EXPECT_NE(declarations.find("    record Task\n"), std::string::npos);
-    EXPECT_NE(declarations.find("    record BuildDesc\n"), std::string::npos);
+    EXPECT_NE(declarations.find("    record TaskOptions\n"), std::string::npos);
+    EXPECT_EQ(declarations.find("    record Resource\n"), std::string::npos);
+    EXPECT_EQ(declarations.find("    record BuildDesc\n"), std::string::npos);
     EXPECT_EQ(declarations.find("    record Graph\n"), std::string::npos);
-    EXPECT_EQ(declarations.find("require(\"rend_graph_utils.rend_graph_utils\")"), std::string::npos);
-    EXPECT_NE(constructors.find("local type rend_graph = require(\"rend_graph_utils.rend_graph\")"), std::string::npos);
-    EXPECT_EQ(constructors.find("require(\"rend_graph_utils.rend_graph_utils\")"), std::string::npos);
+    EXPECT_NE(declarations.find("    custom: function(type_name: string, params: any, options?: TaskOptions): Task\n"),
+        std::string::npos);
+    EXPECT_NE(declarations.find("    import: function(id: string): Task\n"), std::string::npos);
+    EXPECT_EQ(declarations.find("require(\"rend_graph_utils.task\")"), std::string::npos);
+    EXPECT_NE(constructors.find("local type task_types = require(\"rend_graph_utils.task_types\")"), std::string::npos);
+    EXPECT_EQ(constructors.find("require(\"rend_graph_utils.task\")"), std::string::npos);
     // WBE_REND_TASK(<method>) names a constructor, which creates the task type of the class's first serialization alias.
     EXPECT_NE(declarations.find("    compute: function(params: RTParamsRunComputePipelineVK, options?: TaskOptions): Task\n"),
         std::string::npos);
-    EXPECT_NE(constructors.find("module.compute = function(params: any, options?: rend_graph.TaskOptions)"), std::string::npos);
+    EXPECT_NE(constructors.find("module.compute = function(params: any, options?: task_types.TaskOptions)"), std::string::npos);
     EXPECT_NE(constructors.find("make_task(\"run_compute_pipeline\", params, options, compute_fields)"), std::string::npos);
-    // Resource-bearing params are generated directly in the shared API without per-task aliases or generic bindings.
+    // Resource-bearing params are generated directly in the task declarations without per-task aliases or generic bindings.
     EXPECT_NE(declarations.find("    draw_mesh: function(params: RTParamsGraphicsDrawMeshVK, options?: TaskOptions): Task\n"),
         std::string::npos);
     EXPECT_NE(declarations.find("    interface RTParamsGraphicsDrawMeshVK\n"), std::string::npos);

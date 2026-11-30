@@ -143,26 +143,29 @@ A recipe is a Teal (or Lua) `script` resource whose module exports `build(contex
 `RendGraphRecipeBuilderVK::build()` turns the result into a descriptor. Recipes only build descriptors; they never touch render
 objects.
 
-Recipes are pure descriptions written against `rend_graph_utils.rend_graph_utils`. There is no graph object: resources
-and tasks are free-standing handles made by module functions, and `graph.build()` emits every resource and registration
-the listed tasks reach.
+Recipes are pure descriptions written against three modules: `rend_graph_utils.res` makes resource handles,
+`rend_graph_utils.task` makes task handles, and `rend_graph_utils.graph` orders tasks and builds the recipe. There is no
+graph object: resources and tasks are free-standing handles, and creating one only describes it. `graph.build()` emits
+every resource and registration the listed tasks reach.
 
 ```lua
 local type wbe = require("wbe")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 
 local exports = {}
 
 function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:any}): wbe.RendGraphRecipeVK
-    local draw = graph.draw_mesh({
-        mesh = graph.mesh("triangle", { mesh = "triangle" }),
-        pipeline = { default = graph.graphics_pipeline("draw_triangle_pipeline", {
+    local draw = task.draw_mesh({
+        mesh = res.mesh("triangle", { mesh = "triangle" }),
+        pipeline = { default = res.graphics_pipeline("draw_triangle_pipeline", {
             pipeline = "draw_triangle_pipeline",
             color_formats = { context.swap_chain_format },
         }) },
         parts = { "opaque" },
         clear_values = { { color = { 0.0, 0.0, 0.0, 1.0 } } },
-    }, { name = "draw_triangle" }):color_target(0, graph.import("swap_chain"))
+    }, { name = "draw_triangle" }):color_target(0, res.import("swap_chain"))
     return graph.build({ tasks = { draw } })
 end
 
@@ -174,18 +177,18 @@ return exports
 A resource is declared by the recipe, imported, or registered:
 
 - Declarations take one descriptor table of the reflected parameters plus an optional debug `name`:
-  `graph.buffer{}` (`RendBufferParamsVK`), `graph.storage_buffer{}` (usage `buffer_storage`), `graph.image{}`
-  (`RendImageParamsVK`; an image with no extent follows the swap chain), `graph.storage_image{}` (usage
-  `image_read_write`), `graph.image_view(image, desc?)`, and `graph.clamp_to_edge_sampler{}`. `image:view()` returns
+  `res.buffer{}` (`RendBufferParamsVK`), `res.storage_buffer{}` (usage `buffer_storage`), `res.image{}`
+  (`RendImageParamsVK`; an image with no extent follows the swap chain), `res.storage_image{}` (usage
+  `image_read_write`), `res.image_view(image, desc?)`, and `res.clamp_to_edge_sampler{}`. `image:view()` returns
   the image's cached default view, which takes the image's name; `image:view(desc)` makes a view of a mip, layer, or
   aspect range. A view keeps its image reachable.
-- `graph.import(id)` names a resource C++ supplies under `id` through `RendGraphRecipeImportsVK`; import handles of one id
+- `res.import(id)` names a resource C++ supplies under `id` through `RendGraphRecipeImportsVK`; import handles of one id
   denote one import. `import:member(name)` names a member of an imported composite (`<id>.<name>`), such as a mesh entity's
-  transform or `mesh_acceleration_structure`'s `top_level`. `graph.port(name)` names a port inside a subgraph.
-- Registered handles carry their registration: `graph.mesh(key, description?)`, `graph.compute_pipeline(key,
-  description?)`, `graph.graphics_pipeline(key, description?)`, `graph.shader_compute_pipeline(shader)` (compiled from the
-  shader of that key, registered under it), and `graph.registered_resource(key, type, description, resource_type)` for
-  custom description types. Without a description a handle names an entry registered elsewhere. `graph.registered_image(key,
+  transform or `mesh_acceleration_structure`'s `top_level`. `res.port(name)` names a port inside a subgraph.
+- Registered handles carry their description: `res.mesh(key, description?)`, `res.compute_pipeline(key,
+  description?)`, `res.graphics_pipeline(key, description?)`, `res.shader_compute_pipeline(shader)` (compiled from the
+  shader of that key, registered under it), and `res.registered_resource(key, type, description, resource_type)` for
+  custom description types. Without a description a handle names an entry registered elsewhere. `res.registered_image(key,
   description)` registers an image and returns an import handle, which the builder resolves to the registered view.
   Registered handles are only valid in task params fields that name them, never as bindings or edges, and the task checks
   their type.
@@ -197,14 +200,14 @@ the graph creates (`RendGraphDescVK::set_debug_name()`, as `<graph key>.<name>`)
 not meant to be read. Name every resource.
 
 ```lua
-local shadow_depth = graph.image({
+local shadow_depth = res.image({
     name = "shadowmap_depth",
     usage = "image_depth_target",
     format = context.shadow_depth_format,
     extent = shadow_extent,
 }):view()
-local column_offsets = graph.storage_buffer({ name = "pixel_sort_column_offsets", size = offsets_size })
-local shadow_sampler = graph.clamp_to_edge_sampler({ name = "shadow_sampler" })
+local column_offsets = res.storage_buffer({ name = "pixel_sort_column_offsets", size = offsets_size })
+local shadow_sampler = res.clamp_to_edge_sampler({ name = "shadow_sampler" })
 ```
 
 A registration is emitted, as a `registrations` entry, when a built task's params reach its handle; equal registrations of
@@ -212,15 +215,15 @@ a key merge and different ones fail. Recipes register on every build, which comp
 
 ### Tasks
 
-The typed constructors are `graph.compute`, `compute_indirect`, `compute_sequential`, `ping_pong`, `draw`,
+The typed constructors are `task.compute`, `compute_indirect`, `compute_sequential`, `ping_pong`, `draw`,
 `draw_indirect`, `draw_mesh`, `generate_mipmaps`, `full_memory_barrier`, and `cpu_acquire_image`, generated from the task
-types that name them (see [Task types](#task-types)). Each is `graph.<method>(params, options?)`, where `options` is
-`{ name?, bindings?, trigger?, toggle? }`, and returns a task handle. Params type-check against `graph.RTParams<Name>VK`,
+types that name them (see [Task types](#task-types)). Each is `task.<method>(params, options?)`, where `options` is
+`{ name?, bindings?, trigger?, toggle? }`, and returns a task handle. Params type-check against `task.RTParams<Name>VK`,
 whose resource fields take handles, and only handles. Params and options are copied, so one table can serve several tasks.
 
 ```lua
-local count_mask = graph.compute({
-    pipeline = graph.shader_compute_pipeline("count_pixel_sort_mask_" .. orientation .. "_shader"),
+local count_mask = task.compute({
+    pipeline = res.shader_compute_pipeline("count_pixel_sort_mask_" .. orientation .. "_shader"),
     group_count_x = column_group_count,
     group_count_y = 1,
 }, { name = "count_pixel_sort_mask", bindings = {
@@ -236,10 +239,10 @@ local count_mask = graph.compute({
   by the build.
 - `task:bind(name, resource)` adds a binding; `task:color_target(index, resource)` and `task:depth_target(resource)` bind
   `rend_target_colors[<index>]` and `rend_target_depth`. A name binds once per task.
-- A `compute_sequential` dispatch's `bindings` (and `graph.indirect_dispatch(pipeline, buffer, offset, bindings?)`) bind
+- A `compute_sequential` dispatch's `bindings` (and `task.indirect_dispatch(pipeline, buffer, offset, bindings?)`) bind
   the names of that dispatch's pipeline, so dispatches of one task can bind one shader name differently.
-- `graph.task(type, params, options?)` creates a registered type without a constructor; its params name no resource.
-- `graph.import_task(id)` references a task built in C++ (see [Imports and C++ tasks](#imports-and-c-tasks)).
+- `task.custom(type, params, options?)` creates a registered type without a constructor; its params name no resource.
+- `task.import(id)` references a task built in C++ (see [Imports and C++ tasks](#imports-and-c-tasks)).
 
 `graph.build()` generates task ids, `<type>-<8 hex>` like resource ids, and emits `name` as the task's debug name
 (`RendTaskDescVK::debug_name`), which profiles and diagnostics show. Task methods return the task, so calls chain.
@@ -275,15 +278,15 @@ return graph.build({
 
 - Every import is supplied through `RendGraphRecipeImportsVK`; a declared-but-missing or supplied-but-undeclared import is
   an error, except that an unsupplied import resolves to a bindable object registered on the graph under its id
-  (`graph.registered_image()`). Recipes cannot set initial data, so buffers that need it are application-owned imports.
+  (`res.registered_image()`). Recipes cannot set initial data, so buffers that need it are application-owned imports.
 - Tasks that need application objects (for example the ImGui overlay) are built in C++, supplied with
-  `RendGraphRecipeImportsVK::add_task()`, referenced with `graph.import_task(id)`, and connected like any task. An imported
+  `RendGraphRecipeImportsVK::add_task()`, referenced with `task.import(id)`, and connected like any task. An imported
   task keeps its id and sets no type, params, trigger, or toggle; `:bind()` aliases the identifiers the C++ task uses to
   recipe resources, and what it leaves unmapped resolves to itself:
 
   ```lua
-  local build_acceleration_structure = graph.import_task("build_mesh_acceleration_structure")
-      :bind("top_level_acceleration_structure", graph.import("mesh_acceleration_structure"):member("top_level"))
+  local build_acceleration_structure = task.import("build_mesh_acceleration_structure")
+      :bind("top_level_acceleration_structure", res.import("mesh_acceleration_structure"):member("top_level"))
   ```
 - Everything else the application owns that shaders name, such as the deferred test's acceleration structure and dynamic
   mesh entities, is an import too; nothing is added to a built descriptor in C++.
@@ -294,18 +297,18 @@ return graph.build({
   Work that runs once is a trigger activated while pending, which the application disables after the first recorded frame.
 - `toggle = { event, enabled }` wraps it with `RTToggleVK`, outside any trigger. Rebuilds re-run the recipe, so pass a
   toggle's current state through the context.
-- `graph.multiplex{ name?, branches = { ... }, select = { event, branch }, bindings?, trigger?, toggle? }` records one of
+- `task.multiplex{ name?, branches = { ... }, select = { event, branch }, bindings?, trigger?, toggle? }` records one of
   several typed branch tasks (`RTMultiplexerVK`). It is one graph node reporting every branch's accesses; the branches share
   its bindings and one queue family, carry no edges, triggers, or toggles, and `RTMultiplexerVK::Command` events select the
   branch. Pass the current branch through the context.
 
 ```lua
-local acquire_params: graph.RTParamsCPUInFlightAcquireVK = { image_view = bloom_ping, event = context.bloom_image_event }
-local acquire_bloom = graph.cpu_acquire_image(acquire_params, {
+local acquire_params: task.RTParamsCPUInFlightAcquireVK = { image_view = bloom_ping, event = context.bloom_image_event }
+local acquire_bloom = task.cpu_acquire_image(acquire_params, {
     name = "acquire_bloom",
     trigger = { event = context.bloom_acquire_event },
 })
-local indirect_lighting = graph.multiplex({
+local indirect_lighting = task.multiplex({
     name = "run_indirect_lighting",
     branches = branches,
     select = context.voxel_debug_view_toggles.lighting,
@@ -317,8 +320,8 @@ All three are driven by commands emitted through `EventManager`. On a subgraph t
 
 ### Subgraphs and feature modules
 
-`graph.subgraph{ name?, tasks = { ... }, ports = { <port> = <enclosing resource> }, trigger?, toggle? }` groups tasks as one
-subgraph task, connected like any task. Its tasks name the ports with `graph.port(<port>)`, and reach the enclosing graph's
+`task.subgraph{ name?, tasks = { ... }, ports = { <port> = <enclosing resource> }, trigger?, toggle? }` groups tasks as one
+subgraph task, connected like any task. Its tasks name the ports with `res.port(<port>)`, and reach the enclosing graph's
 declared resources only through ports; imports stay graph-wide. Its own resources stay scoped to it, and its debug names
 become `<subgraph name>.<name>`. Only the outermost recipe exports.
 
@@ -329,9 +332,9 @@ the Lua `module` name) into the context and supplies the feature's resources and
 
 ```lua
 -- rend_graph_utils/features/pixel_sort.tl
-local color = graph.port("color")
+local color = res.port("color")
 -- ... tasks bound to color and to the feature's own resources, ordered with graph.chain() ...
-return graph.subgraph({
+return task.subgraph({
     name = name,
     tasks = { copy_source, count_mask, prefix_sum, register_keys, radix_sort, write_pixels },
     ports = { color = target.color_view },
@@ -372,9 +375,10 @@ resources. The params struct is `WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZA
 `prepare_graph()` lets the type add imports and aliases when it is added (`RTGraphicsDrawMeshVK` uses it to import meshes). A
 bare `WBE_REND_TASK` registers the type without a constructor.
 
-Reflection generates the `RendTaskRegistryVK` implementation, the declarations in `rend_graph_utils.rend_graph`
-(including a `graph.RTParams<Name>VK` interface for each params struct with resource fields), and, in
-`rend_graph_utils.rend_graph_tasks`, the installer of each `graph.<method>()` constructor.
+Reflection generates the `RendTaskRegistryVK` implementation, the task declarations in `rend_graph_utils.task_types`
+(including a `task.RTParams<Name>VK` interface for each params struct with resource fields), and, in
+`rend_graph_utils.rend_graph_tasks`, the installer of each `task.<method>()` constructor. A constructor may not be named
+after a function of the `task` module (`custom`, `import`, `multiplex`, `subgraph`, `indirect_dispatch`).
 
 Annotate the params fields that hold ids, so the constructor accepts handles there and lowers them to ids:
 
@@ -408,9 +412,11 @@ Recipes and their modules are Teal sources under `res/assets/scripts/teal/` (see
 wbe.RendGraphRecipeVK`. Enums serialize as their canonical names; compare `graph.enum_name(value)` with the canonical
 upper-case name, which also accepts the lowercase aliases.
 
-Importing `rend_graph_utils.rend_graph_utils` also brings the types `graph.Resource`, `graph.Task`, the descriptor
-interfaces (`graph.BufferDesc`, `graph.ImageDesc`, ...), and `graph.RTParams<Name>VK`. For types only, import
-the generated declarations with `local type graph = require("rend_graph_utils.rend_graph")`.
+Each module brings its own types: `res.Resource` and the descriptor interfaces (`res.BufferDesc`, `res.ImageDesc`, ...),
+`task.Task`, `task.TaskOptions`, and `task.RTParams<Name>VK`, and `graph.BuildDesc`. They are declared in
+`rend_graph_utils.res_types`, the generated `rend_graph_utils.task_types`, and `rend_graph_utils.graph_types`, which
+the implementations fill in; for types only, import those (`local type res = require("rend_graph_utils.res_types")`).
+The implementations share the internal `rend_graph_utils.handles`, which recipes do not require.
 
 Other graph helpers live next to it and take and return handles: `rend_graph_utils.sort` provides
 `radix_sort_buffers({ name?, max_element_count, key_type? })` and `radix_sort_task(buffers, { name?, queue_family?,

@@ -235,9 +235,9 @@ Scripts live under `res/assets/scripts/teal/` and are declared in `res/assets/sc
 ```lua
 return {
     {
-        id = "rend_graph_utils.rend_graph_utils",
+        id = "rend_graph_utils.res",
         source_type = "script",
-        source_file = "assets/scripts/teal/rend_graph_utils/rend_graph_utils.tl",
+        source_file = "assets/scripts/teal/rend_graph_utils/res.tl",
     },
 }
 ```
@@ -247,7 +247,7 @@ return {
   sync.
 - `.lua` sources are copied. `.tl` sources are type-checked and compiled to `<name>.lua` with the vendored Teal compiler; a
   type error fails the build. Teal resolves `require` against the script root and the generated modules in
-  `build/<target>/teal/` (`wbe.d.tl`, `rend_graph_utils/rend_graph.tl`, and
+  `build/<target>/teal/` (`wbe.d.tl`, `rend_graph_utils/task_types.tl`, and
   `rend_graph_utils/rend_graph_tasks.tl`), so a Teal module can require a Lua module only through a `.d.tl` declaration
   next to it.
 - A generated script module is a resource too. Its `source_file` is relative to `build/<target>/teal/`, where ACP looks

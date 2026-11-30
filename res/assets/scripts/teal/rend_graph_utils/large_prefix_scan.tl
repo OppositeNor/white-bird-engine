@@ -21,7 +21,8 @@
 -- see large_prefix_scan_utils.slang and gpu_vector.slang.
 
 local math_utils = require("utils.math")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
 
 local ceil_div = math_utils.ceil_div
 
@@ -49,8 +50,8 @@ local record large_prefix_scan
     -- The scratch buffers of a large prefix scan, which the scan alone uses: the block and section totals, and the
     -- indirect dispatch of the block passes.
     record LargePrefixScanBuffers
-        sections: graph.Resource
-        dispatch: graph.Resource
+        sections: res.Resource
+        dispatch: res.Resource
     end
 end
 
@@ -66,11 +67,11 @@ function large_prefix_scan.buffers(desc: large_prefix_scan.LargePrefixScanBuffer
     end
     return {
         -- The section totals, then one block total per block.
-        sections = graph.storage_buffer({
+        sections = res.storage_buffer({
             name = name ~= nil and name .. ".sections" or nil,
             size = (LARGE_PREFIX_SCAN_SECTION_NUM + math.max(max_block_num, 1)) * desc.element_size,
         }),
-        dispatch = graph.buffer({
+        dispatch = res.buffer({
             name = name ~= nil and name .. ".dispatch" or nil,
             usage = "buffer_indirect",
             size = LARGE_PREFIX_SCAN_DISPATCH_BUFFER_SIZE,
@@ -86,19 +87,19 @@ end
 -- The dispatches that compute the inclusive prefix sum of data in place, bound to the handles of data and buffers.
 -- Each pass follows the previous one, and the passes read the element count from the header of data, so the count must be written
 -- before they run and must not exceed the maximum element count buffers was sized for.
-function large_prefix_scan.dispatches(data: graph.Resource,
-    buffers: large_prefix_scan.LargePrefixScanBuffers): {graph.RTParamsComputeDispatchVK}
+function large_prefix_scan.dispatches(data: res.Resource,
+    buffers: large_prefix_scan.LargePrefixScanBuffers): {task.RTParamsComputeDispatchVK}
     local sections = buffers.sections
     local dispatch = buffers.dispatch
     return {
-        { pipeline = graph.compute_pipeline("large_prefix_scan_prepare_dispatch"),
+        { pipeline = res.compute_pipeline("large_prefix_scan_prepare_dispatch"),
             bindings = { data_buffer = data, dispatch_buffer = dispatch } },
-        graph.indirect_dispatch(graph.compute_pipeline("large_prefix_scan_blocks"), dispatch, 0,
+        task.indirect_dispatch(res.compute_pipeline("large_prefix_scan_blocks"), dispatch, 0,
             { data_buffer = data, sections_buffer = sections }),
-        { pipeline = graph.compute_pipeline("large_prefix_scan_sections"),
+        { pipeline = res.compute_pipeline("large_prefix_scan_sections"),
             group_count_x = LARGE_PREFIX_SCAN_SECTION_NUM, bindings = { data_buffer = data, sections_buffer = sections } },
-        { pipeline = graph.compute_pipeline("large_prefix_scan_totals"), bindings = { sections_buffer = sections } },
-        graph.indirect_dispatch(graph.compute_pipeline("large_prefix_scan_add"), dispatch, 0,
+        { pipeline = res.compute_pipeline("large_prefix_scan_totals"), bindings = { sections_buffer = sections } },
+        task.indirect_dispatch(res.compute_pipeline("large_prefix_scan_add"), dispatch, 0,
             { data_buffer = data, sections_buffer = sections }),
     }
 end

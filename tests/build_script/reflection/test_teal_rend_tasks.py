@@ -106,10 +106,7 @@ class TealRendTasksTest(unittest.TestCase):
         for method in ['"compute"', "end", "two words", ""]:
             with self.subTest(method=method), self.assertRaisesRegex(ValueError, "one identifier"):
                 _describe([params, _task("RTComputeVK", method, params.name)])
-        for method in ["enum_name", "buffer", "storage_buffer", "image", "storage_image", "image_view", "clamp_to_edge_sampler",
-                       "mesh", "compute_pipeline", "graphics_pipeline", "shader_compute_pipeline", "registered_resource",
-                       "registered_image", "import", "port", "indirect_dispatch", "task", "import_task", "multiplex", "subgraph",
-                       "chain", "build"]:
+        for method in ["indirect_dispatch", "custom", "import", "multiplex", "subgraph"]:
             with self.subTest(method=method), self.assertRaisesRegex(ValueError, "shadows"):
                 _describe([params, _task("RTComputeVK", method, params.name)])
         with self.assertRaisesRegex(ValueError, "more than one"):
@@ -142,53 +139,58 @@ class TealRendTasksTest(unittest.TestCase):
         environment.filters.update(TEAL_FILTERS)
         module = environment.get_template("teal_rend_graph_tasks.tl.jinja").render(
             metadata=metadata, rend_tasks=["WBE_REND_TASK"], reflect_script=["WBE_REFLECT_SCRIPT"], _prefix="Test.")
-        common = environment.get_template("teal_rend_graph.tl.jinja").render(
+        common = environment.get_template("teal_task_types.tl.jinja").render(
             metadata=metadata, rend_tasks=["WBE_REND_TASK"], reflect_script=["WBE_REFLECT_SCRIPT"], _prefix="Test.")
         with TemporaryDirectory() as temporary:
             generated = Path(temporary) / "generated"
             (generated / "rend_graph_utils").mkdir(parents=True)
             (generated / "rend_graph_utils" / "rend_graph_tasks.tl").write_text(module)
-            (generated / "rend_graph_utils/rend_graph.tl").write_text(common)
+            (generated / "rend_graph_utils/task_types.tl").write_text(common)
+            # The generated task declarations name resources through the hand-written resource declarations.
+            resource_types = (_ROOT / "res/assets/scripts/teal/rend_graph_utils/res_types.tl").read_text()
+            (generated / "rend_graph_utils/res_types.tl").write_text(resource_types)
             # A stand-in for the generated wbe declarations, declaring every wbe type the rendered modules name, so it
             # follows the templates as they change.
-            core_types = sorted(set(re.findall(r"\bwbe\.([A-Za-z_]\w*)", common + module)))
+            core_types = sorted(set(re.findall(r"\bwbe\.([A-Za-z_]\w*)", common + module + resource_types)))
             (generated / "wbe.d.tl").write_text("local record wbe\n" + "".join(
                 f"    interface {name}\n    end\n" for name in core_types) + "end\nreturn wbe\n")
-            implementation = generated / "rend_graph_utils/rend_graph_utils.tl"
-            implementation.write_text('''local graph = require("rend_graph_utils.rend_graph")
+            implementation = generated / "rend_graph_utils/task.tl"
+            implementation.write_text('''local task = require("rend_graph_utils.task_types")
 local rend_graph_tasks = require("rend_graph_utils.rend_graph_tasks")
-rend_graph_tasks.install(graph, function(type_name: string, params: any, options: graph.TaskOptions,
-    _fields: {rend_graph_tasks.ResourceField}): graph.Task
+rend_graph_tasks.install(task, function(type_name: string, params: any, options: task.TaskOptions,
+    _fields: {rend_graph_tasks.ResourceField}): task.Task
     return { kind = "typed", ["type"] = type_name, params = params, name = (options or {}).name }
 end)
-return graph
+return task
 ''')
             consumer = Path(temporary) / "consumer.tl"
-            consumer.write_text('''local graph = require("rend_graph_utils.rend_graph_utils")
-local params: graph.RTParamsCopyVK = { pipeline = "pipeline", buffer = { kind = "buffer" } }
-local task: graph.Task = graph.copy(params, { name = "copy" })
-local other = graph.copy({ pipeline = "pipeline", buffer = { kind = "buffer" } })
-assert(task.type == "wire_copy" and task.name == "copy" and other.name == nil)
-local captured = task.params as graph.RTParamsCopyVK
+            consumer.write_text('''local task = require("rend_graph_utils.task")
+local params: task.RTParamsCopyVK = { pipeline = "pipeline", buffer = { kind = "buffer" } }
+local copy: task.Task = task.copy(params, { name = "copy" })
+local other = task.copy({ pipeline = "pipeline", buffer = { kind = "buffer" } })
+assert(copy.type == "wire_copy" and copy.name == "copy" and other.name == nil)
+local captured = copy.params as task.RTParamsCopyVK
 assert(captured.pipeline == "pipeline")
-return task
+return copy
 ''')
             compiler = ACPCompilerScript(_ROOT / "dependencies" / "tl", [generated], generated)
             self.assertNotIn("<Resource>", common)
             self.assertNotIn("install<", module)
-            self.assertNotIn('require("rend_graph_utils.', common)
-            (generated / "rend_graph_utils/rend_graph.lua").write_text(
-                compiler._compile_teal(generated / "rend_graph_utils/rend_graph.tl"))
+            # The task declarations require only the resource declarations, and only as types.
+            self.assertEqual(re.findall(r'^local (?:type )?\w+ = require\("rend_graph_utils\.(\w+)"\)', common, re.M), ["res_types"])
+            self.assertIn('local type res_types = require("rend_graph_utils.res_types")', common)
+            (generated / "rend_graph_utils/task_types.lua").write_text(
+                compiler._compile_teal(generated / "rend_graph_utils/task_types.tl"))
             self.assertIn('make_task("wire_copy", params, options, copy_fields)',
                           compiler._compile_teal(generated / "rend_graph_utils" / "rend_graph_tasks.tl"))
             (generated / "rend_graph_utils/rend_graph_tasks.lua").write_text(
                 compiler._compile_teal(generated / "rend_graph_utils/rend_graph_tasks.tl"))
-            (generated / "rend_graph_utils/rend_graph_utils.lua").write_text(compiler._compile_teal(implementation))
+            (generated / "rend_graph_utils/task.lua").write_text(compiler._compile_teal(implementation))
             consumer_lua = compiler._compile_teal(consumer)
             # Resource fields take handles only; a resource id string fails the type check.
             string_consumer = Path(temporary) / "string_consumer.tl"
-            string_consumer.write_text('local graph = require("rend_graph_utils.rend_graph_utils")\n'
-                                       'graph.copy({ pipeline = "pipeline", buffer = "buffer" })\n')
+            string_consumer.write_text('local task = require("rend_graph_utils.task")\n'
+                                       'task.copy({ pipeline = "pipeline", buffer = "buffer" })\n')
             with self.assertRaisesRegex(RuntimeError, "Failed to compile Teal script"):
                 compiler._compile_teal(string_consumer)
             runtime = lupa.lua55.LuaRuntime(unpack_returned_tuples=True)

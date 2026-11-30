@@ -69,7 +69,9 @@ def _write_modules(p_directory: Path, p_metadata: Metadata) -> ACPCompilerScript
     metadata = Metadata(classes=p_metadata.classes + [_params(name, []) for name in core_types])
     (p_directory / "rend_graph_utils").mkdir()
     (p_directory / "wbe.d.tl").write_text(_render(metadata, "teal_types.d.tl.jinja"))
-    (p_directory / "rend_graph_utils/rend_graph.tl").write_text(_render(metadata, "teal_rend_graph.tl.jinja"))
+    (p_directory / "rend_graph_utils/res_types.tl").write_text(
+        (_ROOT / "res/assets/scripts/teal/rend_graph_utils/res_types.tl").read_text())
+    (p_directory / "rend_graph_utils/task_types.tl").write_text(_render(metadata, "teal_task_types.tl.jinja"))
     (p_directory / "rend_graph_utils/rend_graph_tasks.tl").write_text(_render(metadata, "teal_rend_graph_tasks.tl.jinja"))
     return ACPCompilerScript(_ROOT / "dependencies/tl", [p_directory], p_directory)
 
@@ -126,16 +128,17 @@ class DatabaseRecipeResourcesTest(unittest.TestCase):
             self.assertIn('expected_type = "WhiteBirdEngine::MeshResourcesVK"', tasks)
             self.assertNotIn("rend_resources", tasks)
             consumer = generated / "consumer.tl"
-            prefix = '''local type Graph = require("rend_graph_utils.rend_graph")
-local mesh: Graph.Resource = { key = "static_mesh", kind = "registered", resource_type = "WhiteBirdEngine::MeshResourcesVK" }
-local pipeline: Graph.Resource = { key = "pipeline", kind = "registered", resource_type = "WhiteBirdEngine::ROGraphicsPipelineVK" }
+            prefix = '''local type Res = require("rend_graph_utils.res_types")
+local type Task = require("rend_graph_utils.task_types")
+local mesh: Res.Resource = { key = "static_mesh", kind = "registered", resource_type = "WhiteBirdEngine::MeshResourcesVK" }
+local pipeline: Res.Resource = { key = "pipeline", kind = "registered", resource_type = "WhiteBirdEngine::ROGraphicsPipelineVK" }
 '''
             # The common Resource type keeps the public authoring API uniform. The expected type is checked at runtime.
             for value in ["mesh", "pipeline"]:
-                consumer.write_text(prefix + f"local params: Graph.RTParamsDrawVK = {{ mesh = {value} }}\nreturn params\n")
+                consumer.write_text(prefix + f"local params: Task.RTParamsDrawVK = {{ mesh = {value} }}\nreturn params\n")
                 compiler._compile_teal(consumer)
             for value in ['"static_mesh"', "5"]:
-                consumer.write_text(prefix + f"local params: Graph.RTParamsDrawVK = {{ mesh = {value} }}\nreturn params\n")
+                consumer.write_text(prefix + f"local params: Task.RTParamsDrawVK = {{ mesh = {value} }}\nreturn params\n")
                 with self.subTest(value=value), redirect_stdout(StringIO()), self.assertRaises(RuntimeError):
                     compiler._compile_teal(consumer)
 

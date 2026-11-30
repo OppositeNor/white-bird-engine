@@ -20,15 +20,17 @@
 -- TODO: Build the tree from the unique leaves.
 
 local type wbe = require("wbe")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 local dedup_large = require("rend_graph_utils.dedup_large")
 
 local record svo_3
     record LeafParams
         -- The SVO info buffer, whose max_deferred_task_count must equal max_leaf_count.
-        svo_info: graph.Resource
+        svo_info: res.Resource
         -- The mesh rasterized into the SVO.
-        mesh: graph.Resource
+        mesh: res.Resource
         -- The SVO's max_depth, which sets the rasterization extent to 2^max_depth.
         max_depth: integer
         -- The capacity of the deferred list.
@@ -40,10 +42,10 @@ local record svo_3
     record LeafDeduplication
         -- The unique leaves: their count in the metadata, followed by their Morton codes in ascending order, in the layout
         -- of a radix sort key buffer.
-        unique_leaves: graph.Resource
+        unique_leaves: res.Resource
         -- The tasks, in order; the last writes the unique leaves, so order their consumers after it on unique_leaves.
-        tasks: {graph.Task}
-        deduplicate: graph.Task
+        tasks: {task.Task}
+        deduplicate: task.Task
     end
 end
 
@@ -53,26 +55,26 @@ function svo_3.leaf_deduplication(params: svo_3.LeafParams): svo_3.LeafDeduplica
     local deferred_list = buffers.keys
     local queue_family = params.queue_family
 
-    local reset = graph.compute({
-        pipeline = graph.compute_pipeline("svo_deferred_count_reset_shader"),
+    local reset = task.compute({
+        pipeline = res.compute_pipeline("svo_deferred_count_reset_shader"),
         queue_family = queue_family,
     }, { name = "svo_3_reset_deferred_list", bindings = { svo_deferred_list_pong = deferred_list } })
     local extent = 1 << params.max_depth
-    local gather = graph.draw_mesh({
+    local gather = task.draw_mesh({
         mesh = params.mesh,
-        pipeline = { default = graph.graphics_pipeline("svo_3_gather_leaves_pipeline") },
+        pipeline = { default = res.graphics_pipeline("svo_3_gather_leaves_pipeline") },
         parts = { "opaque", "double_sided" },
         rend_extent = { width = extent, height = extent },
     }, { name = "svo_3_gather_leaves", bindings = { svo_info = params.svo_info, svo_deferred_list = deferred_list } })
     -- The clamping of the leaf count and the deduplication run as one task.
-    local dispatches: {graph.RTParamsComputeDispatchVK} = {
-        { pipeline = graph.compute_pipeline("svo_3_prepare_leaves_shader"),
+    local dispatches: {task.RTParamsComputeDispatchVK} = {
+        { pipeline = res.compute_pipeline("svo_3_prepare_leaves_shader"),
             bindings = { svo_info = params.svo_info, svo_deferred_list = deferred_list } },
     }
     for _, dispatch in ipairs(dedup_large.dispatches(buffers)) do
         dispatches[#dispatches + 1] = dispatch
     end
-    local deduplicate = graph.compute_sequential({ dispatches = dispatches, queue_family = queue_family },
+    local deduplicate = task.compute_sequential({ dispatches = dispatches, queue_family = queue_family },
         { name = "svo_3_deduplicate_leaves" })
 
     graph.chain(deferred_list, { reset, gather, deduplicate })

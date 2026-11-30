@@ -20,7 +20,8 @@
 -- rend_graph_utils.sort) and the large prefix scan (see rend_graph_utils.large_prefix_scan). The key buffer and the
 -- unique keys are GPU vectors of the keys; see dedup_large_utils.slang and gpu_vector.slang.
 
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
 local sort = require("rend_graph_utils.sort")
 local large_prefix_scan = require("rend_graph_utils.large_prefix_scan")
 
@@ -40,14 +41,14 @@ local record dedup_large
     record DedupLargeBuffers
         -- The keys, sorted in place. The deduplication reads and writes it, so order its producers before and its
         -- consumers after the task dispatching the deduplication on it.
-        keys: graph.Resource
+        keys: res.Resource
         -- The unique keys in ascending order.
-        unique_keys: graph.Resource
+        unique_keys: res.Resource
         -- Scratch buffers the deduplication alone uses.
         sort: sort.RadixSortBuffers
-        marks: graph.Resource
+        marks: res.Resource
         scan: large_prefix_scan.LargePrefixScanBuffers
-        dispatch: graph.Resource
+        dispatch: res.Resource
     end
 end
 
@@ -64,17 +65,17 @@ function dedup_large.buffers(desc: dedup_large.DedupLargeBuffersDesc): dedup_lar
     return {
         keys = sort_buffers.keys,
         -- At most every key is unique.
-        unique_keys = graph.storage_buffer({
+        unique_keys = res.storage_buffer({
             name = member_name(name, "unique_keys"),
             size = large_prefix_scan.data_buffer_size(max_element_count, desc.element_size),
         }),
         sort = sort_buffers,
-        marks = graph.storage_buffer({
+        marks = res.storage_buffer({
             name = member_name(name, "marks"),
             size = large_prefix_scan.data_buffer_size(max_element_count, desc.element_size),
         }),
         scan = large_prefix_scan.buffers({ name = member_name(name, "mark_scan"), max_element_count = max_element_count, element_size = desc.element_size }),
-        dispatch = graph.buffer({
+        dispatch = res.buffer({
             name = member_name(name, "dedup_dispatch"),
             usage = "buffer_indirect",
             size = DEDUP_LARGE_DISPATCH_BUFFER_SIZE,
@@ -85,24 +86,24 @@ end
 -- The dispatches that sort buffers.keys in place and write its unique keys to buffers.unique_keys, bound to the
 -- handles of buffers. Each pass follows the previous one, and the passes read the key count from the keys, so the count
 -- must be written before they run and must not exceed the maximum element count buffers was sized for.
-function dedup_large.dispatches(buffers: dedup_large.DedupLargeBuffers): {graph.RTParamsComputeDispatchVK}
+function dedup_large.dispatches(buffers: dedup_large.DedupLargeBuffers): {task.RTParamsComputeDispatchVK}
     local keys = buffers.keys
     local marks = buffers.marks
     local dispatch = buffers.dispatch
-    local dispatches: {graph.RTParamsComputeDispatchVK} = {
-        { pipeline = graph.compute_pipeline("dedup_large_prepare_dispatch"),
+    local dispatches: {task.RTParamsComputeDispatchVK} = {
+        { pipeline = res.compute_pipeline("dedup_large_prepare_dispatch"),
             bindings = { keys = keys, dispatch_buffer = dispatch } },
     }
-    local function append(output_dispatches: {graph.RTParamsComputeDispatchVK})
+    local function append(output_dispatches: {task.RTParamsComputeDispatchVK})
         for _, entry in ipairs(output_dispatches) do
             dispatches[#dispatches + 1] = entry
         end
     end
     append(sort.radix_sort_dispatches(buffers.sort))
     dispatches[#dispatches + 1] =
-        graph.indirect_dispatch(graph.compute_pipeline("dedup_large_mark"), dispatch, 0, { keys = keys, marks = marks })
+        task.indirect_dispatch(res.compute_pipeline("dedup_large_mark"), dispatch, 0, { keys = keys, marks = marks })
     append(large_prefix_scan.dispatches(marks, buffers.scan))
-    dispatches[#dispatches + 1] = graph.indirect_dispatch(graph.compute_pipeline("dedup_large_scatter"), dispatch,
+    dispatches[#dispatches + 1] = task.indirect_dispatch(res.compute_pipeline("dedup_large_scatter"), dispatch,
         0, { keys = keys, marks = marks, unique_keys = buffers.unique_keys })
     return dispatches
 end

@@ -16,20 +16,22 @@
 -- Imports: `swap_chain`, which the renderer supplies.
 
 local type wbe = require("wbe")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 
 local exports = {}
 
 function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:any}): wbe.RendGraphRecipeVK
-    local draw = graph.draw_mesh({
-        mesh = graph.mesh("triangle", { mesh = "triangle" }),
-        pipeline = { default = graph.graphics_pipeline("draw_triangle_pipeline", {
+    local draw = task.draw_mesh({
+        mesh = res.mesh("triangle", { mesh = "triangle" }),
+        pipeline = { default = res.graphics_pipeline("draw_triangle_pipeline", {
             pipeline = "draw_triangle_pipeline",
             color_formats = { context.swap_chain_format },
         }) },
         parts = { "opaque" },
         clear_values = { { color = { 0.0, 0.0, 0.0, 1.0 } } },
-    }, { name = "draw_triangle" }):color_target(0, graph.import("swap_chain"))
+    }, { name = "draw_triangle" }):color_target(0, res.import("swap_chain"))
     return graph.build({ tasks = { draw } })
 end
 

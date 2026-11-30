@@ -408,7 +408,7 @@ public:
      * @brief Register a mesh the ResourceManager loaded; see register_mesh(std::string_view, RDParamsMeshVK).
      *
      * The description names the handle's resource key, so this registers exactly what the key-based call, or a recipe's
-     * `graph.mesh(key, description)` handle, registers for the same resource.
+     * `res.mesh(key, description)` handle, registers for the same resource.
      *
      * @param p_key The registration key.
      * @param p_mesh The mesh; its resource key replaces p_options.mesh.

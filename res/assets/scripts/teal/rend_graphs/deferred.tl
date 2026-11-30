@@ -27,7 +27,9 @@
 local type wbe = require("wbe")
 local type voxel = require("rend_graph_utils.features.voxel")
 local math_utils = require("utils.math")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 
 local ceil_div = math_utils.ceil_div
 
@@ -43,21 +45,21 @@ local BLOOM_TILE_SIZE = 16
 
 local record VoxelFeature
     -- The structure as a subgraph task, whose overlays draw on the target's color and depth.
-    subgraph: function(name: string, parameters: any, target: voxel.Target): graph.Task
+    subgraph: function(name: string, parameters: any, target: voxel.Target): task.Task
     -- Whether the subgraph injects radiance from the target's reflective-shadow-map slots, so it follows the lights' shadow
     -- passes.
     injects_radiance: boolean
 end
 
 local record PostProcessingTarget
-    color_view: graph.Resource
+    color_view: res.Resource
     width: integer
     height: integer
 end
 
 local record PostProcessingFeature
     -- The effect as a subgraph task, which modifies the target's color view in place.
-    subgraph: function(name: string, parameters: any, target: PostProcessingTarget): graph.Task
+    subgraph: function(name: string, parameters: any, target: PostProcessingTarget): task.Task
 end
 
 local function light_id(base: string, light_data: integer): string
@@ -76,54 +78,54 @@ local CLEAR_MOMENTS: wbe.RTParamsClearValueVK = { color = { 1.0, 1.0, 0.0, 0.0 }
 -- The recipe under construction, shared by the build steps. The handle map lets the per-light passes share their
 -- resources; the graph discovers declarations only from task references and connections.
 local record LightTasks
-    run_shadow_opaque: graph.Task
-    run_shadow_double_sided: graph.Task
-    dynamic_shadow: graph.Task
-    dynamic_shadow_second: graph.Task
-    build_shadow_sat: graph.Task
-    generate_shadow_mipmaps: graph.Task
-    run_light_billboard: graph.Task
+    run_shadow_opaque: task.Task
+    run_shadow_double_sided: task.Task
+    dynamic_shadow: task.Task
+    dynamic_shadow_second: task.Task
+    build_shadow_sat: task.Task
+    generate_shadow_mipmaps: task.Task
+    run_light_billboard: task.Task
 end
 
 local record Tasks
-    build_mesh_acceleration_structure: graph.Task
-    acquire_frame_sequence: graph.Task
-    draw_imgui: graph.Task
-    voxel: graph.Task
-    run_gbuffer: graph.Task
-    run_gbuffer_double_sided: graph.Task
-    dynamic_gbuffer: graph.Task
-    dynamic_gbuffer_second: graph.Task
-    run_direct_lighting: graph.Task
-    indirect_lighting: graph.Task
-    combine_lighting: graph.Task
-    post_processing: graph.Task
-    extract_bloom: graph.Task
-    blur_bloom: graph.Task
-    acquire_bloom: graph.Task
-    present_result_image: graph.Task
-    present_frame_sequence: graph.Task
+    build_mesh_acceleration_structure: task.Task
+    acquire_frame_sequence: task.Task
+    draw_imgui: task.Task
+    voxel: task.Task
+    run_gbuffer: task.Task
+    run_gbuffer_double_sided: task.Task
+    dynamic_gbuffer: task.Task
+    dynamic_gbuffer_second: task.Task
+    run_direct_lighting: task.Task
+    indirect_lighting: task.Task
+    combine_lighting: task.Task
+    post_processing: task.Task
+    extract_bloom: task.Task
+    blur_bloom: task.Task
+    acquire_bloom: task.Task
+    present_result_image: task.Task
+    present_frame_sequence: task.Task
 end
 
 local record Pipelines
-    shadow_opaque: graph.Resource
-    shadow_double_sided: graph.Resource
-    shadow_dynamic: graph.Resource
-    gbuffer_opaque: graph.Resource
-    gbuffer_double_sided: graph.Resource
-    gbuffer_dynamic: graph.Resource
-    shadow_sat_horizontal: graph.Resource
-    shadow_sat_vertical: graph.Resource
-    direct_lighting: graph.Resource
-    direct_lighting_sat: graph.Resource
-    indirect_lighting: graph.Resource
-    indirect_lighting_debug_view: graph.Resource
-    combine_lighting: graph.Resource
-    extract_bloom: graph.Resource
-    blur_ping: graph.Resource
-    blur_pong: graph.Resource
-    present: graph.Resource
-    light_billboard: graph.Resource
+    shadow_opaque: res.Resource
+    shadow_double_sided: res.Resource
+    shadow_dynamic: res.Resource
+    gbuffer_opaque: res.Resource
+    gbuffer_double_sided: res.Resource
+    gbuffer_dynamic: res.Resource
+    shadow_sat_horizontal: res.Resource
+    shadow_sat_vertical: res.Resource
+    direct_lighting: res.Resource
+    direct_lighting_sat: res.Resource
+    indirect_lighting: res.Resource
+    indirect_lighting_debug_view: res.Resource
+    combine_lighting: res.Resource
+    extract_bloom: res.Resource
+    blur_ping: res.Resource
+    blur_pong: res.Resource
+    present: res.Resource
+    light_billboard: res.Resource
 end
 
 -- The pipelines the passes draw and dispatch with, each registered on the render graph from its pipeline or shader
@@ -131,8 +133,8 @@ end
 local function make_pipelines(recipe_context: wbe.DeferredRecipeContext): Pipelines
     local formats = recipe_context.formats
     local function graphics(key: string, pipeline_key: string, color_formats: {wbe.ImageFormatVK},
-        depth_format?: wbe.ImageFormatVK): graph.Resource
-        return graph.graphics_pipeline(key, {
+        depth_format?: wbe.ImageFormatVK): res.Resource
+        return res.graphics_pipeline(key, {
             pipeline = pipeline_key,
             color_formats = color_formats,
             depth_format = depth_format,
@@ -140,7 +142,7 @@ local function make_pipelines(recipe_context: wbe.DeferredRecipeContext): Pipeli
     end
     local shadow_formats = { formats.rsm_flux, formats.rsm_normal, formats.shadow_moments }
     local gbuffer_formats = { formats.gbuffer_albedo, formats.gbuffer_normal, formats.gbuffer_rma }
-    local shader_pipeline = graph.shader_compute_pipeline
+    local shader_pipeline = res.shader_compute_pipeline
     return {
         shadow_opaque = graphics("deferred_shadow_opaque", "rsm_spot", shadow_formats, formats.shadowmap_depth),
         shadow_double_sided = graphics("deferred_shadow_double_sided", "rsm_spot_opaque_double_sided", shadow_formats,
@@ -173,11 +175,11 @@ local record Builder
     parameters: wbe.DeferredRecipeParameters
     shadow_extent: wbe.RendExtent2DParamsVK
     bloom_extent: wbe.RendExtent2DParamsVK
-    resources: {string:graph.Resource}
+    resources: {string:res.Resource}
     -- The whole-mesh transforms of the two dynamic mesh entities, members of their imports.
-    dynamic_transforms: {graph.Resource}
-    static_mesh: graph.Resource
-    dynamic_mesh: graph.Resource
+    dynamic_transforms: {res.Resource}
+    static_mesh: res.Resource
+    dynamic_mesh: res.Resource
     pipelines: Pipelines
     tasks: Tasks
     light_tasks: {LightTasks}
@@ -187,10 +189,10 @@ end
 -- The reflective-shadow-map resources of every slot of the lighting shaders' lights[] array, by task-local id; slots past
 -- the light count reuse light zero, so that every reflected descriptor binds. Only mip level zero of the moments is loaded,
 -- so the mip-chain slot binds the base moments view, which the summed-area-table graph orders without a mip generation pass.
-local function rsm_slot_resources(graph_builder: Builder): {string:graph.Resource}
+local function rsm_slot_resources(graph_builder: Builder): {string:res.Resource}
     local resources = graph_builder.resources
     local context = graph_builder.context
-    local slots: {string:graph.Resource} = {}
+    local slots: {string:res.Resource} = {}
     for slot = 0, context.max_spot_light_info_count - 1 do
         local light = slot < context.spot_light_count and slot or 0
         slots["shadow_moments_sampled[" .. slot .. "]"] = resources[light_id("shadow_moments", light)]
@@ -208,8 +210,8 @@ local function create_light_resources(graph_builder: Builder)
     local resources = graph_builder.resources
     for light = 0, context.spot_light_count - 1 do
         local function image(base: string, usage: wbe.RendResPrimaryUsageVK, format: wbe.ImageFormatVK,
-            additional_usage?: {wbe.ImageUsageFlagVK}, mip_levels?: integer): graph.Resource
-            return graph.image({
+            additional_usage?: {wbe.ImageUsageFlagVK}, mip_levels?: integer): res.Resource
+            return res.image({
                 name = light_id(base, light),
                 usage = usage,
                 format = format,
@@ -218,8 +220,8 @@ local function create_light_resources(graph_builder: Builder)
                 mip_levels = mip_levels,
             })
         end
-        resources[light_id("shadow_light_info", light)] = graph.import(light_id("shadow_light_info", light))
-        resources[light_id("light_billboard_info", light)] = graph.import(light_id("light_billboard_info", light))
+        resources[light_id("shadow_light_info", light)] = res.import(light_id("shadow_light_info", light))
+        resources[light_id("light_billboard_info", light)] = res.import(light_id("light_billboard_info", light))
         local moments = image("shadow_moments", "image_rend_target", formats.shadow_moments, { "transfer_src", "transfer_dst" },
             context.shadow_mipmap_level_count)
         resources[light_id("shadowmap_depth", light)] = image("shadowmap_depth", "image_depth_target", formats.shadowmap_depth):view()
@@ -235,7 +237,7 @@ local function create_light_resources(graph_builder: Builder)
             formats.shadow_moments):view()
         resources[light_id("shadow_sat", light)] = image("shadow_sat", "image_read_write", formats.shadow_moments):view()
     end
-    resources.shadow_sampler = graph.clamp_to_edge_sampler({
+    resources.shadow_sampler = res.clamp_to_edge_sampler({
         name = "shadow_sampler",
         min_lod = 0.0,
         max_lod = context.shadow_mipmap_level_count - 1.0,
@@ -249,8 +251,8 @@ local function create_screen_resources(graph_builder: Builder)
     local bloom_extent = graph_builder.bloom_extent
     local resources = graph_builder.resources
     local function view(name: string, usage: wbe.RendResPrimaryUsageVK, format: wbe.ImageFormatVK,
-        extent?: wbe.RendExtent2DParamsVK, additional_usage?: {wbe.ImageUsageFlagVK}): graph.Resource
-        return graph.image({
+        extent?: wbe.RendExtent2DParamsVK, additional_usage?: {wbe.ImageUsageFlagVK}): res.Resource
+        return res.image({
             name = name,
             usage = usage,
             format = format,
@@ -262,7 +264,7 @@ local function create_screen_resources(graph_builder: Builder)
     resources.gbuffer_normal = view("gbuffer_normal", "image_rend_target", formats.gbuffer_normal)
     resources.gbuffer_rma = view("gbuffer_rma", "image_rend_target", formats.gbuffer_rma)
     resources.gbuffer_depth = view("gbuffer_depth", "image_depth_target", formats.gbuffer_depth)
-    resources.gbuffer_sampler = graph.clamp_to_edge_sampler({
+    resources.gbuffer_sampler = res.clamp_to_edge_sampler({
         name = "gbuffer_sampler",
         min_filter = "nearest",
         mag_filter = "nearest",
@@ -276,19 +278,19 @@ local function create_screen_resources(graph_builder: Builder)
     resources.bloom_pong = view("bloom_pong", "image_read_write", formats.lighting_output, bloom_extent)
     -- The present pipeline renders in the swap-chain format, so the sequence matches the presented image.
     resources.frame_sequence = view("frame_sequence", "image_rend_target", context.swap_chain_format)
-    resources.bloom_sampler = graph.clamp_to_edge_sampler({ name = "bloom_sampler" })
-    resources.light_billboard_sampler = graph.clamp_to_edge_sampler({ name = "light_billboard_sampler" })
+    resources.bloom_sampler = res.clamp_to_edge_sampler({ name = "bloom_sampler" })
+    resources.light_billboard_sampler = res.clamp_to_edge_sampler({ name = "light_billboard_sampler" })
 end
 
 -- Tasks the application builds in C++, bound to the resources they use.
 local function import_application_tasks(graph_builder: Builder)
     if graph_builder.context.has_mesh_acceleration_structure then
-        graph_builder.tasks.build_mesh_acceleration_structure = graph.import_task("build_mesh_acceleration_structure")
-            :bind("top_level_acceleration_structure", graph.import("mesh_acceleration_structure"):member("top_level"))
+        graph_builder.tasks.build_mesh_acceleration_structure = task.import("build_mesh_acceleration_structure")
+            :bind("top_level_acceleration_structure", res.import("mesh_acceleration_structure"):member("top_level"))
     end
-    graph_builder.tasks.acquire_frame_sequence = graph.import_task("acquire_frame_sequence")
+    graph_builder.tasks.acquire_frame_sequence = task.import("acquire_frame_sequence")
         :bind("frame_sequence", graph_builder.resources.frame_sequence)
-    graph_builder.tasks.draw_imgui = graph.import_task("draw_imgui")
+    graph_builder.tasks.draw_imgui = task.import("draw_imgui")
 end
 
 -- The voxel structure, a subgraph whose overlays draw over the lit scene.
@@ -327,12 +329,12 @@ local function add_mesh_draws(graph_builder: Builder)
         local shadow_moments = resources[light_id("shadow_moments", light)]
         local shadow_depth = resources[light_id("shadowmap_depth", light)]
         local clear_values = { CLEAR_BLACK, CLEAR_BLACK, CLEAR_MOMENTS, CLEAR_DEPTH }
-        local light_bindings: {string:graph.Resource} = {
+        local light_bindings: {string:res.Resource} = {
             shadow_light_info = resources[light_id("shadow_light_info", light)],
         }
 
         -- Shadowmap task
-        tasks.run_shadow_opaque = graph.draw_mesh({
+        tasks.run_shadow_opaque = task.draw_mesh({
             mesh = graph_builder.static_mesh,
             pipeline = { default = graph_builder.pipelines.shadow_opaque },
             parts = { "opaque" },
@@ -346,7 +348,7 @@ local function add_mesh_draws(graph_builder: Builder)
             :color_target(2, shadow_moments)
 
         -- Double sided shadow
-        tasks.run_shadow_double_sided = graph.draw_mesh({
+        tasks.run_shadow_double_sided = task.draw_mesh({
             mesh = graph_builder.static_mesh,
             pipeline = { default = graph_builder.pipelines.shadow_double_sided },
             parts = { "double_sided" },
@@ -360,7 +362,7 @@ local function add_mesh_draws(graph_builder: Builder)
             :color_target(2, shadow_moments)
 
         -- Shadow for dynamic objects
-        tasks.dynamic_shadow = graph.draw_mesh({
+        tasks.dynamic_shadow = task.draw_mesh({
             mesh = graph_builder.dynamic_mesh,
             pipeline = { default = graph_builder.pipelines.shadow_dynamic },
             parts = { "opaque" },
@@ -373,7 +375,7 @@ local function add_mesh_draws(graph_builder: Builder)
             :color_target(0, shadow_color)
             :color_target(1, rsm_normal)
             :color_target(2, shadow_moments)
-        tasks.dynamic_shadow_second = graph.draw_mesh({
+        tasks.dynamic_shadow_second = task.draw_mesh({
             mesh = graph_builder.dynamic_mesh,
             pipeline = { default = graph_builder.pipelines.shadow_dynamic },
             parts = { "opaque" },
@@ -389,11 +391,11 @@ local function add_mesh_draws(graph_builder: Builder)
     end
 
     local gbuffer_clear_values = { CLEAR_BLACK, CLEAR_BLACK, CLEAR_BLACK, CLEAR_DEPTH }
-    local function gbuffer_options(name: string): graph.TaskOptions
+    local function gbuffer_options(name: string): task.TaskOptions
         return { name = name, bindings = { gbuffer_camera_info = resources.gbuffer_camera_info } }
     end
 
-    graph_builder.tasks.run_gbuffer = graph.draw_mesh({
+    graph_builder.tasks.run_gbuffer = task.draw_mesh({
         mesh = graph_builder.static_mesh,
         pipeline = { default = graph_builder.pipelines.gbuffer_opaque },
         parts = { "opaque" },
@@ -406,7 +408,7 @@ local function add_mesh_draws(graph_builder: Builder)
         :color_target(1, resources.gbuffer_normal)
         :color_target(2, resources.gbuffer_rma)
 
-    graph_builder.tasks.run_gbuffer_double_sided = graph.draw_mesh({
+    graph_builder.tasks.run_gbuffer_double_sided = task.draw_mesh({
         mesh = graph_builder.static_mesh,
         pipeline = { default = graph_builder.pipelines.gbuffer_double_sided },
         parts = { "double_sided" },
@@ -419,7 +421,7 @@ local function add_mesh_draws(graph_builder: Builder)
         :color_target(1, resources.gbuffer_normal)
         :color_target(2, resources.gbuffer_rma)
 
-    graph_builder.tasks.dynamic_gbuffer = graph.draw_mesh({
+    graph_builder.tasks.dynamic_gbuffer = task.draw_mesh({
         mesh = graph_builder.dynamic_mesh,
         pipeline = { default = graph_builder.pipelines.gbuffer_dynamic },
         parts = { "opaque" },
@@ -433,7 +435,7 @@ local function add_mesh_draws(graph_builder: Builder)
         :color_target(1, resources.gbuffer_normal)
         :color_target(2, resources.gbuffer_rma)
 
-    graph_builder.tasks.dynamic_gbuffer_second = graph.draw_mesh({
+    graph_builder.tasks.dynamic_gbuffer_second = task.draw_mesh({
         mesh = graph_builder.dynamic_mesh,
         pipeline = { default = graph_builder.pipelines.gbuffer_dynamic },
         parts = { "opaque" },
@@ -456,7 +458,7 @@ local function add_shadow_filtering(graph_builder: Builder)
     for light = 0, context.spot_light_count - 1 do
         local tasks = graph_builder.light_tasks[light + 1]
         if graph_builder.parameters.summed_area_table then
-            tasks.build_shadow_sat = graph.compute_sequential({
+            tasks.build_shadow_sat = task.compute_sequential({
                 queue_family = "compute_1",
                 dispatches = {
                     {
@@ -477,14 +479,14 @@ local function add_shadow_filtering(graph_builder: Builder)
                     },
                 })
         else
-            local params: graph.RTParamsGenerateMipmapsVK = {
+            local params: task.RTParamsGenerateMipmapsVK = {
                 source_view = resources[light_id("shadow_moments", light)],
                 mip_chain_view = resources[light_id("shadow_moments_sampled", light)],
                 base_extent = graph_builder.shadow_extent,
                 mipmap_level_count = context.shadow_mipmap_level_count,
                 format = context.formats.shadow_moments,
             }
-            tasks.generate_shadow_mipmaps = graph.generate_mipmaps(params, { name = light_id("generate_shadow_mipmaps", light) })
+            tasks.generate_shadow_mipmaps = task.generate_mipmaps(params, { name = light_id("generate_shadow_mipmaps", light) })
         end
     end
 end
@@ -504,7 +506,7 @@ local function add_lighting(graph_builder: Builder)
         light_slots = { shadow_moments_sampled = "shadow_moments_sampled", shadowmap_color = "shadowmap_color", rsm_normal = "rsm_normal" }
     end
     -- The G-buffer, the camera, and the lights, which both lighting passes read.
-    local function lighting_bindings(output: string): {string:graph.Resource}
+    local function lighting_bindings(output: string): {string:res.Resource}
         return {
             gbuffer_albedo = resources.gbuffer_albedo,
             gbuffer_normal = resources.gbuffer_normal,
@@ -526,7 +528,7 @@ local function add_lighting(graph_builder: Builder)
     end
     local screen_tiles_x = ceil_div(screen.width, SCREEN_TILE_SIZE)
     local screen_tiles_y = ceil_div(screen.height, SCREEN_TILE_SIZE)
-    graph_builder.tasks.run_direct_lighting = graph.compute({
+    graph_builder.tasks.run_direct_lighting = task.compute({
         pipeline = summed_area_table and graph_builder.pipelines.direct_lighting_sat or graph_builder.pipelines.direct_lighting,
         group_count_x = screen_tiles_x,
         group_count_y = screen_tiles_y,
@@ -541,19 +543,19 @@ local function add_lighting(graph_builder: Builder)
     -- TODO(8): Add an SVOGI indirect lighting pipeline as a third branch here: trace a few cones per pixel over the
     -- hemisphere of the G-buffer normal with cone_tracing() (TODO(7)), binding the occupancy and reduced radiance buffers
     -- the voxel_svo subgraph exports or imports, and select it with the multiplexer's select event.
-    local branches: {graph.Task} = {}
+    local branches: {task.Task} = {}
     for index, pipeline in ipairs({ graph_builder.pipelines.indirect_lighting, graph_builder.pipelines.indirect_lighting_debug_view }) do
-        local params: graph.RTParamsRunComputePipelineVK =
+        local params: task.RTParamsRunComputePipelineVK =
             { pipeline = pipeline, group_count_x = screen_tiles_x, group_count_y = screen_tiles_y, queue_family = "compute_2" }
-        branches[index] = graph.compute(params, { name = "indirect_lighting_branch_" .. index })
+        branches[index] = task.compute(params, { name = "indirect_lighting_branch_" .. index })
     end
-    graph_builder.tasks.indirect_lighting = graph.multiplex({
+    graph_builder.tasks.indirect_lighting = task.multiplex({
         name = "run_indirect_lighting",
         branches = branches,
         select = context.voxel_debug_view_toggles.lighting,
         bindings = indirect_lighting_bindings,
     })
-    graph_builder.tasks.combine_lighting = graph.compute({
+    graph_builder.tasks.combine_lighting = task.compute({
         pipeline = graph_builder.pipelines.combine_lighting,
         group_count_x = screen_tiles_x,
         group_count_y = screen_tiles_y,
@@ -568,7 +570,7 @@ end
 
 -- Post-processing, a subgraph, modifies the result image in place after composition. Returns the last task that writes
 -- the result image.
-local function add_post_processing(graph_builder: Builder): graph.Task
+local function add_post_processing(graph_builder: Builder): task.Task
     local resources = graph_builder.resources
     local post_processing = graph_builder.context.post_processing as wbe.RecipeFeatureParams
     if post_processing == nil then
@@ -589,7 +591,7 @@ local function add_bloom_and_presentation(graph_builder: Builder)
     local bloom = context.bloom_extent
     local bloom_tiles_x = ceil_div(bloom.width, BLOOM_TILE_SIZE)
     local bloom_tiles_y = ceil_div(bloom.height, BLOOM_TILE_SIZE)
-    graph_builder.tasks.extract_bloom = graph.compute({
+    graph_builder.tasks.extract_bloom = task.compute({
         pipeline = graph_builder.pipelines.extract_bloom,
         group_count_x = bloom_tiles_x,
         group_count_y = bloom_tiles_y,
@@ -601,7 +603,7 @@ local function add_bloom_and_presentation(graph_builder: Builder)
         } })
     -- Starting from ping, even iterations blur ping into pong and odd iterations blur pong back into ping, so an even
     -- iteration count leaves the result in ping.
-    graph_builder.tasks.blur_bloom = graph.ping_pong({
+    graph_builder.tasks.blur_bloom = task.ping_pong({
         ping_pipeline = graph_builder.pipelines.blur_ping,
         pong_pipeline = graph_builder.pipelines.blur_pong,
         iterations = graph_builder.parameters.bloom_blur_pass_count,
@@ -616,15 +618,15 @@ local function add_bloom_and_presentation(graph_builder: Builder)
                 kawase_blur_sampler = resources.bloom_sampler
             },
         })
-    local acquire_params: graph.RTParamsCPUInFlightAcquireVK = {
+    local acquire_params: task.RTParamsCPUInFlightAcquireVK = {
         image_view = resources.bloom_ping,
         event = context.bloom_image_event,
     }
-    graph_builder.tasks.acquire_bloom = graph.cpu_acquire_image(acquire_params, {
+    graph_builder.tasks.acquire_bloom = task.cpu_acquire_image(acquire_params, {
         name = "acquire_bloom",
         trigger = { event = context.bloom_acquire_event },
     })
-    local present_params: graph.RTParamsRunGraphicsPipelineVK = {
+    local present_params: task.RTParamsRunGraphicsPipelineVK = {
         pipeline = graph_builder.pipelines.present,
         clear_values = {
             {
@@ -637,11 +639,11 @@ local function add_bloom_and_presentation(graph_builder: Builder)
         bloom_ping = resources.bloom_ping,
         bloom_sampler = resources.bloom_sampler,
     }
-    graph_builder.tasks.present_result_image = graph.draw(present_params, {
+    graph_builder.tasks.present_result_image = task.draw(present_params, {
         name = "present_result_image",
         bindings = present_bindings
     }):color_target(0, resources.swap_chain)
-    graph_builder.tasks.present_frame_sequence = graph.draw(present_params, {
+    graph_builder.tasks.present_frame_sequence = task.draw(present_params, {
         name = "present_frame_sequence",
         bindings = present_bindings,
         trigger = { event = context.frame_sequence_event },
@@ -651,14 +653,14 @@ end
 -- A billboard per light, drawn over the swap chain.
 local function add_light_billboards(graph_builder: Builder)
     local resources = graph_builder.resources
-    local billboard_params: graph.RTParamsRunGraphicsPipelineVK = {
+    local billboard_params: task.RTParamsRunGraphicsPipelineVK = {
         pipeline = graph_builder.pipelines.light_billboard,
         color_load_op = "load",
         depth_load_op = "load",
         draw_vertex_count = 6,
     }
     for light = 0, graph_builder.context.spot_light_count - 1 do
-        graph_builder.light_tasks[light + 1].run_light_billboard = graph.draw(billboard_params, {
+        graph_builder.light_tasks[light + 1].run_light_billboard = task.draw(billboard_params, {
             name = light_id("run_light_billboard", light),
             bindings = {
                 gbuffer_camera_info = resources.gbuffer_camera_info,
@@ -746,7 +748,7 @@ end
 
 -- Lighting composition, post-processing, bloom, and presentation. output_writer is the last task that writes the
 -- result image.
-local function connect_composition(graph_builder: Builder, output_writer: graph.Task)
+local function connect_composition(graph_builder: Builder, output_writer: task.Task)
     local resources = graph_builder.resources
     local tasks = graph_builder.tasks
     graph.chain(resources.direct_lighting, { tasks.run_direct_lighting, tasks.combine_lighting })
@@ -766,14 +768,14 @@ local function connect_composition(graph_builder: Builder, output_writer: graph.
 end
 
 -- Every task, in execution order; the configuration's absent tasks are skipped.
-local function all_tasks(graph_builder: Builder): {graph.Task}
+local function all_tasks(graph_builder: Builder): {task.Task}
     local tasks = graph_builder.tasks
-    local result: {graph.Task} = {}
-    local function add(...: graph.Task)
+    local result: {task.Task} = {}
+    local function add(...: task.Task)
         for i = 1, select("#", ...) do
-            local task = select(i, ...)
-            if task ~= nil then
-                result[#result + 1] = task
+            local entry = select(i, ...)
+            if entry ~= nil then
+                result[#result + 1] = entry
             end
         end
     end
@@ -805,19 +807,19 @@ function exports.build(context: wbe.DeferredRecipeContext, parameters: wbe.Defer
         bloom_extent = { width = bloom.width, height = bloom.height },
         resources = {},
         dynamic_transforms = {},
-        static_mesh = graph.mesh("static_mesh", context.static_mesh),
-        dynamic_mesh = graph.mesh("dynamic_mesh", context.dynamic_mesh),
+        static_mesh = res.mesh("static_mesh", context.static_mesh),
+        dynamic_mesh = res.mesh("dynamic_mesh", context.dynamic_mesh),
         pipelines = make_pipelines(context),
         tasks = {},
         light_tasks = {},
     }
     for _, id in ipairs({ "swap_chain", "gbuffer_camera_info", "composition_camera_info", "spot_light_infos" }) do
-        builder.resources[id] = graph.import(id)
+        builder.resources[id] = res.import(id)
     end
     -- The billboard texture is registered on the graph, which binds the registered view for its import.
-    builder.resources.light_billboard_texture = graph.registered_image("light_billboard_texture", { texture = "spot_light_billboard" })
+    builder.resources.light_billboard_texture = res.registered_image("light_billboard_texture", { texture = "spot_light_billboard" })
     for index, id in ipairs(context.dynamic_mesh_entity_ids) do
-        builder.dynamic_transforms[index] = graph.import(id):member(context.dynamic_mesh_transform_member)
+        builder.dynamic_transforms[index] = res.import(id):member(context.dynamic_mesh_transform_member)
     end
     create_light_resources(builder)
     create_screen_resources(builder)

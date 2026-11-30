@@ -13,11 +13,11 @@
    limitations under the License.
 #}
 -- {{ _prefix }}
--- Installs the constructors of the render tasks annotated WBE_REND_TASK(<method>). Public graph and params types live
--- in rend_graph; this implementation module only describes fields for lowering and installs task constructors.
+-- Installs the constructors of the render tasks annotated WBE_REND_TASK(<method>). Public task and params types live
+-- in task_types; this implementation module only describes fields for lowering and installs task constructors.
 {% set api = metadata | teal_rend_tasks(rend_tasks, reflect_script) %}
 
-local type rend_graph = require("rend_graph_utils.rend_graph")
+local type task_types = require("rend_graph_utils.task_types")
 
 local record rend_graph_tasks
     -- A params field that holds resource ids: an id ("resource"), or a list, a map, or a record of nested fields that
@@ -60,13 +60,13 @@ local {{ constructor.method }}_fields: {rend_graph_tasks.ResourceField} = {
 }
 {% endfor %}
 
--- Install the constructors on the rend_graph module. Each passes its task type, params, options, and resource fields to
+-- Install the constructors on the task module. Each passes its task type, params, options, and resource fields to
 -- make_task.
-function rend_graph_tasks.install(module: rend_graph,
-    make_task: function(type_name: string, params: any, options: rend_graph.TaskOptions,
-        fields: {rend_graph_tasks.ResourceField}): rend_graph.Task)
+function rend_graph_tasks.install(module: task_types,
+    make_task: function(type_name: string, params: any, options: task_types.TaskOptions,
+        fields: {rend_graph_tasks.ResourceField}): task_types.Task)
 {% for constructor in api.constructors %}
-    module.{{ constructor.method }} = function(params: any, options?: rend_graph.TaskOptions): rend_graph.Task
+    module.{{ constructor.method }} = function(params: any, options?: task_types.TaskOptions): task_types.Task
         return make_task("{{ constructor.type }}", params, options, {{ constructor.method }}_fields)
     end
 {% endfor %}

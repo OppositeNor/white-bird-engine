@@ -1,0 +1,117 @@
+{# Copyright 2026 OppositeNor
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+#}
+-- {{ _prefix }}
+-- Declarations of the task handles of render-graph recipes and the functions of rend_graph_utils.task, which implements
+-- them. Task parameter interfaces and constructors come from reflected render-task classes and their resource
+-- annotations. Import them as types only with `local type task_types = require("rend_graph_utils.task_types")`; recipes
+-- name them through rend_graph_utils.task (`task.Task`).
+{% set api = metadata | teal_rend_tasks(rend_tasks, reflect_script) %}
+{% set dispatch = namespace(type="wbe.RTParamsComputeDispatchVK") %}
+{% for interface in api.interfaces if interface.name == "RTParamsComputeDispatchVK" %}
+{% set dispatch.type = interface.name %}
+{% endfor %}
+
+local type wbe = require("wbe")
+local type res_types = require("rend_graph_utils.res_types")
+
+-- The params interfaces name resource handles as Resource.
+local type Resource = res_types.Resource
+
+local record task_types
+    -- Options of a task: its debug name, the resource of every name its shaders and render targets use, and its gating.
+    record TaskOptions
+        name: string
+        bindings: {string:Resource}
+        trigger: wbe.RendRecipeTriggerVK
+        toggle: wbe.RendRecipeToggleVK
+    end
+
+    record Edge
+        to: Task
+        resource: Resource
+    end
+
+    -- A typed task, a task C++ supplies (an import), a multiplexer, or a subgraph, whose id the build generates, except an
+    -- import's. Bindings map task-local names to resources without ordering anything; edges order the task before others.
+    record Task
+        kind: string
+        -- The id of an imported task.
+        key: string
+        -- The debug name.
+        name: string
+        ["type"]: string
+        params: any
+        -- The resource fields of a typed task's params, which the build lowers.
+        fields: any
+        bindings: {string:Resource}
+        edges: {Edge}
+        trigger: wbe.RendRecipeTriggerVK
+        toggle: wbe.RendRecipeToggleVK
+        select: wbe.RendRecipeSelectVK
+        branch_tasks: {Task}
+        subgraph_tasks: {Task}
+        ports: {string:Resource}
+        bind: function(self: Task, local_name: string, resource: Resource): Task
+        connect: function(self: Task, next_task: Task, resource: Resource): Task
+        connect: function(self: Task, next_task: Task, resources: {Resource}): Task
+        connect_all: function(self: Task, next_tasks: {Task}, resource: Resource): Task
+        connect_all: function(self: Task, next_tasks: {Task}, resources: {Resource}): Task
+        inputs_from: function(self: Task, producer: Task, bindings: {string:Resource}): Task
+        color_target: function(self: Task, index: integer, resource: Resource): Task
+        depth_target: function(self: Task, resource: Resource): Task
+    end
+
+    -- A multiplexer: typed branches built without edges, triggers, or toggles, the branch selection, and what applies to
+    -- the multiplexer as a whole.
+    record MultiplexDesc
+        name: string
+        branches: {Task}
+        select: wbe.RendRecipeSelectVK
+        bindings: {string:Resource}
+        trigger: wbe.RendRecipeTriggerVK
+        toggle: wbe.RendRecipeToggleVK
+    end
+
+    -- A subgraph: its tasks in order, and the resource of the enclosing graph each port name its tasks use is bound to.
+    record SubgraphDesc
+        name: string
+        tasks: {Task}
+        ports: {string:Resource}
+        trigger: wbe.RendRecipeTriggerVK
+        toggle: wbe.RendRecipeToggleVK
+    end
+{% for interface in api.interfaces %}
+
+    interface {{ interface.name }}
+{% for field in interface.fields %}
+        {{ field.name }}: {{ field.type }}
+{% endfor %}
+    end
+{% endfor %}
+
+    indirect_dispatch: function(pipeline: Resource, indirect_buffer: Resource, offset: integer,
+        bindings?: {string:Resource}): {{ dispatch.type }}
+{% for constructor in api.constructors %}
+    {{ constructor.method }}: function(params: {{ constructor.params_type }}, options?: TaskOptions): Task
+{% endfor %}
+    -- A task of a registered type without a constructor, whose params name no resource.
+    custom: function(type_name: string, params: any, options?: TaskOptions): Task
+    -- A task C++ supplies under id.
+    import: function(id: string): Task
+    multiplex: function(desc: MultiplexDesc): Task
+    subgraph: function(desc: SubgraphDesc): Task
+end
+
+return task_types

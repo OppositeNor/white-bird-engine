@@ -18,29 +18,31 @@
 -- `shadow_light_info`, and `spot_light_count` uniform buffers.
 
 local type wbe = require("wbe")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 
 local exports = {}
 
 function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {string:any}): wbe.RendGraphRecipeVK
     local shadow_extent: wbe.RendExtent2DParamsVK = { width = context.shadow_extent.width, height = context.shadow_extent.height }
-    local mesh = graph.mesh("static_mesh", { mesh = "model_cube_static.mesh" })
-    local shadow_depth = graph.image({
+    local mesh = res.mesh("static_mesh", { mesh = "model_cube_static.mesh" })
+    local shadow_depth = res.image({
         name = "shadowmap_depth",
         usage = "image_depth_target",
         format = context.shadow_depth_format,
         extent = shadow_extent,
     }):view()
-    local shadow_color = graph.image({
+    local shadow_color = res.image({
         name = "shadowmap_color",
         usage = "image_rend_target",
         format = context.shadow_color_format,
         extent = shadow_extent,
     }):view()
 
-    local shadow = graph.draw_mesh({
+    local shadow = task.draw_mesh({
         mesh = mesh,
-        pipeline = { default = graph.graphics_pipeline("draw_cube_shadow_pipeline", {
+        pipeline = { default = res.graphics_pipeline("draw_cube_shadow_pipeline", {
             pipeline = "shadowmap_spot",
             color_formats = { context.shadow_color_format },
             depth_format = context.shadow_depth_format,
@@ -50,11 +52,11 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
         clear_values = { { color = { 0.0, 0.0, 0.0, 0.0 } }, { depth = 0.0 } },
     }, {
         name = "draw_shadow_map",
-        bindings = { shadow_light_info = graph.import("shadow_light_info") },
+        bindings = { shadow_light_info = res.import("shadow_light_info") },
     }):color_target(0, shadow_color):depth_target(shadow_depth)
-    local main = graph.draw_mesh({
+    local main = task.draw_mesh({
         mesh = mesh,
-        pipeline = { default = graph.graphics_pipeline("draw_cube_main_pipeline", {
+        pipeline = { default = res.graphics_pipeline("draw_cube_main_pipeline", {
             pipeline = "forward_cook_torrance_pbr",
             color_formats = { context.swap_chain_format },
         }) },
@@ -64,12 +66,12 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
         name = "draw_main",
         bindings = {
             shadowmap = shadow_depth,
-            shadow_sampler = graph.clamp_to_edge_sampler({ name = "shadow_sampler" }),
-            camera_info = graph.import("camera_info"),
-            spot_light_info = graph.import("spot_light_info"),
-            spot_light_count = graph.import("spot_light_count"),
+            shadow_sampler = res.clamp_to_edge_sampler({ name = "shadow_sampler" }),
+            camera_info = res.import("camera_info"),
+            spot_light_info = res.import("spot_light_info"),
+            spot_light_count = res.import("spot_light_count"),
         },
-    }):color_target(0, graph.import("swap_chain"))
+    }):color_target(0, res.import("swap_chain"))
     shadow:connect(main, shadow_depth)
     return graph.build({ tasks = { shadow, main } })
 end

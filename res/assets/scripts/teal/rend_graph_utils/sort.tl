@@ -24,7 +24,8 @@
 
 local type wbe = require("wbe")
 local math_utils = require("utils.math")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
 
 local ceil_div = math_utils.ceil_div
 
@@ -64,11 +65,11 @@ local record sort
     record RadixSortBuffers
         -- The keys, sorted in place. The sort reads and writes it, so order its producers before and its consumers after
         -- the sort task on it.
-        keys: graph.Resource
+        keys: res.Resource
         -- Scratch buffers the sort alone uses: the keys between passes, the histograms, and the indirect dispatches.
-        keys_swap: graph.Resource
-        histogram: graph.Resource
-        dispatch: graph.Resource
+        keys_swap: res.Resource
+        histogram: res.Resource
+        dispatch: res.Resource
         -- The type of the keys the buffers hold.
         key_type: RadixSortKeyType
     end
@@ -108,15 +109,15 @@ function sort.radix_sort_buffers(desc: sort.RadixSortBuffersDesc): sort.RadixSor
     local key_size = KEY_BIT_SIZES[key_type] // 8
     local key_buffer_size = RADIX_SORT_DATA_START * UINT32_SIZE + max_element_count * key_size
     return {
-        keys = graph.storage_buffer({ name = member_name(name, "keys"), size = key_buffer_size }),
-        keys_swap = graph.storage_buffer({ name = member_name(name, "keys_swap"), size = key_buffer_size }),
+        keys = res.storage_buffer({ name = member_name(name, "keys"), size = key_buffer_size }),
+        keys_swap = res.storage_buffer({ name = member_name(name, "keys_swap"), size = key_buffer_size }),
         -- The metadata, one sub-histogram per local sort, and one overflow histogram per histogram prefix scan workgroup.
-        histogram = graph.storage_buffer({
+        histogram = res.storage_buffer({
             name = member_name(name, "histogram"),
             size = (RADIX_SORT_DATA_START + (max_local_sort_num + max_overflow_num) * RADIX_SORT_BUCKET_COUNT) * UINT32_SIZE,
         }),
         -- The indirect dispatches of the passes, written from the local sort count of the keys.
-        dispatch = graph.buffer({
+        dispatch = res.buffer({
             name = member_name(name, "dispatch"),
             usage = "buffer_indirect",
             size = RADIX_SORT_DISPATCH_BUFFER_SIZE,
@@ -161,19 +162,19 @@ local function radix_sort_bit_regions(buffers: sort.RadixSortBuffers, settings?:
 end
 
 local function radix_sort_params(buffers: sort.RadixSortBuffers,
-    queue_family?: wbe.QueueFamilyVK, settings?: sort.RadixSortBits): graph.RTParamsRunComputePipelinesSequentialVK
+    queue_family?: wbe.QueueFamilyVK, settings?: sort.RadixSortBits): task.RTParamsRunComputePipelinesSequentialVK
     local pass_pipeline_prefix = PASS_PIPELINE_PREFIXES[buffers.key_type]
     local keys = buffers.keys
     local keys_swap = buffers.keys_swap
     local histogram = buffers.histogram
     local dispatch = buffers.dispatch
     -- The element count is fixed once the keys are registered, so every pass uses the same dispatches.
-    local dispatches: {graph.RTParamsComputeDispatchVK} = {
-        { pipeline = graph.shader_compute_pipeline("radix_sort_prepare_dispatch"), bindings = { input_buffer = keys, dispatch_buffer = dispatch } },
+    local dispatches: {task.RTParamsComputeDispatchVK} = {
+        { pipeline = res.shader_compute_pipeline("radix_sort_prepare_dispatch"), bindings = { input_buffer = keys, dispatch_buffer = dispatch } },
     }
-    local function indirect(pipeline: string, offset: integer, bindings: {string:graph.Resource})
+    local function indirect(pipeline: string, offset: integer, bindings: {string:res.Resource})
         dispatches[#dispatches + 1] =
-            { pipeline = graph.shader_compute_pipeline(pipeline), indirect_buffer = dispatch, indirect_offset = offset, bindings = bindings }
+            { pipeline = res.shader_compute_pipeline(pipeline), indirect_buffer = dispatch, indirect_offset = offset, bindings = bindings }
     end
     for pass, bit_offset in ipairs(radix_sort_bit_regions(buffers, settings)) do
         -- Pass p reads the keys from one buffer and scatters them into the other, so after an even number of passes
@@ -186,7 +187,7 @@ local function radix_sort_params(buffers: sort.RadixSortBuffers,
         indirect("radix_sort_histogram_prefix_sum", RADIX_SORT_HISTOGRAM_SCAN_DISPATCH_OFFSET, { histogram_buffer = histogram })
         -- The overflow histograms are scanned in a single workgroup.
         dispatches[#dispatches + 1] =
-            { pipeline = graph.shader_compute_pipeline("radix_sort_histogram_overflow_prefix_sum"), bindings = { histogram_buffer = histogram } }
+            { pipeline = res.shader_compute_pipeline("radix_sort_histogram_overflow_prefix_sum"), bindings = { histogram_buffer = histogram } }
         indirect("radix_sort_histogram_add_overflow", RADIX_SORT_LOCAL_SORT_DISPATCH_OFFSET, { histogram_buffer = histogram })
         indirect(pass_pipeline_prefix .. "scatter_" .. bit_region, RADIX_SORT_LOCAL_SORT_DISPATCH_OFFSET,
             { input_buffer = input_keys, histogram_buffer = histogram, output_buffer = output_keys })
@@ -197,20 +198,20 @@ end
 -- The dispatches that sort buffers.keys in place by the bits of settings, bound to the buffers' handles, for a
 -- run_compute_pipelines_sequential task that may dispatch other passes before and after them. Like the sort task, they
 -- read the element count from the keys, so the count must be written before they run.
-function sort.radix_sort_dispatches(buffers: sort.RadixSortBuffers, settings?: sort.RadixSortBits): {graph.RTParamsComputeDispatchVK}
+function sort.radix_sort_dispatches(buffers: sort.RadixSortBuffers, settings?: sort.RadixSortBits): {task.RTParamsComputeDispatchVK}
     return radix_sort_params(buffers, nil, settings).dispatches
 end
 
 -- The task that sorts buffers.keys in place.
-function sort.radix_sort_task(buffers: sort.RadixSortBuffers, settings?: sort.RadixSortOptions): graph.Task
+function sort.radix_sort_task(buffers: sort.RadixSortBuffers, settings?: sort.RadixSortOptions): task.Task
     local options: sort.RadixSortOptions = settings or {}
-    return graph.compute_sequential(radix_sort_params(buffers, options.queue_family, options), { name = options.name })
+    return task.compute_sequential(radix_sort_params(buffers, options.queue_family, options), { name = options.name })
 end
 
 -- The task that sorts the uint2 keys of buffers by x alone, which carries each y as the payload of its x. Keys with
 -- equal x keep their input order. It runs the last 4 passes of the full uint2 sort, those of bits [32, 64), so settings
 -- set no bits.
-function sort.radix_sort_key_value_task(buffers: sort.RadixSortBuffers, settings?: sort.RadixSortOptions): graph.Task
+function sort.radix_sort_key_value_task(buffers: sort.RadixSortBuffers, settings?: sort.RadixSortOptions): task.Task
     local options: sort.RadixSortOptions = settings or {}
     if buffers.key_type ~= "uint2" then
         error(string.format("sort: the key-value radix sort %s requires uint2 keys, got %s keys.", tostring(options.name),

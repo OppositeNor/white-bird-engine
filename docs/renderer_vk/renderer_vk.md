@@ -222,7 +222,7 @@ is validated against the reflection-only `ParameterBlock<MeshContractMetadata> m
 ### Drawing
 
 Draw meshes with `RTGraphicsDrawMeshVK` (recipe type `graphics_draw_mesh`, or `RTGraphicsDrawMeshVK::add_to_graph()` in C++).
-Its params (`RTParamsGraphicsDrawMeshVK`) name the mesh registered on the graph (a `graph.mesh()` handle in a recipe), a
+Its params (`RTParamsGraphicsDrawMeshVK`) name the mesh registered on the graph (a `res.mesh()` handle in a recipe), a
 `pipeline` map from material pipeline variants to pipelines registered on the graph, the `parts` to draw (`opaque`, `masked`, `double_sided`), an optional `transform`
 resource, the render extent, clear values, and load ops. When the task is added it acquires the compiled mesh, imports it under its key if not yet imported (so shared
 meshes are compiled and imported once), builds and imports the material table for the pipelines' contract, and aliases the
@@ -232,7 +232,7 @@ meshes are compiled and imported once), builds and imports the material table fo
 Different submeshes of one mesh can be drawn with different pipelines in one task. Each material has a pipeline variant
 (`RUMaterial::get_pipeline_variant()`, `default` unless the material sets `pipeline_variant`). The mesh compiler batches
 draws only with draws of the same variant, so every `MeshDrawBatchVK` carries one variant. `pipeline` maps each variant the
-task draws to its pipeline (`pipeline = { default = gbuffer_opaque, foliage = graph.graphics_pipeline("gbuffer_foliage") }`;
+task draws to its pipeline (`pipeline = { default = gbuffer_opaque, foliage = res.graphics_pipeline("gbuffer_foliage") }`;
 in C++, `RTParamsGraphicsDrawMeshVK::make_default_pipeline(key)` builds a one-pipeline map). The task binds each batch's
 pipeline before its indirect draw. Drawing a variant the task does not map throws; mapping a variant the mesh does not use is allowed, so one map
 can serve several meshes. All of a task's pipelines must render to the same targets, the task aliases the union of the
@@ -247,11 +247,11 @@ places the mesh, so one compiled mesh can be drawn at several places and moving 
 it as `<entity key>.transform`.
 
 ```lua
-local function pipeline(key: string): graph.Resource
-    return graph.graphics_pipeline(key, { pipeline = key, color_formats = { context.swap_chain_format } })
+local function pipeline(key: string): res.Resource
+    return res.graphics_pipeline(key, { pipeline = key, color_formats = { context.swap_chain_format } })
 end
-local draw = graph.draw_mesh({
-    mesh = graph.mesh("material_variants.cube"),
+local draw = task.draw_mesh({
+    mesh = res.mesh("material_variants.cube"),
     pipeline = {
         default = pipeline("draw_cube_unshaded_pipeline"),
         tinted = pipeline("draw_cube_unshaded_tinted_pipeline"),
@@ -260,8 +260,8 @@ local draw = graph.draw_mesh({
     clear_values = { { color = { 0.0, 0.0, 0.0, 0.0 } } },
 }, {
     name = "draw_material_variants",
-    bindings = { camera_info = graph.import("camera_info") },
-}):color_target(0, graph.import("swap_chain"))
+    bindings = { camera_info = res.import("camera_info") },
+}):color_target(0, res.import("swap_chain"))
 ```
 
 ### Pipelines
@@ -269,8 +269,8 @@ local draw = graph.draw_mesh({
 `GraphicsPipelineCompilerVK(context).compile(key, pipeline_resource)` compiles an `RUGraphicsPipeline` for the attachment
 formats in its context and registers it in the `RendDatabase` under the key, which recipe params reference.
 `ComputePipelineCompilerVK(context).compile(key, shader)` does the same for compute shaders. Recipes normally register the
-pipelines their tasks name on the graph instead, with handles that carry their registration (`graph.graphics_pipeline(key,
-description)`, `graph.compute_pipeline(key, description)`, `graph.shader_compute_pipeline(shader)`). Ray-tracing pipelines are built with `ROPipelineRayTracingVK::Builder`.
+pipelines their tasks name on the graph instead, with handles that carry their description (`res.graphics_pipeline(key,
+description)`, `res.compute_pipeline(key, description)`, `res.shader_compute_pipeline(shader)`). Ray-tracing pipelines are built with `ROPipelineRayTracingVK::Builder`.
 
 ## Render Targets
 
@@ -299,8 +299,8 @@ Ray-tracing acceleration structures are explicit resources; the renderer keeps n
 
 The deferred test supplies the acceleration structure as the `mesh_acceleration_structure` import and the build task as an
 imported task, which its recipe binds to the TLAS member
-(`graph.import_task("build_mesh_acceleration_structure"):bind("top_level_acceleration_structure",
-graph.import("mesh_acceleration_structure"):member("top_level"))`; see
+(`task.import("build_mesh_acceleration_structure"):bind("top_level_acceleration_structure",
+res.import("mesh_acceleration_structure"):member("top_level"))`; see
 `tests/executable/function/render/deferred_test/deferred_rend_graph.cpp` and `rend_graphs/deferred.tl`).
 
 ## Render Database

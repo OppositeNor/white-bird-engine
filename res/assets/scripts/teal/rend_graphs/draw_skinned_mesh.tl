@@ -18,17 +18,19 @@
 -- `skinned_mesh_skinning_transforms` storage buffer, and its `draw_skinned_mesh_imgui` task.
 
 local type wbe = require("wbe")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 
 local exports = {}
 
 function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:any}): wbe.RendGraphRecipeVK
-    local swap_chain = graph.import("swap_chain")
+    local swap_chain = res.import("swap_chain")
     -- The shader reads position from the geometry binding and the joint ids and weights from the joint-binding binding,
     -- which the draw binds from the compiled mesh.
-    local draw = graph.draw_mesh({
-        mesh = graph.mesh("skinned_mesh", { mesh = "model_simple_skin.mesh" }),
-        pipeline = { default = graph.graphics_pipeline("draw_skinned_mesh_pipeline", {
+    local draw = task.draw_mesh({
+        mesh = res.mesh("skinned_mesh", { mesh = "model_simple_skin.mesh" }),
+        pipeline = { default = res.graphics_pipeline("draw_skinned_mesh_pipeline", {
             pipeline = "draw_skinned_mesh_pipeline",
             color_formats = { context.swap_chain_format },
         }) },
@@ -37,11 +39,11 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
     }, {
         name = "draw_skinned_mesh",
         bindings = {
-            skinned_mesh_camera_info = graph.import("skinned_mesh_camera_info"),
-            skinned_mesh_skinning_transforms = graph.import("skinned_mesh_skinning_transforms"),
+            skinned_mesh_camera_info = res.import("skinned_mesh_camera_info"),
+            skinned_mesh_skinning_transforms = res.import("skinned_mesh_skinning_transforms"),
         },
     }):color_target(0, swap_chain)
-    local imgui = graph.import_task("draw_skinned_mesh_imgui")
+    local imgui = task.import("draw_skinned_mesh_imgui")
     graph.chain(swap_chain, { draw, imgui })
     return graph.build({ tasks = { draw, imgui } })
 end

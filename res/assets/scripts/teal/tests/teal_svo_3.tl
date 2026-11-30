@@ -16,15 +16,16 @@
 -- script backend; see WBERendGraphScriptVKResourceTest.
 
 local type wbe = require("wbe")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local graph = require("rend_graph_utils.graph")
 local svo_3 = require("rend_graph_utils.svo_3")
 
 local exports = {}
 
 function exports.build(): wbe.RendGraphRecipeVK
     local deduplication = svo_3.leaf_deduplication({
-        svo_info = graph.import("svo_info"),
-        mesh = graph.mesh("static_mesh"),
+        svo_info = res.import("svo_info"),
+        mesh = res.mesh("static_mesh"),
         max_depth = 6,
         max_leaf_count = 100000,
         queue_family = "compute_1",

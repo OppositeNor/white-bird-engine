@@ -30,8 +30,8 @@ namespace WhiteBirdEngine {
  *
  * The registry is generated from every class annotated with WBE_META(WBE_REND_TASK). A task type is registered under its
  * class name and under each WBE_SERIALIZATION_ALIASES entry; a name used twice fails the build. Annotating the class
- * WBE_REND_TASK(<method>) instead also generates the recipe constructor `graph.<method>()` of
- * rend_graph_utils.rend_graph, which creates the task type of the first alias. Every such class must declare
+ * WBE_REND_TASK(<method>) instead also generates the recipe constructor `task.<method>()` of
+ * rend_graph_utils.task, which creates the task type of the first alias. Every such class must declare
  *
  * @code
  * WBE_META(WBE_REFLECT)

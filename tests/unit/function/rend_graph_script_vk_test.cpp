@@ -210,19 +210,26 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTealScriptsCompiledByTheACP) {
     EXPECT_EQ(recipe.get_value<std::string>("queue_family"), "compute_2");
 }
 
-TEST_F(WBERendGraphScriptVKResourceTest, SharedGraphDeclarationsLoadBeforeTheRuntimeAndTaskInstaller) {
+TEST_F(WBERendGraphScriptVKResourceTest, TypeModulesLoadBeforeTheirImplementationsAndTheTaskInstaller) {
     const DataValue recipe = RendGraphScriptVK::run("shared_graph_api",
         R"(
-local common = require("rend_graph_utils.rend_graph")
+local res_types = require("rend_graph_utils.res_types")
+local task_types = require("rend_graph_utils.task_types")
+local graph_types = require("rend_graph_utils.graph_types")
 local constructors = require("rend_graph_utils.rend_graph_tasks")
 assert(type(constructors.install) == "function")
-assert(common.new == nil)
-local graph = require("rend_graph_utils.rend_graph_utils")
-assert(graph == common)
-assert(require("rend_graph_utils.rend_graph") == common)
+assert(res_types.buffer == nil and task_types.compute == nil and graph_types.build == nil)
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
+-- Each implementation module fills in its declaration module, and the modules keep their own functions.
+assert(res == res_types and task == task_types and graph == graph_types)
+assert(type(res.import) == "function" and type(task.import) == "function" and res.import ~= task.import)
+assert(task.task == nil and task.import_task == nil and type(task.custom) == "function")
+assert(res.build == nil and task.build == nil and graph.compute == nil and graph.mesh == nil)
 assert(require("rend_graph_utils.rend_graph_tasks") == constructors)
 return { build = function()
-    local compute = graph.compute({ pipeline = graph.compute_pipeline("pipeline") }, { name = "compute" })
+    local compute = task.compute({ pipeline = res.compute_pipeline("pipeline") }, { name = "compute" })
     return graph.build({ tasks = { compute } })
 end }
 )",
@@ -240,16 +247,18 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, CollectsHandleBindingsEdgesAndImageDependencies) {
     const DataValue recipe = RendGraphScriptVK::run("handle_resources",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local image = graph.storage_image({ name = "output_image", format = "r16g16b16a16_sfloat", extent = { width = 16, height = 8 } })
-    local view = graph.image_view(image, { name = "output" })
-    local sampler = graph.clamp_to_edge_sampler({ name = "sampler" })
-    local scratch = graph.buffer({ name = "scratch", usage = "buffer_storage", size = 64 })
-    local unused = graph.storage_buffer({ name = "unused", size = 32 })
+    local image = res.storage_image({ name = "output_image", format = "r16g16b16a16_sfloat", extent = { width = 16, height = 8 } })
+    local view = res.image_view(image, { name = "output" })
+    local sampler = res.clamp_to_edge_sampler({ name = "sampler" })
+    local scratch = res.buffer({ name = "scratch", usage = "buffer_storage", size = 64 })
+    local unused = res.storage_buffer({ name = "unused", size = 32 })
     assert(graph.enum_name("image_read_write") == "IMAGE_READ_WRITE")
-    local write = graph.task("registry_probe", { label = "write" }, { name = "write", bindings = { scratch = scratch } })
-    local read = graph.task("registry_probe", { label = "read" }, { name = "read" })
+    local write = task.custom("registry_probe", { label = "write" }, { name = "write", bindings = { scratch = scratch } })
+    local read = task.custom("registry_probe", { label = "read" }, { name = "read" })
     read:bind("input", view):bind("sampler", sampler)
     write:connect(read, view)
     return graph.build({ tasks = { write, read } })
@@ -286,22 +295,24 @@ end }
 
 TEST_F(WBERendGraphScriptVKResourceTest, GeneratedIdsAreDeterministicAndNamedIdsIgnoreOtherDeclarations) {
     constexpr std::string_view RECIPE = R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function(context)
     local tasks = {}
     if context.extra then
-        tasks[#tasks + 1] = graph.task("registry_probe", { label = "extra" })
+        tasks[#tasks + 1] = task.custom("registry_probe", { label = "extra" })
     end
-    local task = graph.task("registry_probe", { label = "probe" }, { name = "probe" })
-    tasks[#tasks + 1] = task
-    tasks[#tasks + 1] = graph.task("registry_probe", { label = "unnamed" })
+    local probe = task.custom("registry_probe", { label = "probe" }, { name = "probe" })
+    tasks[#tasks + 1] = probe
+    tasks[#tasks + 1] = task.custom("registry_probe", { label = "unnamed" })
     if context.extra then
-        task:bind("extra", graph.storage_buffer({ size = 8 }))
+        probe:bind("extra", res.storage_buffer({ size = 8 }))
     end
-    task:bind("unnamed", graph.storage_buffer({ size = 16 }))
-    task:bind("first", graph.storage_buffer({ name = "shared", size = 16 }))
-    task:bind("second", graph.storage_buffer({ name = "shared", size = 32 }))
-    task:bind("named", graph.storage_buffer({ name = "named", size = 64 }))
+    probe:bind("unnamed", res.storage_buffer({ size = 16 }))
+    probe:bind("first", res.storage_buffer({ name = "shared", size = 16 }))
+    probe:bind("second", res.storage_buffer({ name = "shared", size = 32 }))
+    probe:bind("named", res.storage_buffer({ name = "named", size = 64 }))
     return graph.build({ tasks = tasks })
 end }
 )";
@@ -342,11 +353,13 @@ TEST_F(WBERendGraphScriptVKResourceTest, BuildsOnlyTheListedTasksOnce) {
     };
     // An edge to a task outside the build fails.
     EXPECT_NE(build_error(R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local buffer = graph.storage_buffer({ size = 16 })
-    local first = graph.task("registry_probe", { label = "first" }, { bindings = { buffer = buffer } })
-    local second = graph.task("registry_probe", { label = "second" }, { bindings = { buffer = buffer } })
+    local buffer = res.storage_buffer({ size = 16 })
+    local first = task.custom("registry_probe", { label = "first" }, { bindings = { buffer = buffer } })
+    local second = task.custom("registry_probe", { label = "second" }, { bindings = { buffer = buffer } })
     first:connect(second, buffer)
     return graph.build({ tasks = { first } })
 end }
@@ -355,10 +368,11 @@ end }
         std::string::npos);
     // A task listed twice fails.
     EXPECT_NE(build_error(R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local task = graph.task("registry_probe", { label = "task" })
-    return graph.build({ tasks = { task, task } })
+    local probe = task.custom("registry_probe", { label = "task" })
+    return graph.build({ tasks = { probe, probe } })
 end }
 )")
                   .find("is listed twice"),
@@ -366,10 +380,12 @@ end }
     // A task that is not listed is not built, and neither are the resources only it reaches.
     const DataValue recipe = RendGraphScriptVK::run("unlisted_tasks",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local listed = graph.task("registry_probe", { label = "listed" })
-    graph.task("registry_probe", { label = "unlisted" }, { bindings = { buffer = graph.storage_buffer({ size = 16 }) } })
+    local listed = task.custom("registry_probe", { label = "listed" })
+    task.custom("registry_probe", { label = "unlisted" }, { bindings = { buffer = res.storage_buffer({ size = 16 }) } })
     return graph.build({ tasks = { listed } })
 end }
 )",
@@ -381,11 +397,12 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, ExportsNameResourcesForCAndRejectDuplicates) {
     const DataValue recipe = RendGraphScriptVK::run("exports",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local image = graph.image({ name = "output", usage = "image_read_write", format = "r16g16b16a16_sfloat" })
-    local unused = graph.storage_buffer({ size = 16 })
-    assert(not pcall(function() graph.build({ tasks = {}, exports = { mesh = graph.mesh("mesh") } }) end))
+    local image = res.image({ name = "output", usage = "image_read_write", format = "r16g16b16a16_sfloat" })
+    local unused = res.storage_buffer({ size = 16 })
+    assert(not pcall(function() graph.build({ tasks = {}, exports = { mesh = res.mesh("mesh") } }) end))
     assert(not pcall(function() graph.build({ tasks = {}, exports = { [""] = unused } }) end))
     return graph.build({ tasks = {}, exports = { output_image = image, scratch = unused } })
 end }
@@ -405,21 +422,23 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, SubgraphsBuildNestedRecipesWithTheirPorts) {
     const DataValue recipe = RendGraphScriptVK::run("handle_ports",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local target_image = graph.storage_image({ name = "target_image", format = "r16g16b16a16_sfloat", extent = { width = 16, height = 8 } })
-    local target = graph.image_view(target_image, { name = "target" })
-    local input = graph.import("input")
+    local target_image = res.storage_image({ name = "target_image", format = "r16g16b16a16_sfloat", extent = { width = 16, height = 8 } })
+    local target = res.image_view(target_image, { name = "target" })
+    local input = res.import("input")
     local member = input:member("member")
     assert(not pcall(function() member:member("nested") end))
     assert(not pcall(function() target:member("member") end))
-    local color = graph.port("color")
-    local scratch = graph.storage_buffer({ name = "scratch", size = 16 })
-    local draw = graph.task("registry_probe", { label = "draw" }, { name = "draw", bindings = { output = color, scratch = scratch } })
-    local resolve = graph.task("registry_probe", { label = "resolve" }, { bindings = { scratch = scratch } })
+    local color = res.port("color")
+    local scratch = res.storage_buffer({ name = "scratch", size = 16 })
+    local draw = task.custom("registry_probe", { label = "draw" }, { name = "draw", bindings = { output = color, scratch = scratch } })
+    local resolve = task.custom("registry_probe", { label = "resolve" }, { bindings = { scratch = scratch } })
     draw:connect(resolve, scratch)
-    local prepare = graph.task("registry_probe", { label = "prepare" }, { name = "prepare", bindings = { input = input, member = member } })
-    local effect = graph.subgraph({
+    local prepare = task.custom("registry_probe", { label = "prepare" }, { name = "prepare", bindings = { input = input, member = member } })
+    local effect = task.subgraph({
         name = "effect",
         tasks = { draw, resolve },
         ports = { unused = target, color = target },
@@ -459,11 +478,13 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, RejectsCyclicHandleDependencies) {
     EXPECT_THROW((void)RendGraphScriptVK::run("cyclic_handles",
                      R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local resource = graph.storage_buffer({ size = 16 })
+    local resource = res.storage_buffer({ size = 16 })
     resource.dependencies = { resource }
-    return graph.build({ tasks = { graph.task("registry_probe", nil, { bindings = { input = resource } }) } })
+    return graph.build({ tasks = { task.custom("registry_probe", nil, { bindings = { input = resource } }) } })
 end }
 )",
                      DataValue::make_map()),
@@ -473,12 +494,14 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, ReusesHandlesWithoutLeakingDeclarationsBetweenBuilds) {
     const DataValue result = RendGraphScriptVK::run("independent_graphs",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local shared = graph.storage_buffer({ name = "shared", size = 16 })
-    local first = graph.task("registry_probe", nil, { bindings = { input = shared, again = shared } })
-    local second = graph.task("registry_probe", nil)
-    local third = graph.task("registry_probe", nil, { bindings = { input = shared } })
+    local shared = res.storage_buffer({ name = "shared", size = 16 })
+    local first = task.custom("registry_probe", nil, { bindings = { input = shared, again = shared } })
+    local second = task.custom("registry_probe", nil)
+    local third = task.custom("registry_probe", nil, { bindings = { input = shared } })
     return {
         first = graph.build({ tasks = { first } }),
         second = graph.build({ tasks = { second } }),
@@ -497,12 +520,14 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, TaskAliasesResolveIndependentlyAndConnectionsLowerHandles) {
     const DataValue recipe = RendGraphScriptVK::run("task_handles",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local first_resource = graph.storage_buffer({ name = "first_resource", size = 16 })
-    local second_resource = graph.storage_buffer({ name = "second_resource", size = 32 })
-    local first = graph.task("registry_probe", nil, { name = "first" })
-    local second = graph.task("registry_probe", nil, { name = "second" })
+    local first_resource = res.storage_buffer({ name = "first_resource", size = 16 })
+    local second_resource = res.storage_buffer({ name = "second_resource", size = 32 })
+    local first = task.custom("registry_probe", nil, { name = "first" })
+    local second = task.custom("registry_probe", nil, { name = "second" })
     assert(first:bind("input", first_resource) == first)
     assert(second:bind("input", second_resource) == second)
     assert(first:connect(second, first_resource) == first)
@@ -528,13 +553,15 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, TaskAliasMapsAreOwnedByEachTask) {
     const DataValue recipe = RendGraphScriptVK::run("independent_aliases",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local shared = graph.storage_buffer({ size = 16 })
-    local extra = graph.storage_buffer({ size = 32 })
+    local shared = res.storage_buffer({ size = 16 })
+    local extra = res.storage_buffer({ size = 32 })
     local bindings = { input = shared }
-    local first = graph.task("registry_probe", nil, { bindings = bindings })
-    local second = graph.task("registry_probe", nil, { bindings = bindings })
+    local first = task.custom("registry_probe", nil, { bindings = bindings })
+    local second = task.custom("registry_probe", nil, { bindings = bindings })
     first:bind("extra", extra)
     assert(bindings.extra == nil)
     return graph.build({ tasks = { first, second } })
@@ -549,13 +576,15 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, BatchedConnectionsLowerEachResourceAndPreserveSingleResourceCalls) {
     const DataValue recipe = RendGraphScriptVK::run("batched_connections",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 local function compute(key)
-    return graph.compute({ pipeline = graph.compute_pipeline(key) }, { name = key })
+    return task.compute({ pipeline = res.compute_pipeline(key) }, { name = key })
 end
 return { build = function()
-    local color = graph.storage_buffer({ name = "color", size = 16 })
-    local depth = graph.storage_buffer({ name = "depth", size = 32 })
+    local color = res.storage_buffer({ name = "color", size = 16 })
+    local depth = res.storage_buffer({ name = "depth", size = 32 })
     local first = compute("first")
     local second = compute("second")
     local third = compute("third")
@@ -591,13 +620,15 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, ConnectionFanOutLeavesConsumersUnordered) {
     const DataValue recipe = RendGraphScriptVK::run("connection_fan_out",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 local function compute(key)
-    return graph.compute({ pipeline = graph.compute_pipeline(key) }, { name = key })
+    return task.compute({ pipeline = res.compute_pipeline(key) }, { name = key })
 end
 return { build = function()
-    local color = graph.storage_buffer({ name = "color", size = 16 })
-    local depth = graph.storage_buffer({ name = "depth", size = 32 })
+    local color = res.storage_buffer({ name = "color", size = 16 })
+    local depth = res.storage_buffer({ name = "depth", size = 32 })
     local producer = compute("producer")
     local first = compute("first")
     local second = compute("second")
@@ -628,14 +659,16 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, InputsFromBindsTaskLocalNamesAndConnectsEachHandleOnce) {
     const DataValue recipe = RendGraphScriptVK::run("input_connections",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 local function compute(key)
-    return graph.compute({ pipeline = graph.compute_pipeline(key) }, { name = key })
+    return task.compute({ pipeline = res.compute_pipeline(key) }, { name = key })
 end
 return { build = function()
-    local color = graph.storage_buffer({ name = "color", size = 16 })
-    local normal = graph.storage_buffer({ name = "normal", size = 32 })
-    local other = graph.storage_buffer({ name = "other", size = 64 })
+    local color = res.storage_buffer({ name = "color", size = 16 })
+    local normal = res.storage_buffer({ name = "normal", size = 32 })
+    local other = res.storage_buffer({ name = "other", size = 64 })
     local producer = compute("producer")
     local first = compute("first")
     local second = compute("second")
@@ -673,12 +706,14 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, ConnectionBatchesValidateBeforeChangingTheTasks) {
     const DataValue recipe = RendGraphScriptVK::run("connection_batch_validation",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local resource = graph.storage_buffer({ size = 16 })
-    local other = graph.storage_buffer({ size = 32 })
-    local producer = graph.compute({ pipeline = graph.compute_pipeline("producer") })
-    local consumer = graph.compute_indirect({ pipeline = graph.compute_pipeline("consumer"), indirect_buffer = resource })
+    local resource = res.storage_buffer({ size = 16 })
+    local other = res.storage_buffer({ size = 32 })
+    local producer = task.compute({ pipeline = res.compute_pipeline("producer") })
+    local consumer = task.compute_indirect({ pipeline = res.compute_pipeline("consumer"), indirect_buffer = resource })
     consumer:bind("z_existing", other)
     local forged = { kind = "typed", edges = {}, bindings = {} }
     local invalid_calls = {
@@ -719,7 +754,7 @@ TEST_F(WBERendGraphScriptVKResourceTest, RejectsTablesThatAreNotHandles) {
     // A table shaped like a task or resource handle is not one.
     EXPECT_THROW((void)RendGraphScriptVK::run("forged_tasks",
                      R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
     return graph.build({ tasks = { { kind = "typed", ["type"] = "registry_probe", edges = {}, bindings = {} } } })
 end }
@@ -728,9 +763,10 @@ end }
         std::runtime_error);
     EXPECT_THROW((void)RendGraphScriptVK::run("forged_resources",
                      R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    return graph.build({ tasks = { graph.task("registry_probe", nil, { bindings = { input = { kind = "buffer", dependencies = {} } } }) } })
+    return graph.build({ tasks = { task.custom("registry_probe", nil, { bindings = { input = { kind = "buffer", dependencies = {} } } }) } })
 end }
 )",
                      DataValue::make_map()),
@@ -740,12 +776,14 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, RejectsRepeatedTaskLocalAliasNames) {
     EXPECT_THROW((void)RendGraphScriptVK::run("repeated_alias",
                      R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local resource = graph.storage_buffer({ size = 16 })
-    local task = graph.task("registry_probe", nil, { bindings = { input = resource } })
-    task:bind("input", resource)
-    return graph.build({ tasks = { task } })
+    local resource = res.storage_buffer({ size = 16 })
+    local probe = task.custom("registry_probe", nil, { bindings = { input = resource } })
+    probe:bind("input", resource)
+    return graph.build({ tasks = { probe } })
 end }
 )",
                      DataValue::make_map()),
@@ -756,12 +794,14 @@ TEST_F(WBERendGraphScriptVKResourceTest, MultiplexersTakePlainBranchesAndRejectT
     const auto run = [](std::string_view p_body) {
         return RendGraphScriptVK::run("multiplex_error",
             std::format(R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return {{ build = function()
-    local first = graph.storage_buffer({{ size = 16 }})
-    local second = graph.storage_buffer({{ size = 16 }})
+    local first = res.storage_buffer({{ size = 16 }})
+    local second = res.storage_buffer({{ size = 16 }})
     local function probe(options)
-        return graph.task("registry_probe", nil, options)
+        return task.custom("registry_probe", nil, options)
     end
     return graph.build({{ tasks = {{ {} }} }})
 end }}
@@ -770,19 +810,19 @@ end }}
             DataValue::make_map());
     };
     // Branches share one resource map, so a task-local id cannot name two resources.
-    EXPECT_THROW((void)run(R"(graph.multiplex({ branches = {
+    EXPECT_THROW((void)run(R"(task.multiplex({ branches = {
         probe({ bindings = { input = first } }),
         probe({ bindings = { input = second } }),
     }, select = { event = "e" } }))"),
         std::runtime_error);
     // Ordering and gating belong to the multiplexer, not to a branch.
-    EXPECT_THROW((void)run(R"(graph.multiplex({ branches = { probe({ toggle = { event = "t" } }) }, select = { event = "e" } }))"),
+    EXPECT_THROW((void)run(R"(task.multiplex({ branches = { probe({ toggle = { event = "t" } }) }, select = { event = "e" } }))"),
         std::runtime_error);
-    EXPECT_THROW((void)run(R"(graph.multiplex({ branches = { graph.import_task("imported") }, select = { event = "e" } }))"),
+    EXPECT_THROW((void)run(R"(task.multiplex({ branches = { task.import("imported") }, select = { event = "e" } }))"),
         std::runtime_error);
-    EXPECT_THROW((void)run(R"(graph.multiplex({ branches = { probe() } }))"), std::runtime_error);
-    EXPECT_THROW((void)run(R"(graph.multiplex({ branches = {}, select = { event = "e" } }))"), std::runtime_error);
-    const DataValue recipe = run(R"(graph.multiplex({ name = "m", branches = {
+    EXPECT_THROW((void)run(R"(task.multiplex({ branches = { probe() } }))"), std::runtime_error);
+    EXPECT_THROW((void)run(R"(task.multiplex({ branches = {}, select = { event = "e" } }))"), std::runtime_error);
+    const DataValue recipe = run(R"(task.multiplex({ name = "m", branches = {
         probe({ bindings = { input = first } }),
         probe({ bindings = { input = first } }),
     }, select = { event = "e", branch = 1 } }))");
@@ -874,25 +914,27 @@ TEST_F(WBERendGraphScriptVKResourceTest, TypedConstructorsLowerResourceParameter
 TEST_F(WBERendGraphScriptVKResourceTest, RegisteredResourcesLowerWithoutGraphResourcesAndSnapshotTheirValues) {
     const DataValue recipe = RendGraphScriptVK::run("registered_keys",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local mesh = graph.mesh("static_mesh")
-    local graphics = graph.graphics_pipeline("shared_name")
-    local compute = graph.compute_pipeline("shared_name")
-    graph.mesh("unused_mesh")
-    local draw = graph.draw_mesh({ mesh = mesh, pipeline = { default = graphics }, parts = { "opaque" } })
+    local mesh = res.mesh("static_mesh")
+    local graphics = res.graphics_pipeline("shared_name")
+    local compute = res.compute_pipeline("shared_name")
+    res.mesh("unused_mesh")
+    local draw = task.draw_mesh({ mesh = mesh, pipeline = { default = graphics }, parts = { "opaque" } })
     local tasks = {
         draw,
-        graph.compute({ pipeline = compute }),
-        graph.compute_sequential({ dispatches = { { pipeline = compute } } }),
-        graph.ping_pong({ ping_pipeline = compute, pong_pipeline = compute, iterations = 2,
+        task.compute({ pipeline = compute }),
+        task.compute_sequential({ dispatches = { { pipeline = compute } } }),
+        task.ping_pong({ ping_pipeline = compute, pong_pipeline = compute, iterations = 2,
             ping_prefix_pipeline = compute, pong_prefix_pipeline = compute }),
-        graph.ping_pong({ ping_pipeline = compute, pong_pipeline = compute, iterations = 1 }),
+        task.ping_pong({ ping_pipeline = compute, pong_pipeline = compute, iterations = 1 }),
     }
     mesh.key = "changed_mesh"
     graphics.key = "changed_graphics"
     -- A registered key does not reserve a task-local binding with the same name.
-    draw:bind("static_mesh", graph.storage_buffer({ name = "buffer", size = 16 }))
+    draw:bind("static_mesh", res.storage_buffer({ name = "buffer", size = 16 }))
     return graph.build({ tasks = tasks })
 end }
 )",
@@ -924,22 +966,24 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, RegistrationsAreEmittedWhenTasksReachTheirHandles) {
     const DataValue recipe = RendGraphScriptVK::run("registrations",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
     local params = { pipeline = "source_pipeline", color_formats = { "r8g8b8a8_unorm" } }
-    local graphics = graph.graphics_pipeline("graphics", params)
+    local graphics = res.graphics_pipeline("graphics", params)
     params.pipeline = "changed"
-    local compute = graph.compute_pipeline("compute", { shader = "compute_shader" })
-    local mesh = graph.mesh("mesh", { mesh = "mesh_resource" })
-    local image = graph.registered_image("image", { texture = "texture_resource" })
-    local custom = graph.registered_resource("custom", "CustomParams", { value = 3 }, "WhiteBirdEngine::ROComputePipelineVK")
-    graph.mesh("unused", { mesh = "unused_resource" })
-    local draw = graph.draw_mesh({ mesh = mesh, pipeline = { default = graphics }, parts = { "opaque" } })
-    local dispatch = graph.compute({ pipeline = compute }):bind("input", image)
-    local other = graph.compute({ pipeline = custom })
+    local compute = res.compute_pipeline("compute", { shader = "compute_shader" })
+    local mesh = res.mesh("mesh", { mesh = "mesh_resource" })
+    local image = res.registered_image("image", { texture = "texture_resource" })
+    local custom = res.registered_resource("custom", "CustomParams", { value = 3 }, "WhiteBirdEngine::ROComputePipelineVK")
+    res.mesh("unused", { mesh = "unused_resource" })
+    local draw = task.draw_mesh({ mesh = mesh, pipeline = { default = graphics }, parts = { "opaque" } })
+    local dispatch = task.compute({ pipeline = compute }):bind("input", image)
+    local other = task.compute({ pipeline = custom })
     -- Equal registrations of a key merge; a different one fails when both are built.
-    local same = graph.compute({ pipeline = graph.compute_pipeline("compute", { shader = "compute_shader" }) })
-    local different = graph.compute({ pipeline = graph.compute_pipeline("compute", { shader = "other_shader" }) })
+    local same = task.compute({ pipeline = res.compute_pipeline("compute", { shader = "compute_shader" }) })
+    local different = task.compute({ pipeline = res.compute_pipeline("compute", { shader = "other_shader" }) })
     assert(not pcall(function() graph.build({ tasks = { dispatch, different } }) end))
     return graph.build({ tasks = { draw, dispatch, other, same } })
 end }
@@ -974,32 +1018,34 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, RegisteredResourcesRejectWrongTypesWhenTasksAreCreated) {
     const DataValue recipe = RendGraphScriptVK::run("invalid_registered_keys",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local graphics = graph.graphics_pipeline("graphics")
-    local compute = graph.compute_pipeline("compute")
-    local mesh = graph.mesh("mesh")
+    local graphics = res.graphics_pipeline("graphics")
+    local compute = res.compute_pipeline("compute")
+    local mesh = res.mesh("mesh")
     local invalid_calls = {
-        function() graph.mesh("") end,
-        function() graph.compute_pipeline("") end,
-        function() graph.graphics_pipeline("") end,
-        function() graph.compute({ pipeline = "compute" }) end,
-        function() graph.compute({ pipeline = graphics }) end,
-        function() graph.draw({ pipeline = compute }) end,
-        function() graph.draw_mesh({ mesh = graphics, pipeline = { default = graphics }, parts = { "opaque" } }) end,
-        function() graph.draw_mesh({ mesh = mesh, pipeline = { default = mesh }, parts = { "opaque" } }) end,
-        function() graph.compute({ pipeline = graph.import("compute") }) end,
-        function() graph.compute({ pipeline = { key = "compute", kind = "registered", dependencies = {},
+        function() res.mesh("") end,
+        function() res.compute_pipeline("") end,
+        function() res.graphics_pipeline("") end,
+        function() task.compute({ pipeline = "compute" }) end,
+        function() task.compute({ pipeline = graphics }) end,
+        function() task.draw({ pipeline = compute }) end,
+        function() task.draw_mesh({ mesh = graphics, pipeline = { default = graphics }, parts = { "opaque" } }) end,
+        function() task.draw_mesh({ mesh = mesh, pipeline = { default = mesh }, parts = { "opaque" } }) end,
+        function() task.compute({ pipeline = res.import("compute") }) end,
+        function() task.compute({ pipeline = { key = "compute", kind = "registered", dependencies = {},
             resource_type = compute.resource_type } }) end,
-        function() graph.compute_sequential({ dispatches = { { pipeline = graphics } } }) end,
-        function() graph.ping_pong({ ping_pipeline = compute, pong_pipeline = compute, iterations = 1,
+        function() task.compute_sequential({ dispatches = { { pipeline = graphics } } }) end,
+        function() task.ping_pong({ ping_pipeline = compute, pong_pipeline = compute, iterations = 1,
             ping_prefix_pipeline = graphics, pong_prefix_pipeline = compute }) end,
-        function() graph.task("registry_probe", { pipeline = compute }) end,
+        function() task.custom("registry_probe", { pipeline = compute }) end,
     }
     for _, call in ipairs(invalid_calls) do
         assert(not pcall(call))
     end
-    return graph.build({ tasks = { graph.compute({ pipeline = compute }, { name = "valid" }) } })
+    return graph.build({ tasks = { task.compute({ pipeline = compute }, { name = "valid" }) } })
 end }
 )",
         DataValue::make_map());
@@ -1012,24 +1058,26 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, RegisteredResourcesRejectGraphBindingsBeforeChangingTasks) {
     const DataValue recipe = RendGraphScriptVK::run("registered_graph_bindings",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local compute = graph.compute_pipeline("compute")
-    local graphics = graph.graphics_pipeline("graphics")
-    local buffer = graph.storage_buffer({ name = "buffer", size = 16 })
-    local producer = graph.compute({ pipeline = compute })
-    local consumer = graph.draw({ pipeline = graphics })
+    local compute = res.compute_pipeline("compute")
+    local graphics = res.graphics_pipeline("graphics")
+    local buffer = res.storage_buffer({ name = "buffer", size = 16 })
+    local producer = task.compute({ pipeline = compute })
+    local consumer = task.draw({ pipeline = graphics })
     consumer:bind("valid", buffer)
     producer:connect(consumer, buffer)
     local bindings = consumer.bindings
     local edges = producer.edges
-    for _, resource in ipairs({ graph.mesh("mesh"), compute, graphics }) do
+    for _, resource in ipairs({ res.mesh("mesh"), compute, graphics }) do
         local invalid_calls = {
-            function() graph.full_memory_barrier({ resource = resource }) end,
-            function() graph.compute_sequential({ dispatches = { { pipeline = compute, indirect_buffer = resource } } }) end,
-            function() graph.compute_sequential({ dispatches = { { pipeline = compute, bindings = { invalid = resource } } } }) end,
-            function() graph.compute({ pipeline = compute }, { bindings = { invalid = resource } }) end,
-            function() graph.subgraph({ tasks = {}, ports = { invalid = resource } }) end,
+            function() task.full_memory_barrier({ resource = resource }) end,
+            function() task.compute_sequential({ dispatches = { { pipeline = compute, indirect_buffer = resource } } }) end,
+            function() task.compute_sequential({ dispatches = { { pipeline = compute, bindings = { invalid = resource } } } }) end,
+            function() task.compute({ pipeline = compute }, { bindings = { invalid = resource } }) end,
+            function() task.subgraph({ tasks = {}, ports = { invalid = resource } }) end,
             function() graph.build({ tasks = {}, exports = { invalid = resource } }) end,
             function() consumer:bind("invalid", resource) end,
             function() producer:connect(consumer, resource) end,
@@ -1040,7 +1088,7 @@ return { build = function()
             function() consumer:color_target(0, resource) end,
             function() consumer:depth_target(resource) end,
             function() resource:view() end,
-            function() graph.image_view(resource) end,
+            function() res.image_view(resource) end,
         }
         for _, call in ipairs(invalid_calls) do
             assert(not pcall(call))
@@ -1070,7 +1118,9 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, BuildRejectsRegisteredResourcesWrittenIntoTaskHandles) {
     EXPECT_NO_THROW((void)RendGraphScriptVK::run("raw_registered_graph_bindings",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
     local invalid_bindings = {
         function(producer, consumer, buffer, resource)
@@ -1086,11 +1136,11 @@ return { build = function()
     }
     for _, resource_kind in ipairs({ "mesh", "compute", "graphics" }) do
         for _, bind in ipairs(invalid_bindings) do
-            local resource = resource_kind == "mesh" and graph.mesh("resource") or
-                resource_kind == "compute" and graph.compute_pipeline("resource") or graph.graphics_pipeline("resource")
-            local buffer = graph.storage_buffer({ size = 16 })
-            local producer = graph.task("registry_probe", nil)
-            local consumer = graph.task("registry_probe", nil)
+            local resource = resource_kind == "mesh" and res.mesh("resource") or
+                resource_kind == "compute" and res.compute_pipeline("resource") or res.graphics_pipeline("resource")
+            local buffer = res.storage_buffer({ size = 16 })
+            local producer = task.custom("registry_probe", nil)
+            local consumer = task.custom("registry_probe", nil)
             bind(producer, consumer, buffer, resource)
             assert(not pcall(function() graph.build({ tasks = { producer, consumer } }) end))
         end
@@ -1104,9 +1154,11 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, ImageMethodsCacheDefaultViewsAndPreserveExplicitRanges) {
     const DataValue recipe = RendGraphScriptVK::run("image_methods",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local image = graph.image({
+    local image = res.image({
         name = "image",
         usage = "image_read_write",
         format = "r16g16b16a16_sfloat",
@@ -1116,8 +1168,8 @@ return { build = function()
     local view = image:view()
     assert(image:view() == view)
     local range = image:view({ name = "image_range", base_mip_level = 1, mip_level_count = 3 })
-    local draw = graph.draw({ pipeline = graph.graphics_pipeline("pipeline") }):color_target(0, view)
-    local readback = graph.cpu_acquire_image({ image_view = range, event = "readback" })
+    local draw = task.draw({ pipeline = res.graphics_pipeline("pipeline") }):color_target(0, view)
+    local readback = task.cpu_acquire_image({ image_view = range, event = "readback" })
     return graph.build({ tasks = { draw, readback } })
 end }
 )",
@@ -1148,20 +1200,22 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, TypedConstructorsDoNotMutateCallerParametersOrSharedOptions) {
     const DataValue recipe = RendGraphScriptVK::run("typed_parameter_copies",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local buffer = graph.storage_buffer({ name = "commands", size = 64 })
-    local other = graph.storage_buffer({ name = "other", size = 64 })
+    local buffer = res.storage_buffer({ name = "commands", size = 64 })
+    local other = res.storage_buffer({ name = "other", size = 64 })
     local options = { bindings = { input = buffer } }
-    local params = { pipeline = graph.compute_pipeline("pipeline"), indirect_buffer = buffer }
-    local first = graph.compute_indirect(params, options)
+    local params = { pipeline = res.compute_pipeline("pipeline"), indirect_buffer = buffer }
+    local first = task.compute_indirect(params, options)
     assert(params.indirect_buffer == buffer)
     assert(options.bindings.input == buffer)
     params.indirect_buffer = other
     options.bindings.input = other
-    local second = graph.compute_indirect(params, options)
-    local dispatch = { pipeline = graph.compute_pipeline("nested"), indirect_buffer = buffer, bindings = { shader_buffer = buffer } }
-    local sequence = graph.compute_sequential({ dispatches = { dispatch } })
+    local second = task.compute_indirect(params, options)
+    local dispatch = { pipeline = res.compute_pipeline("nested"), indirect_buffer = buffer, bindings = { shader_buffer = buffer } }
+    local sequence = task.compute_sequential({ dispatches = { dispatch } })
     assert(dispatch.indirect_buffer == buffer)
     assert(dispatch.bindings.shader_buffer == buffer)
     dispatch.indirect_buffer = other
@@ -1185,15 +1239,17 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, AttachmentMethodsKeepAliasesTaskScopedAndRejectDuplicateTargets) {
     const DataValue recipe = RendGraphScriptVK::run("attachment_methods",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local first = graph.import("first")
-    local second = graph.import("second")
-    local depth = graph.import("depth")
-    local draw = graph.draw({ pipeline = graph.graphics_pipeline("pipeline") })
+    local first = res.import("first")
+    local second = res.import("second")
+    local depth = res.import("depth")
+    local draw = task.draw({ pipeline = res.graphics_pipeline("pipeline") })
     assert(draw:color_target(0, first) == draw)
     assert(draw:depth_target(depth) == draw)
-    local other = graph.draw({ pipeline = graph.graphics_pipeline("pipeline") }):color_target(0, second)
+    local other = task.draw({ pipeline = res.graphics_pipeline("pipeline") }):color_target(0, second)
     return graph.build({ tasks = { draw, other } })
 end }
 )",
@@ -1204,10 +1260,12 @@ end }
     EXPECT_EQ(tasks[0].get_entry("aliases").get_value<std::string>("rend_target_depth"), "depth");
     EXPECT_THROW((void)RendGraphScriptVK::run("duplicate_attachment",
                      R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local target = graph.import("target")
-    graph.draw({ pipeline = graph.graphics_pipeline("pipeline") }):color_target(0, target):color_target(0, target)
+    local target = res.import("target")
+    task.draw({ pipeline = res.graphics_pipeline("pipeline") }):color_target(0, target):color_target(0, target)
     return graph.build({ tasks = {} })
 end }
 )",
@@ -1215,9 +1273,11 @@ end }
         std::runtime_error);
     EXPECT_THROW((void)RendGraphScriptVK::run("invalid_attachment_index",
                      R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    graph.draw({ pipeline = graph.graphics_pipeline("pipeline") }):color_target(-1, graph.import("target"))
+    task.draw({ pipeline = res.graphics_pipeline("pipeline") }):color_target(-1, res.import("target"))
     return graph.build({ tasks = {} })
 end }
 )",
@@ -1228,13 +1288,15 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, SequentialBindingsTakeHandlesAndRejectConflictingAliases) {
     const DataValue recipe = RendGraphScriptVK::run("sequential_identity_bindings",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local commands = graph.storage_buffer({ name = "commands", size = 64 })
-    local input = graph.storage_buffer({ name = "input_buffer", size = 64 })
-    return graph.build({ tasks = { graph.compute_sequential({ dispatches = {
-        { pipeline = graph.compute_pipeline("first"), indirect_buffer = commands },
-        { pipeline = graph.compute_pipeline("second"), bindings = { input = input } },
+    local commands = res.storage_buffer({ name = "commands", size = 64 })
+    local input = res.storage_buffer({ name = "input_buffer", size = 64 })
+    return graph.build({ tasks = { task.compute_sequential({ dispatches = {
+        { pipeline = res.compute_pipeline("first"), indirect_buffer = commands },
+        { pipeline = res.compute_pipeline("second"), bindings = { input = input } },
     } }) } })
 end }
 )",
@@ -1247,14 +1309,16 @@ end }
     const auto& dispatches = task.get_entry("params").get_entry("dispatches").as_list();
     EXPECT_EQ(dispatches[1].get_entry("bindings").get_value<std::string>("input"), input);
     // Bindings and indirect buffers take handles, not task-local names.
-    for (const char* dispatch : {R"({ pipeline = graph.compute_pipeline("second"), bindings = { input = "input_buffer" } })",
-             R"({ pipeline = graph.compute_pipeline("second"), indirect_buffer = "commands" })"}) {
+    for (const char* dispatch : {R"({ pipeline = res.compute_pipeline("second"), bindings = { input = "input_buffer" } })",
+             R"({ pipeline = res.compute_pipeline("second"), indirect_buffer = "commands" })"}) {
         SCOPED_TRACE(dispatch);
         EXPECT_THROW((void)RendGraphScriptVK::run("string_binding",
                          std::string(R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    return graph.build({ tasks = { graph.compute_sequential({ dispatches = { )") +
+    return graph.build({ tasks = { task.compute_sequential({ dispatches = { )") +
                              dispatch + R"( } }) } })
 end }
 )",
@@ -1266,10 +1330,12 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, RejectsViewsOfOwnedNonImageResources) {
     EXPECT_THROW((void)RendGraphScriptVK::run("buffer_view",
                      R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 return { build = function()
-    local buffer = graph.storage_buffer({ size = 16 })
-    return graph.build({ tasks = { graph.cpu_acquire_image({ image_view = buffer:view(), event = "readback" }) } })
+    local buffer = res.storage_buffer({ size = 16 })
+    return graph.build({ tasks = { task.cpu_acquire_image({ image_view = buffer:view(), event = "readback" }) } })
 end }
 )",
                      DataValue::make_map()),
@@ -1426,7 +1492,7 @@ TEST_F(WBERendGraphScriptVKResourceTest, BuildsTheSVO3LeafDeduplicationAsOneSequ
 TEST_F(WBERendGraphScriptVKResourceTest, RadixSortsUInt2KeysByEveryBitOrABitRange) {
     const DataValue result = RendGraphScriptVK::run("radix_sort_uint2",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local graph = require("rend_graph_utils.graph")
 local sort = require("rend_graph_utils.sort")
 return { build = function()
     local buffers = sort.radix_sort_buffers({ name = "sort", max_element_count = 1000, key_type = "uint2" })
@@ -1464,7 +1530,7 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, RadixSortsUIntKeysByABitRange) {
     const DataValue result = RendGraphScriptVK::run("radix_sort_uint_range",
         R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local graph = require("rend_graph_utils.graph")
 local sort = require("rend_graph_utils.sort")
 return { build = function()
     local buffers = sort.radix_sort_buffers({ name = "sort", max_element_count = 1000 })
@@ -1484,7 +1550,7 @@ end }
 TEST_F(WBERendGraphScriptVKResourceTest, RadixSortsRejectInvalidBitRanges) {
     const auto run_sort = [](std::string_view p_key_type, std::string_view p_options) {
         const std::string source = std::format(R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local graph = require("rend_graph_utils.graph")
 local sort = require("rend_graph_utils.sort")
 return {{ build = function()
     local buffers = sort.radix_sort_buffers({{ max_element_count = 1000, key_type = "{}" }})
@@ -1509,7 +1575,7 @@ end }}
         SCOPED_TRACE(call);
         EXPECT_THROW((void)RendGraphScriptVK::run("radix_sort_key_value",
                          std::format(R"(
-local graph = require("rend_graph_utils.rend_graph_utils")
+local graph = require("rend_graph_utils.graph")
 local sort = require("rend_graph_utils.sort")
 return {{ build = function()
     return graph.build({{ tasks = {{ {} }} }})

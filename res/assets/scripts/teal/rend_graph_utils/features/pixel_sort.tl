@@ -18,7 +18,9 @@
 
 local type wbe = require("wbe")
 local math_utils = require("utils.math")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 local sort = require("rend_graph_utils.sort")
 
 local ceil_div = math_utils.ceil_div
@@ -38,7 +40,7 @@ local record pixel_sort
     record Target
         -- The color image view sorted in place, bound to the subgraph's `color` port; it must be sampled
         -- and storage.
-        color_view: graph.Resource
+        color_view: res.Resource
         -- The width of the color image.
         width: integer
         -- The height of the color image.
@@ -48,7 +50,7 @@ end
 
 -- The effect as a subgraph task named name, which sorts the target's color view in place through its `color` port. The
 -- params' toggle gates all of its tasks.
-function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, target: pixel_sort.Target): graph.Task
+function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, target: pixel_sort.Target): task.Task
     local direction = graph.enum_name(params.direction)
     local vertical = direction == "VERTICAL"
     if not vertical and direction ~= "HORIZONTAL" then
@@ -80,17 +82,17 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
     local tile_group_count_y = ceil_div(height, PIXEL_SORT_TILE_SIZE)
     local column_group_count = ceil_div(line_count, PIXEL_SORT_COLUMN_WORKGROUP_SIZE)
 
-    local color = graph.port("color")
-    local contrast = graph.import(params.contrast_import)
+    local color = res.port("color")
+    local contrast = res.import(params.contrast_import)
     local extent: wbe.RendExtent2DParamsVK = { width = width, height = height }
-    local source = graph.storage_image({ name = "pixel_sort_source", format = params.color_format, extent = extent })
+    local source = res.storage_image({ name = "pixel_sort_source", format = params.color_format, extent = extent })
         :view()
-    local mask = graph.storage_image({
+    local mask = res.storage_image({
         name = "pixel_sort_mask",
         format = scope == "SPAN" and "r16g16b16a16_uint" or "r16_uint",
         extent = extent,
     }):view()
-    local column_offsets = graph.storage_buffer({
+    local column_offsets = res.storage_buffer({
         name = "pixel_sort_column_offsets",
         size = (PIXEL_SORT_COLUMN_OFFSETS_START + line_count) * UINT32_SIZE,
     })
@@ -98,19 +100,19 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
     local sort_buffers = sort.radix_sort_buffers({ name = "pixel_sort", max_element_count = element_count })
 
     local direction_suffix = "_" .. string.lower(direction) .. "_shader"
-    local copy_source_pipeline = graph.shader_compute_pipeline("copy_pixel_sort_source_shader")
-    local count_mask_pipeline = graph.shader_compute_pipeline("count_pixel_sort_mask" .. direction_suffix)
-    local prefix_sum_pipeline = graph.shader_compute_pipeline("prefix_sum_pixel_sort_columns_shader")
-    local register_keys_pipeline = graph.shader_compute_pipeline("register_pixel_sort_keys" .. direction_suffix)
-    local write_pixels_pipeline = graph.shader_compute_pipeline("write_sorted_pixels" .. direction_suffix)
+    local copy_source_pipeline = res.shader_compute_pipeline("copy_pixel_sort_source_shader")
+    local count_mask_pipeline = res.shader_compute_pipeline("count_pixel_sort_mask" .. direction_suffix)
+    local prefix_sum_pipeline = res.shader_compute_pipeline("prefix_sum_pixel_sort_columns_shader")
+    local register_keys_pipeline = res.shader_compute_pipeline("register_pixel_sort_keys" .. direction_suffix)
+    local write_pixels_pipeline = res.shader_compute_pipeline("write_sorted_pixels" .. direction_suffix)
 
-    local copy_source = graph.compute({
+    local copy_source = task.compute({
         pipeline = copy_source_pipeline,
         group_count_x = tile_group_count_x,
         group_count_y = tile_group_count_y,
         queue_family = params.queue_family,
     }, { name = "copy_pixel_sort_source", bindings = { pixel_sort_input = color, pixel_sort_source = source } })
-    local count_mask = graph.compute({
+    local count_mask = task.compute({
         pipeline = count_mask_pipeline,
         group_count_x = column_group_count,
         group_count_y = 1,
@@ -121,13 +123,13 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
         pixel_sort_column_offsets = column_offsets,
     } })
     -- The prefix sums run in a single workgroup.
-    local prefix_sum = graph.compute({
+    local prefix_sum = task.compute({
         pipeline = prefix_sum_pipeline,
         group_count_x = 1,
         group_count_y = 1,
         queue_family = params.queue_family,
     }, { name = "prefix_sum_pixel_sort_columns", bindings = { pixel_sort_column_offsets = column_offsets } })
-    local register_keys = graph.compute({
+    local register_keys = task.compute({
         pipeline = register_keys_pipeline,
         group_count_x = column_group_count,
         group_count_y = 1,
@@ -141,7 +143,7 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
     } })
 
     local radix_sort = sort.radix_sort_task(sort_buffers, { name = "pixel_sort_radix_sort", queue_family = params.queue_family })
-    local write_pixels = graph.compute({
+    local write_pixels = task.compute({
         pipeline = write_pixels_pipeline,
         group_count_x = tile_group_count_x,
         group_count_y = tile_group_count_y,
@@ -160,7 +162,7 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
     graph.chain(column_offsets, { count_mask, prefix_sum, register_keys, write_pixels })
     graph.chain(mask, { register_keys, write_pixels })
     graph.chain(sort_buffers.keys, { register_keys, radix_sort, write_pixels })
-    return graph.subgraph({
+    return task.subgraph({
         name = name,
         tasks = { copy_source, count_mask, prefix_sum, register_keys, radix_sort, write_pixels },
         ports = { color = target.color_view },

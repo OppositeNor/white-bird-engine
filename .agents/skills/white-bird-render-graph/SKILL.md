@@ -56,20 +56,23 @@ renderer->activate_rend_graph(graph);
 ## Write the recipe
 
 A recipe is a Teal `script` resource under `res/assets/scripts/teal/rend_graphs/` whose `build(context, parameters)`
-declares resource and task handles and returns `graph.build({ tasks = { ... } })`. There is no graph object:
+declares resource handles with `rend_graph_utils.res`, task handles with `rend_graph_utils.task`, and returns
+`graph.build({ tasks = { ... } })` from `rend_graph_utils.graph`. There is no graph object:
 
 ```lua
 local type wbe = require("wbe")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 
 local exports = {}
 
 function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:any}): wbe.RendGraphRecipeVK
-    local function pipeline(key: string): graph.Resource
-        return graph.graphics_pipeline(key, { pipeline = key, color_formats = { context.swap_chain_format } })
+    local function pipeline(key: string): res.Resource
+        return res.graphics_pipeline(key, { pipeline = key, color_formats = { context.swap_chain_format } })
     end
-    local draw = graph.draw_mesh({
-        mesh = graph.mesh("material_variants.cube"),
+    local draw = task.draw_mesh({
+        mesh = res.mesh("material_variants.cube"),
         pipeline = {
             default = pipeline("draw_cube_unshaded_pipeline"),
             tinted = pipeline("draw_cube_unshaded_tinted_pipeline"),
@@ -78,21 +81,21 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
         clear_values = { { color = { 0.0, 0.0, 0.0, 0.0 } } },
     }, {
         name = "draw_material_variants",
-        bindings = { camera_info = graph.import("camera_info") },
-    }):color_target(0, graph.import("swap_chain"))
+        bindings = { camera_info = res.import("camera_info") },
+    }):color_target(0, res.import("swap_chain"))
     return graph.build({ tasks = { draw } })
 end
 
 return exports
 ```
 
-- **Handles, not strings.** Declarations take a descriptor table and an optional debug `name` (`graph.buffer{}`,
-  `graph.storage_buffer{}`, `graph.image{}`, `graph.storage_image{}`, `image:view(desc?)`, `graph.image_view(image,
-  descriptor?)`, `graph.clamp_to_edge_sampler{}`); imports are `graph.import(id)` and `import:member(name)`. The build
+- **Handles, not strings.** Declarations take a descriptor table and an optional debug `name` (`res.buffer{}`,
+  `res.storage_buffer{}`, `res.image{}`, `res.storage_image{}`, `image:view(desc?)`, `res.image_view(image,
+  descriptor?)`, `res.clamp_to_edge_sampler{}`); imports are `res.import(id)` and `import:member(name)`. The build
   generates ids (`<kind>-<8 hex>`, stable across rebuilds) and emits only what tasks reach; names become Vulkan debug
   names, so name every resource. C++ reaches a declared resource only through
   `graph.build{ exports = { <name> = resource } }` and `RendGraphVK::acquire_resource(<name>)`.
-- **Typed constructors.** `graph.compute()`, `graph.draw()`, `graph.draw_mesh()`, ... are generated from the task classes
+- **Typed constructors.** `task.compute()`, `task.draw()`, `task.draw_mesh()`, ... are generated from the task classes
   and type-check their params. Each takes `(params, { name?, bindings?, trigger?, toggle? })` and returns a task handle;
   `name` is the debug name profiles and diagnostics show, and the build generates task ids (`<type>-<8 hex>`).
 - **Explicit bindings.** `bindings` (and `task:bind()`, `:color_target()`, `:depth_target()`) map every name the task's
@@ -100,7 +103,7 @@ return exports
 - **Explicit edges.** Order tasks with `graph.chain(resource, { a, b, c })`, `a:connect(b, resource)`,
   `a:connect_all({ b, c }, resource)`, or `b:inputs_from(a, { local_name = resource })`. Bindings never add edges.
 - **C++ pieces.** Tasks that need application objects (ImGui, acceleration-structure builds) are supplied with
-  `RendGraphRecipeImportsVK::add_task()` by the bindings and referenced with `graph.import_task(id)`, whose `:bind()`
+  `RendGraphRecipeImportsVK::add_task()` by the bindings and referenced with `task.import(id)`, whose `:bind()`
   aliases the identifiers the C++ task uses. Everything else the application owns (buffers, acceleration structures,
   entities whose members shaders name) is an import the recipe declares; nothing is added to a built descriptor in C++.
 - **Pure C++ descriptors** exist only for focused compiler tests (`RendGraphVK::build_from_desc()`).
@@ -111,21 +114,21 @@ module, a context struct, a trigger or toggle, an imported task, or a new task t
 ## Register named resources on the graph
 
 Meshes, pipelines, and images that tasks name by key are registered on the graph by the recipe, never kept alive by the
-application or looked up globally. Their handles carry the registration, which the build emits when a task reaches the
+application or looked up globally. Their handles carry only the description, and the build registers the entry when a task reaches the
 handle. Descriptions that depend on application choices (such as a mesh's buffer usages) come through the context:
 
 ```lua
-local static_mesh = graph.mesh("static_mesh", context.static_mesh) -- a wbe.RDParamsMeshVK
-local blur = graph.compute_pipeline("blur", { shader = "blur_shader" })
-local scan = graph.shader_compute_pipeline("prefix_scan_shader") -- compiled from the shader of the same key
-local texture = graph.registered_image("noise", { texture = "noise_texture" }) -- bound like an import
-local named_elsewhere = graph.mesh("dynamic_mesh") -- no description: registered by another handle
+local static_mesh = res.mesh("static_mesh", context.static_mesh) -- a wbe.RDParamsMeshVK
+local blur = res.compute_pipeline("blur", { shader = "blur_shader" })
+local scan = res.shader_compute_pipeline("prefix_scan_shader") -- compiled from the shader of the same key
+local texture = res.registered_image("noise", { texture = "noise_texture" }) -- bound like an import
+local named_elsewhere = res.mesh("dynamic_mesh") -- no description: registered by another handle
 ```
 
 Registrations persist across rebuilds and equal re-registrations compile nothing; different descriptions of one key fail.
 The description's type selects its registrator. A custom description type gets an `IResourceRegistrator` (usually
 `RRTyped<TParams>`), installed with `add_resource_registrator(registrator)`, and is used from Teal with
-`graph.registered_resource(key, "<TParams name>", description, resource_type)`. `GlobalRendCache` only dedupes compiled
+`res.registered_resource(key, "<TParams name>", description, resource_type)`. `GlobalRendCache` only dedupes compiled
 objects between graphs.
 
 ## Core rules
@@ -139,11 +142,11 @@ objects between graphs.
   nothing to itself.
 - **Resources.** Graph-owned resources are buffers, images, image views, and samplers. Everything owned elsewhere is an import,
   supplied through `RendGraphRecipeImportsVK::add()` (or `add_resource(id, *bindable)` in C++); composites register
-  `<id>.<member>`, which recipes name with `graph.import(id):member(member)`. Buffers that need initial data are
+  `<id>.<member>`, which recipes name with `res.import(id):member(member)`. Buffers that need initial data are
   application-owned imports.
   Keep the description structs' `operator==` complete, because diffing relies on it.
-- **Meshes** are drawn with `graph.draw_mesh()` (`RTGraphicsDrawMeshVK`, or `add_to_graph()` in C++), whose `mesh` is a
-  `graph.mesh()` handle it imports the mesh under. Do not hand-assemble mesh draws.
+- **Meshes** are drawn with `task.draw_mesh()` (`RTGraphicsDrawMeshVK`, or `add_to_graph()` in C++), whose `mesh` is a
+  `res.mesh()` handle it imports the mesh under. Do not hand-assemble mesh draws.
 - **Per-material pipelines.** `pipeline` maps material pipeline variants to pipelines:
   `pipeline = { default = ..., foliage = ... }`; a material without `pipeline_variant` is `default`. Draws batch per variant;
   an unmapped variant throws, and the pipelines must share render targets and one material texture contract.

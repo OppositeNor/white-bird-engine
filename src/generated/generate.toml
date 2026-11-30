@@ -41,8 +41,8 @@ reflect_script = ".reflect_script"
 
 [[generate]]
 out_dir = "${build_dir}/teal/rend_graph_utils"
-output_name = "rend_graph.tl"
-template = "teal_rend_graph.tl.jinja"
+output_name = "task_types.tl"
+template = "teal_task_types.tl.jinja"
 
 [generate.data]
 metadata = ".metadata"

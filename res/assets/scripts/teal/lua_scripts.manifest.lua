@@ -12,24 +12,51 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 -- Scripts. A script's resource id is its module name: its path under assets/scripts/teal, without the extension and
--- with dots for slashes, so that `require("rend_graph_utils.rend_graph_utils")` finds both the resource and, in the editor, the file.
+-- with dots for slashes, so that `require("rend_graph_utils.res")` finds both the resource and, in the editor, the file.
 return {
     {
         id = "utils.math",
         source_type = "script",
         source_file = "assets/scripts/teal/utils/math.tl",
     },
+    -- The recipe authoring modules: resource handles, task handles, and the assembly of recipes from them, each
+    -- implementing its declaration module, and the handle bookkeeping they share.
     {
-        id = "rend_graph_utils.rend_graph_utils",
+        id = "rend_graph_utils.res",
         source_type = "script",
-        source_file = "assets/scripts/teal/rend_graph_utils/rend_graph_utils.tl",
+        source_file = "assets/scripts/teal/rend_graph_utils/res.tl",
     },
-    -- Shared declarations generated from the graph API and reflected render-task parameters.
     {
-        id = "rend_graph_utils.rend_graph",
+        id = "rend_graph_utils.task",
         source_type = "script",
-        source_file = "rend_graph_utils/rend_graph.tl",
-        path = "assets/scripts/teal/rend_graph_utils/rend_graph.lua",
+        source_file = "assets/scripts/teal/rend_graph_utils/task.tl",
+    },
+    {
+        id = "rend_graph_utils.graph",
+        source_type = "script",
+        source_file = "assets/scripts/teal/rend_graph_utils/graph.tl",
+    },
+    {
+        id = "rend_graph_utils.handles",
+        source_type = "script",
+        source_file = "assets/scripts/teal/rend_graph_utils/handles.tl",
+    },
+    {
+        id = "rend_graph_utils.res_types",
+        source_type = "script",
+        source_file = "assets/scripts/teal/rend_graph_utils/res_types.tl",
+    },
+    {
+        id = "rend_graph_utils.graph_types",
+        source_type = "script",
+        source_file = "assets/scripts/teal/rend_graph_utils/graph_types.tl",
+    },
+    -- Task declarations generated from reflected render-task parameters.
+    {
+        id = "rend_graph_utils.task_types",
+        source_type = "script",
+        source_file = "rend_graph_utils/task_types.tl",
+        path = "assets/scripts/teal/rend_graph_utils/task_types.lua",
     },
     -- Reflection generates this module into build/<target>/teal (templates/teal_rend_graph_tasks.tl.jinja), so its source
     -- file is relative to that directory.

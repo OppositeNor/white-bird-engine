@@ -33,7 +33,9 @@ local UINT32_SIZE = 4
 
 local type wbe = require("wbe")
 local math_utils = require("utils.math")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 local sort = require("rend_graph_utils.sort")
 
 local ceil_div = math_utils.ceil_div
@@ -76,62 +78,62 @@ local function make_layout(context: wbe.PixelSortingRecipeContext): Layout
 end
 
 local record Resources
-    column_offsets: graph.Resource
-    destination: graph.Resource
-    post_processing_output_image: graph.Resource
-    post_processing_output: graph.Resource
-    mask: graph.Resource
-    sampler: graph.Resource
+    column_offsets: res.Resource
+    destination: res.Resource
+    post_processing_output_image: res.Resource
+    post_processing_output: res.Resource
+    mask: res.Resource
+    sampler: res.Resource
     sort_buffers: sort.RadixSortBuffers
-    swap_chain: graph.Resource
-    source: graph.Resource
-    contrast: graph.Resource
-    post_processing_params: graph.Resource
+    swap_chain: res.Resource
+    source: res.Resource
+    contrast: res.Resource
+    post_processing_params: res.Resource
 end
 
 local function make_resources(image_layout: Layout): Resources
     local extent: wbe.RendExtent2DParamsVK = { width = image_layout.width, height = image_layout.height }
     -- The screenshot reads the result back through a transfer.
-    local post_processing_output_image = graph.storage_image({
+    local post_processing_output_image = res.storage_image({
         name = "pixel_sorting_post_processing_output",
         format = "r16g16b16a16_sfloat",
         extent = extent,
         additional_usage = { "transfer_src" },
     })
     return {
-        column_offsets = graph.storage_buffer({
+        column_offsets = res.storage_buffer({
             name = "pixel_sort_column_offsets",
             size = (PIXEL_SORT_COLUMN_OFFSETS_START + image_layout.line_count) * UINT32_SIZE,
         }),
-        destination = graph.storage_image({ name = "pixel_sort_destination", format = "r16g16b16a16_sfloat", extent = extent })
+        destination = res.storage_image({ name = "pixel_sort_destination", format = "r16g16b16a16_sfloat", extent = extent })
             :view(),
         post_processing_output_image = post_processing_output_image,
         post_processing_output = post_processing_output_image:view(),
         -- Stores each masked pixel's rank within its line, with 0xFFFF marking unmasked pixels.
-        mask = graph.storage_image({ name = "pixel_sort_mask", format = "r16_uint", extent = extent }):view(),
-        sampler = graph.clamp_to_edge_sampler({ name = "pixel_sort_sampler" }),
+        mask = res.storage_image({ name = "pixel_sort_mask", format = "r16_uint", extent = extent }):view(),
+        sampler = res.clamp_to_edge_sampler({ name = "pixel_sort_sampler" }),
         -- The register pass writes and the write pass reads the keys; size the sort for every masked pixel.
         sort_buffers = sort.radix_sort_buffers({ name = "pixel_sort", max_element_count = image_layout.element_count }),
-        swap_chain = graph.import("swap_chain"),
-        source = graph.import("pixel_sort_source"),
-        contrast = graph.import("pixel_sort_contrast"),
-        post_processing_params = graph.import("pixel_sorting_post_processing_params"),
+        swap_chain = res.import("swap_chain"),
+        source = res.import("pixel_sort_source"),
+        contrast = res.import("pixel_sort_contrast"),
+        post_processing_params = res.import("pixel_sorting_post_processing_params"),
     }
 end
 
 local record KeyRegistrationTasks
-    count_mask: graph.Task
-    prefix_sum: graph.Task
-    register_keys: graph.Task
+    count_mask: task.Task
+    prefix_sum: task.Task
+    register_keys: task.Task
 end
 
 -- Count the masked pixels of every line, sum them into the column offsets, and register their sort keys.
 local function add_key_registration(image_layout: Layout, resource_handles: Resources): KeyRegistrationTasks
     local orientation = image_layout.orientation
-    local count_mask_pipeline = graph.shader_compute_pipeline("count_pixel_sort_mask_" .. orientation .. "_shader")
-    local prefix_sum_pipeline = graph.shader_compute_pipeline("prefix_sum_pixel_sort_columns_shader")
-    local register_keys_pipeline = graph.shader_compute_pipeline("register_pixel_sort_keys_" .. orientation .. "_shader")
-    local count_mask = graph.compute({
+    local count_mask_pipeline = res.shader_compute_pipeline("count_pixel_sort_mask_" .. orientation .. "_shader")
+    local prefix_sum_pipeline = res.shader_compute_pipeline("prefix_sum_pixel_sort_columns_shader")
+    local register_keys_pipeline = res.shader_compute_pipeline("register_pixel_sort_keys_" .. orientation .. "_shader")
+    local count_mask = task.compute({
         pipeline = count_mask_pipeline,
         group_count_x = image_layout.column_group_count,
         group_count_y = 1,
@@ -141,10 +143,10 @@ local function add_key_registration(image_layout: Layout, resource_handles: Reso
         pixel_sort_column_offsets = resource_handles.column_offsets,
     } })
     -- The prefix sum runs in a single workgroup.
-    local prefix_sum = graph.compute({
+    local prefix_sum = task.compute({
         pipeline = prefix_sum_pipeline, group_count_x = 1, group_count_y = 1,
     }, { name = "prefix_sum_pixel_sort_columns", bindings = { pixel_sort_column_offsets = resource_handles.column_offsets } })
-    local register_keys = graph.compute({
+    local register_keys = task.compute({
         pipeline = register_keys_pipeline,
         group_count_x = image_layout.column_group_count,
         group_count_y = 1,
@@ -159,23 +161,23 @@ local function add_key_registration(image_layout: Layout, resource_handles: Reso
 end
 
 local record OutputTasks
-    write_pixels: graph.Task
-    post_processing: graph.Task
-    present: graph.Task
-    draw_imgui: graph.Task
+    write_pixels: task.Task
+    post_processing: task.Task
+    present: task.Task
+    draw_imgui: task.Task
 end
 
 -- Write the sorted pixels, post-process them, and present the result under the application's ImGui overlay.
 local function add_output(image_layout: Layout, resource_handles: Resources, swap_chain_format: wbe.ImageFormatVK): OutputTasks
     local tile_group_count_x = image_layout.tile_group_count_x
     local tile_group_count_y = image_layout.tile_group_count_y
-    local write_pixels_pipeline = graph.shader_compute_pipeline("write_sorted_pixels_" .. image_layout.orientation .. "_shader")
-    local post_processing_pipeline = graph.shader_compute_pipeline("pixel_sorting_post_processing_shader")
-    local present_pipeline = graph.graphics_pipeline("present_pixel_sort_pipeline", {
+    local write_pixels_pipeline = res.shader_compute_pipeline("write_sorted_pixels_" .. image_layout.orientation .. "_shader")
+    local post_processing_pipeline = res.shader_compute_pipeline("pixel_sorting_post_processing_shader")
+    local present_pipeline = res.graphics_pipeline("present_pixel_sort_pipeline", {
         pipeline = "present_pixel_sort_pipeline",
         color_formats = { swap_chain_format },
     })
-    local write_pixels = graph.compute({
+    local write_pixels = task.compute({
         pipeline = write_pixels_pipeline,
         group_count_x = tile_group_count_x,
         group_count_y = tile_group_count_y,
@@ -187,7 +189,7 @@ local function add_output(image_layout: Layout, resource_handles: Resources, swa
         pixel_sort_column_offsets = resource_handles.column_offsets,
         pixel_sort_destination = resource_handles.destination,
     } })
-    local post_processing = graph.compute({
+    local post_processing = task.compute({
         pipeline = post_processing_pipeline,
         group_count_x = tile_group_count_x,
         group_count_y = tile_group_count_y,
@@ -197,7 +199,7 @@ local function add_output(image_layout: Layout, resource_handles: Resources, swa
         pixel_sorting_post_processing_params = resource_handles.post_processing_params,
         pixel_sorting_post_processing_output = resource_handles.post_processing_output,
     } })
-    local present = graph.draw({
+    local present = task.draw({
         pipeline = present_pipeline,
         clear_values = { { color = { 0.0, 0.0, 0.0, 1.0 } } },
         draw_vertex_count = 3,
@@ -206,13 +208,13 @@ local function add_output(image_layout: Layout, resource_handles: Resources, swa
         pixel_sort_sampler = resource_handles.sampler,
     } })
     present:color_target(0, resource_handles.swap_chain)
-    local draw_imgui = graph.import_task("draw_imgui")
+    local draw_imgui = task.import("draw_imgui")
     return { write_pixels = write_pixels, post_processing = post_processing, present = present, draw_imgui = draw_imgui }
 end
 
 -- Order the line bookkeeping and the keys before the write, and the output images through post-processing and
 -- presentation.
-local function connect_tasks(resource_handles: Resources, resource_registration: KeyRegistrationTasks, sort_task: graph.Task,
+local function connect_tasks(resource_handles: Resources, resource_registration: KeyRegistrationTasks, sort_task: task.Task,
     output_tasks: OutputTasks)
     graph.chain(resource_handles.column_offsets,
         { resource_registration.count_mask, resource_registration.prefix_sum, resource_registration.register_keys, output_tasks.write_pixels })

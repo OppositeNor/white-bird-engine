@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 """Jinja filters that describe reflected C++ types as Teal declarations in `wbe`, and concrete render-task authoring
-interfaces and constructors in the shared `rend_graph` module."""
+interfaces and constructors in the `task_types` module of `rend_graph_utils.task`."""
 import re
 from typing import Any, Callable
 from build_script.reflection.metadata_types import ClassMetadata, FieldMetadata, Metadata
@@ -125,12 +125,9 @@ def teal_parent(p_parent: str, p_scope: dict[str, Any]) -> str:
 
 _RECIPE_RESOURCE = "WBE_RECIPE_RESOURCE"
 _REND_OBJECT = "WBE_REND_OBJECT"
-# The shared rend_graph module's own functions. Teal lets them silently override a generated constructor of the same
-# name, so generation rejects one.
-_MODULE_MEMBERS = {"enum_name", "buffer", "storage_buffer", "image", "storage_image", "image_view", "clamp_to_edge_sampler",
-                   "mesh", "compute_pipeline", "graphics_pipeline", "shader_compute_pipeline", "registered_resource",
-                   "registered_image", "import", "port", "indirect_dispatch", "task", "import_task", "multiplex", "subgraph",
-                   "chain", "build"}
+# The task module's own functions. Teal lets them silently override a generated constructor of the same name, so
+# generation rejects one.
+_MODULE_MEMBERS = {"indirect_dispatch", "custom", "import", "multiplex", "subgraph"}
 
 
 def _template_argument(p_type: str) -> tuple[str, str]:
@@ -256,7 +253,7 @@ class _RendTaskDescriber:
 
 
 def teal_rend_tasks(p_metadata: Metadata, p_rend_tasks: list[str], p_reflect_script: list[str]) -> dict[str, Any]:
-    """Describe the task constructors of rend_graph, one for each render task annotated WBE_REND_TASK(<method>).
+    """Describe the task constructors of the task module, one for each render task annotated WBE_REND_TASK(<method>).
 
     A bare WBE_REND_TASK registers its task type without a constructor. Params fields annotated WBE_RECIPE_RESOURCE
     hold graph resource ids and take resource handles, which the build lowers to the graph id with an identity alias.
@@ -275,7 +272,7 @@ def teal_rend_tasks(p_metadata: Metadata, p_rend_tasks: list[str], p_reflect_scr
         hold resource ids; and `interfaces`, the authoring interfaces of params, each with its `name` and `fields`.
 
     Raises:
-        ValueError: If a constructor is not named by one identifier that is not a Teal keyword, shadows a rend_graph function, or
+        ValueError: If a constructor is not named by one identifier that is not a Teal keyword, shadows a function of the task module, or
             is declared twice, or if the create() or params of its task do not fit a constructor.
     """
     describer = _RendTaskDescriber(p_metadata, p_reflect_script)
@@ -289,7 +286,7 @@ def teal_rend_tasks(p_metadata: Metadata, p_rend_tasks: list[str], p_reflect_scr
             raise ValueError(f"The render task {task.name} must name its constructor with one identifier, as in WBE_REND_TASK(compute).")
         method = parameters[0]
         if method in _MODULE_MEMBERS:
-            raise ValueError(f"The constructor '{method}' of {task.name} shadows a function of rend_graph.")
+            raise ValueError(f"The constructor '{method}' of {task.name} shadows a function of the task module.")
         if method in constructors:
             raise ValueError(f"The constructor '{method}' is declared by more than one render task.")
         constructors[method] = describer.constructor(task, method)

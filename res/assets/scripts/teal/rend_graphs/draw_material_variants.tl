@@ -18,16 +18,18 @@
 -- camera uniform buffer).
 
 local type wbe = require("wbe")
-local graph = require("rend_graph_utils.rend_graph_utils")
+local res = require("rend_graph_utils.res")
+local task = require("rend_graph_utils.task")
+local graph = require("rend_graph_utils.graph")
 
 local exports = {}
 
 function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:any}): wbe.RendGraphRecipeVK
-    local function pipeline(key: string): graph.Resource
-        return graph.graphics_pipeline(key, { pipeline = key, color_formats = { context.swap_chain_format } })
+    local function pipeline(key: string): res.Resource
+        return res.graphics_pipeline(key, { pipeline = key, color_formats = { context.swap_chain_format } })
     end
-    local draw = graph.draw_mesh({
-        mesh = graph.mesh("material_variants.cube"),
+    local draw = task.draw_mesh({
+        mesh = res.mesh("material_variants.cube"),
         pipeline = {
             default = pipeline("draw_cube_unshaded_pipeline"),
             tinted = pipeline("draw_cube_unshaded_tinted_pipeline"),
@@ -36,8 +38,8 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
         clear_values = { { color = { 0.0, 0.0, 0.0, 0.0 } } },
     }, {
         name = "draw_material_variants",
-        bindings = { camera_info = graph.import("camera_info") },
-    }):color_target(0, graph.import("swap_chain"))
+        bindings = { camera_info = res.import("camera_info") },
+    }):color_target(0, res.import("swap_chain"))
     return graph.build({ tasks = { draw } })
 end
 
