@@ -28,6 +28,7 @@
 #include "function/render/rend_graph_resource_registry.hh"
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/debug_data.hh"
+#include "function/rend_vk/debug_utils_vk.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/i_rend_graph_bindings_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
@@ -182,6 +183,11 @@ VkCommandPool pool_for(const RendContextVK* p_rend_data, QueueFamilyVK p_queue_f
         return p_rend_data->compute_command_pool;
     }
     return VK_NULL_HANDLE;
+}
+
+// Name a backend object the graph creates: `<p_graph_key>.<p_name>`, or `p_name` for an unregistered graph.
+std::string graph_object_debug_name(std::string_view p_graph_key, std::string_view p_name) {
+    return p_graph_key.empty() ? std::string(p_name) : std::format("{}.{}", p_graph_key, p_name);
 }
 
 struct ResourceScopeVK {
@@ -894,6 +900,10 @@ void RendGraphVK::allocate_command_buffers() {
             if (vkAllocateCommandBuffers(rend_data->logic_device, &alloc_info, &command_buffers[slot]) != VK_SUCCESS) {
                 throw std::runtime_error("RendGraphVK: failed to allocate command buffer.");
             }
+            set_debug_object_name_vk(rend_data,
+                                     VK_OBJECT_TYPE_COMMAND_BUFFER,
+                                     command_buffers[slot],
+                                     std::format("{}[{}]", graph_object_debug_name(resource_key, nodes[i]->name), f));
         }
     }
 }
@@ -1034,6 +1044,7 @@ void RendGraphVK::finish_first_build() {
     terminal_semaphores.reserve(swap_chain_images);
     for (uint32_t i = 0; i < swap_chain_images; ++i) {
         terminal_semaphores.emplace_back(make_ref<SemaphoreVK>(rend_data->alloc, rend_data, true));
+        terminal_semaphores.back()->set_debug_name(std::format("{}[{}]", graph_object_debug_name(resource_key, "terminal"), i));
     }
 }
 
@@ -1756,6 +1767,7 @@ void RendGraphVK::build_synchronization() {
         }
         if (from->signal_semaphore == MEM_NULL) {
             from->signal_semaphore = make_ref<SemaphoreVK>(rend_data->alloc, rend_data, false);
+            from->signal_semaphore->set_debug_name(graph_object_debug_name(resource_key, std::format("{}.signal", from->name)));
         }
         from->signal_stage |= edge->src_stage;
         auto wait = std::ranges::find_if(to->semaphore_waits, [&from](const RGSemaphoreWaitVK& p_wait) {

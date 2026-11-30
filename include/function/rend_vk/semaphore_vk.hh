@@ -15,9 +15,12 @@
 #ifndef WBE_FILE_SEMAPHORE_VK_HH
 #define WBE_FILE_SEMAPHORE_VK_HH
 
+#include "function/rend_vk/debug_utils_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include <cstdint>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
@@ -89,6 +92,26 @@ public:
     }
 
     /**
+     * @brief Name the Vulkan semaphore for debuggers and validation messages, as IRendObject::set_debug_name() does.
+     *
+     * The name is recorded even when the device has no debug-utils object naming. Call on the rendering thread.
+     *
+     * @param p_name The name.
+     */
+    void set_debug_name(std::string_view p_name) {
+        debug_name = p_name;
+        set_debug_object_name_vk(rend_data, VK_OBJECT_TYPE_SEMAPHORE, semaphore, debug_name);
+    }
+
+    /**
+     * @brief Get the name last given through set_debug_name().
+     * @return The name, or an empty string if the semaphore has not been named.
+     */
+    const std::string& get_debug_name() const {
+        return debug_name;
+    }
+
+    /**
      * @brief Get the semaphore's submit info.
      *
      * @param p_pipeline_stage The stage that the semaphore is applied on.
@@ -109,6 +132,7 @@ private:
     VkSemaphore semaphore = VK_NULL_HANDLE;
     const RendContextVK* rend_data;
     bool is_binary;
+    std::string debug_name;
 };
 } // namespace WhiteBirdEngine
 

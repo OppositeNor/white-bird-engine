@@ -286,7 +286,10 @@ public:
      * GlobalRendCache, every resource the graph allocates is registered as `<p_resource_key>.<resource id>`, with
      * `[<slot>]` appended for each per-frame copy. Every allocated object is named `<p_resource_key>.<debug name>` (with the
      * same suffix), its resource's debug name (RendGraphDescVK::set_debug_name()) or else its id, and only by the debug name
-     * when the key is empty.
+     * when the key is empty. Each task's command buffers are named `<p_resource_key>.<task name>[<frame>]`, its
+     * cross-queue timeline semaphore `<p_resource_key>.<task name>.signal`, and the presentation semaphores
+     * `<p_resource_key>.terminal[<swap-chain image>]`, where the task name is its debug name or else its id; the key prefix
+     * is dropped when the key is empty.
      */
     explicit RendGraphVK(const RendContextVK* p_rend_data, std::string_view p_resource_key = {});
 
