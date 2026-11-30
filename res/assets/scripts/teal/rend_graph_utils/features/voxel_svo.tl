@@ -156,22 +156,22 @@ local function make_compute_pipelines(parameters: wbe.SVORecipeParams): {string:
     local prefix = parameters.shader_prefix
     local dynamic_prefix = parameters.dynamic_shader_prefix
     return {
-        reset = res.shader_compute_pipeline(prefix .. "_reset_shader"),
-        clear_dynamic = res.shader_compute_pipeline(dynamic_prefix .. "_clear_shader"),
-        static_ping = res.shader_compute_pipeline(prefix .. "_build_deferred_propagation_pong_write_shader"),
-        static_pong = res.shader_compute_pipeline(prefix .. "_build_deferred_propagation_ping_write_shader"),
-        dynamic_ping = res.shader_compute_pipeline(dynamic_prefix .. "_build_deferred_propagation_pong_write_shader"),
-        dynamic_pong = res.shader_compute_pipeline(dynamic_prefix .. "_build_deferred_propagation_ping_write_shader"),
-        static_publication = res.shader_compute_pipeline("svo_2_update_states_shader"),
-        dynamic_publication = res.shader_compute_pipeline("svo_2_dynamic_update_states_shader"),
-        reset_ping = res.shader_compute_pipeline("svo_deferred_count_reset_shader"),
-        reset_pong = res.shader_compute_pipeline("svo_deferred_count_reset_shader", "reset_ping_count"),
-        capture_pre_deferred_debug = res.shader_compute_pipeline("svo_pre_deferred_debug_capture_shader"),
-        setup_debug_draw = res.shader_compute_pipeline("svo_debug_draw_setup_shader"),
-        find_debug_draw_nodes = res.shader_compute_pipeline("svo_debug_draw_find_nodes_shader"),
-        occupancy_injection = res.shader_compute_pipeline("svogi_occupancy_injection"),
-        occupancy_propagation = res.shader_compute_pipeline("svogi_occupancy_propagation"),
-        radiance_injection = res.shader_compute_pipeline("svogi_radiance_injection"),
+        reset = res.compute_pipeline_of(prefix .. "_reset_shader"),
+        clear_dynamic = res.compute_pipeline_of(dynamic_prefix .. "_clear_shader"),
+        static_ping = res.compute_pipeline_of(prefix .. "_build_deferred_propagation_pong_write_shader"),
+        static_pong = res.compute_pipeline_of(prefix .. "_build_deferred_propagation_ping_write_shader"),
+        dynamic_ping = res.compute_pipeline_of(dynamic_prefix .. "_build_deferred_propagation_pong_write_shader"),
+        dynamic_pong = res.compute_pipeline_of(dynamic_prefix .. "_build_deferred_propagation_ping_write_shader"),
+        static_publication = res.compute_pipeline_of("svo_2_update_states_shader"),
+        dynamic_publication = res.compute_pipeline_of("svo_2_dynamic_update_states_shader"),
+        reset_ping = res.compute_pipeline_of("svo_deferred_count_reset_shader"),
+        reset_pong = res.compute_pipeline_of("svo_deferred_count_reset_shader", "reset_ping_count"),
+        capture_pre_deferred_debug = res.compute_pipeline_of("svo_pre_deferred_debug_capture_shader"),
+        setup_debug_draw = res.compute_pipeline_of("svo_debug_draw_setup_shader"),
+        find_debug_draw_nodes = res.compute_pipeline_of("svo_debug_draw_find_nodes_shader"),
+        occupancy_injection = res.compute_pipeline_of("svogi_occupancy_injection"),
+        occupancy_propagation = res.compute_pipeline_of("svogi_occupancy_propagation"),
+        radiance_injection = res.compute_pipeline_of("svogi_radiance_injection"),
     }
 end
 

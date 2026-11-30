@@ -130,9 +130,9 @@ end
 -- Count the masked pixels of every line, sum them into the column offsets, and register their sort keys.
 local function add_key_registration(image_layout: Layout, resource_handles: Resources): KeyRegistrationTasks
     local orientation = image_layout.orientation
-    local count_mask_pipeline = res.shader_compute_pipeline("count_pixel_sort_mask_" .. orientation .. "_shader")
-    local prefix_sum_pipeline = res.shader_compute_pipeline("prefix_sum_pixel_sort_columns_shader")
-    local register_keys_pipeline = res.shader_compute_pipeline("register_pixel_sort_keys_" .. orientation .. "_shader")
+    local count_mask_pipeline = res.compute_pipeline_of("count_pixel_sort_mask_" .. orientation .. "_shader")
+    local prefix_sum_pipeline = res.compute_pipeline_of("prefix_sum_pixel_sort_columns_shader")
+    local register_keys_pipeline = res.compute_pipeline_of("register_pixel_sort_keys_" .. orientation .. "_shader")
     local count_mask = task.compute({
         pipeline = count_mask_pipeline,
         group_count_x = image_layout.column_group_count,
@@ -171,8 +171,8 @@ end
 local function add_output(image_layout: Layout, resource_handles: Resources, swap_chain_format: wbe.ImageFormatVK): OutputTasks
     local tile_group_count_x = image_layout.tile_group_count_x
     local tile_group_count_y = image_layout.tile_group_count_y
-    local write_pixels_pipeline = res.shader_compute_pipeline("write_sorted_pixels_" .. image_layout.orientation .. "_shader")
-    local post_processing_pipeline = res.shader_compute_pipeline("pixel_sorting_post_processing_shader")
+    local write_pixels_pipeline = res.compute_pipeline_of("write_sorted_pixels_" .. image_layout.orientation .. "_shader")
+    local post_processing_pipeline = res.compute_pipeline_of("pixel_sorting_post_processing_shader")
     local present_pipeline = res.graphics_pipeline("present_pixel_sort_pipeline", {
         pipeline = "present_pixel_sort_pipeline",
         color_formats = { swap_chain_format },

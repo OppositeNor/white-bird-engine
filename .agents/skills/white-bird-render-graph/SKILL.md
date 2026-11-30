@@ -120,7 +120,7 @@ handle. Descriptions that depend on application choices (such as a mesh's buffer
 ```lua
 local static_mesh = res.mesh("static_mesh", context.static_mesh) -- a wbe.RDParamsMeshVK
 local blur = res.compute_pipeline("blur", { shader = "blur_shader" })
-local scan = res.shader_compute_pipeline("prefix_scan_shader") -- compiled from the shader of the same key
+local scan = res.compute_pipeline_of("prefix_scan_shader") -- compiled from the shader of the same key
 local texture = res.registered_image("noise", { texture = "noise_texture" }) -- bound like an import
 local named_elsewhere = res.mesh("dynamic_mesh") -- no description: registered by another handle
 ```

@@ -142,7 +142,7 @@ local function make_pipelines(recipe_context: wbe.DeferredRecipeContext): Pipeli
     end
     local shadow_formats = { formats.rsm_flux, formats.rsm_normal, formats.shadow_moments }
     local gbuffer_formats = { formats.gbuffer_albedo, formats.gbuffer_normal, formats.gbuffer_rma }
-    local shader_pipeline = res.shader_compute_pipeline
+    local shader_pipeline = res.compute_pipeline_of
     return {
         shadow_opaque = graphics("deferred_shadow_opaque", "rsm_spot", shadow_formats, formats.shadowmap_depth),
         shadow_double_sided = graphics("deferred_shadow_double_sided", "rsm_spot_opaque_double_sided", shadow_formats,

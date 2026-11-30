@@ -186,7 +186,7 @@ A resource is declared by the recipe, imported, or registered:
   denote one import. `import:member(name)` names a member of an imported composite (`<id>.<name>`), such as a mesh entity's
   transform or `mesh_acceleration_structure`'s `top_level`. `res.port(name)` names a port inside a subgraph.
 - Registered handles carry their description: `res.mesh(key, description?)`, `res.compute_pipeline(key,
-  description?)`, `res.graphics_pipeline(key, description?)`, `res.shader_compute_pipeline(shader)` (compiled from the
+  description?)`, `res.graphics_pipeline(key, description?)`, `res.compute_pipeline_of(shader)` (compiled from the
   shader of that key, registered under it). The `res.<method>(key, description?)` constructors are generated from the
   `WBE_REFLECT_SCRIPT` description structs annotated `WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` into
   `rend_graph_utils.res_types` and its installer `rend_graph_utils.rend_graph_res`; a custom description type is annotated
@@ -225,7 +225,7 @@ whose resource fields take handles, and only handles. Params and options are cop
 
 ```lua
 local count_mask = task.compute({
-    pipeline = res.shader_compute_pipeline("count_pixel_sort_mask_" .. orientation .. "_shader"),
+    pipeline = res.compute_pipeline_of("count_pixel_sort_mask_" .. orientation .. "_shader"),
     group_count_x = column_group_count,
     group_count_y = 1,
 }, { name = "count_pixel_sort_mask", bindings = {

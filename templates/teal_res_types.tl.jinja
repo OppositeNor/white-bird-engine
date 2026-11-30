@@ -80,7 +80,7 @@ local record res_types
 {% endfor %}
     -- A compute pipeline compiled from a variant of the shader shader: the default variant registered under the same key,
     -- or the named one under `<shader>[<variant>]`.
-    shader_compute_pipeline: function(shader: string, variant?: string): Resource
+    compute_pipeline_of: function(shader: string, variant?: string): Resource
     -- A registered image, bound like an import.
     registered_image: function(key: string, description: wbe.RDParamsImageVK): Resource
     -- A resource C++ supplies under id.

@@ -54,8 +54,8 @@ function voxel_octree.subgraph(name: string, parameters: wbe.OctreeRecipeParams,
     end
     local color = res.port("color")
     local depth = res.port("depth")
-    local gather_leaves_pipeline = res.shader_compute_pipeline("octree_debug_gather_leaves_shader")
-    local gather_nodes_pipeline = res.shader_compute_pipeline("octree_debug_gather_nodes_shader")
+    local gather_leaves_pipeline = res.compute_pipeline_of("octree_debug_gather_leaves_shader")
+    local gather_nodes_pipeline = res.compute_pipeline_of("octree_debug_gather_nodes_shader")
     -- The debug draws draw the cells' edges onto the target.
     local function debug_draw_pipeline_of(key: string): res.Resource
         return res.graphics_pipeline(key, {

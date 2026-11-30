@@ -132,7 +132,7 @@ _MODULE_MEMBERS = {"indirect_dispatch", "custom", "import", "multiplex", "subgra
 # The res module's hand-written functions, which a generated registered-resource constructor must not shadow.
 _RES_MODULE_MEMBERS = {
     "buffer", "storage_buffer", "image", "storage_image", "image_view", "clamp_to_edge_sampler", "import", "port",
-    "registered_image", "shader_compute_pipeline",
+    "registered_image", "compute_pipeline_of",
 }
 
 

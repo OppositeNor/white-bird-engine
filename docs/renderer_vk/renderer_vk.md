@@ -270,7 +270,7 @@ local draw = task.draw_mesh({
 formats in its context and registers it in the `RendDatabase` under the key, which recipe params reference.
 `ComputePipelineCompilerVK(context).compile(key, shader)` does the same for compute shaders. Recipes normally register the
 pipelines their tasks name on the graph instead, with handles that carry their description (`res.graphics_pipeline(key,
-description)`, `res.compute_pipeline(key, description)`, `res.shader_compute_pipeline(shader)`). Ray-tracing pipelines are built with `ROPipelineRayTracingVK::Builder`.
+description)`, `res.compute_pipeline(key, description)`, `res.compute_pipeline_of(shader)`). Ray-tracing pipelines are built with `ROPipelineRayTracingVK::Builder`.
 
 ## Render Targets
 

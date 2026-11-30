@@ -160,7 +160,7 @@ For non-trivial implementation tasks:
   and `RendGraphVK::acquire_resource(<name>)`.
 - Registered entries are handles that carry their description, never a registration: `res.mesh(key, description?)`,
   `res.compute_pipeline(key, description?)`, `res.graphics_pipeline(key, description?)`,
-  `res.shader_compute_pipeline(shader)` (registered from the shader of the same key), and `res.registered_image(key,
+  `res.compute_pipeline_of(shader)` (registered from the shader of the same key), and `res.registered_image(key,
   description)` (an import). The registered-entry constructors `res.<method>(key, description?)` are generated from the
   `WBE_REFLECT_SCRIPT` description structs annotated `WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` (as
   `RDParamsMeshVK` is `WBE_RECIPE_REGISTRATION(mesh, MeshResourcesVK)`) into `rend_graph_utils.res_types` and the

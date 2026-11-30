@@ -170,11 +170,11 @@ local function radix_sort_params(buffers: sort.RadixSortBuffers,
     local dispatch = buffers.dispatch
     -- The element count is fixed once the keys are registered, so every pass uses the same dispatches.
     local dispatches: {task.RTParamsComputeDispatchVK} = {
-        { pipeline = res.shader_compute_pipeline("radix_sort_prepare_dispatch"), bindings = { input_buffer = keys, dispatch_buffer = dispatch } },
+        { pipeline = res.compute_pipeline_of("radix_sort_prepare_dispatch"), bindings = { input_buffer = keys, dispatch_buffer = dispatch } },
     }
     local function indirect(pipeline: string, offset: integer, bindings: {string:res.Resource})
         dispatches[#dispatches + 1] =
-            { pipeline = res.shader_compute_pipeline(pipeline), indirect_buffer = dispatch, indirect_offset = offset, bindings = bindings }
+            { pipeline = res.compute_pipeline_of(pipeline), indirect_buffer = dispatch, indirect_offset = offset, bindings = bindings }
     end
     for pass, bit_offset in ipairs(radix_sort_bit_regions(buffers, settings)) do
         -- Pass p reads the keys from one buffer and scatters them into the other, so after an even number of passes
@@ -187,7 +187,7 @@ local function radix_sort_params(buffers: sort.RadixSortBuffers,
         indirect("radix_sort_histogram_prefix_sum", RADIX_SORT_HISTOGRAM_SCAN_DISPATCH_OFFSET, { histogram_buffer = histogram })
         -- The overflow histograms are scanned in a single workgroup.
         dispatches[#dispatches + 1] =
-            { pipeline = res.shader_compute_pipeline("radix_sort_histogram_overflow_prefix_sum"), bindings = { histogram_buffer = histogram } }
+            { pipeline = res.compute_pipeline_of("radix_sort_histogram_overflow_prefix_sum"), bindings = { histogram_buffer = histogram } }
         indirect("radix_sort_histogram_add_overflow", RADIX_SORT_LOCAL_SORT_DISPATCH_OFFSET, { histogram_buffer = histogram })
         indirect(pass_pipeline_prefix .. "scatter_" .. bit_region, RADIX_SORT_LOCAL_SORT_DISPATCH_OFFSET,
             { input_buffer = input_keys, histogram_buffer = histogram, output_buffer = output_keys })

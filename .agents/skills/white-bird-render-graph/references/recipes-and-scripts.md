@@ -52,7 +52,7 @@ The implementations share the internal `rend_graph_utils.handles`, which recipes
 | `import:member(name)` | The member `<id>.<name>` of an imported composite (a mesh entity's transform, an acceleration structure's `top_level`) |
 | `res.port(name)` | A port of a subgraph, bound by `task.subgraph{ ports = ... }` |
 | `res.mesh(key, description?)`, `res.compute_pipeline(key, description?)`, `res.graphics_pipeline(key, description?)`, and every `res.<method>(key, description?)` generated from `WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` | Entry registered on the graph; with a description the handle carries it for the build to register, without one it names an entry registered elsewhere. Usable only in task params, never as an edge or binding |
-| `res.shader_compute_pipeline(shader)` | A compute pipeline compiled from the shader of that key and registered under it |
+| `res.compute_pipeline_of(shader)` | A compute pipeline compiled from the shader of that key and registered under it |
 | `res.registered_image(key, description)` | Registers a texture and returns an import handle; the builder binds the registered view |
 
 Declared resources get generated ids, `<kind>-<8 hex>`, from their kind, debug name, and ordinal among declarations of that
@@ -82,7 +82,7 @@ option tables are copied, so a table can be reused for several tasks.
 
 ```lua
 local write_pixels = task.compute({
-    pipeline = res.shader_compute_pipeline("write_sorted_pixels_" .. orientation .. "_shader"),
+    pipeline = res.compute_pipeline_of("write_sorted_pixels_" .. orientation .. "_shader"),
     group_count_x = tile_group_count_x,
     group_count_y = tile_group_count_y,
 }, { name = "write_sorted_pixels", bindings = {

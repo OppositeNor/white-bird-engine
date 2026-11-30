@@ -149,7 +149,7 @@ end
 
 -- A compute pipeline compiled from a variant of the shader shader_key. The default variant is registered under
 -- shader_key, and a named one under `<shader_key>[<variant>]`, so the variants of one shader are distinct registrations.
-function res.shader_compute_pipeline(shader_key: string, variant?: string): Resource
+function res.compute_pipeline_of(shader_key: string, variant?: string): Resource
     if variant == nil or variant == "" then
         return res.compute_pipeline(shader_key, { shader = shader_key })
     end

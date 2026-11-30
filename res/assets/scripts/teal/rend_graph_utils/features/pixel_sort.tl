@@ -100,11 +100,11 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
     local sort_buffers = sort.radix_sort_buffers({ name = "pixel_sort", max_element_count = element_count })
 
     local direction_suffix = "_" .. string.lower(direction) .. "_shader"
-    local copy_source_pipeline = res.shader_compute_pipeline("copy_pixel_sort_source_shader")
-    local count_mask_pipeline = res.shader_compute_pipeline("count_pixel_sort_mask" .. direction_suffix)
-    local prefix_sum_pipeline = res.shader_compute_pipeline("prefix_sum_pixel_sort_columns_shader")
-    local register_keys_pipeline = res.shader_compute_pipeline("register_pixel_sort_keys" .. direction_suffix)
-    local write_pixels_pipeline = res.shader_compute_pipeline("write_sorted_pixels" .. direction_suffix)
+    local copy_source_pipeline = res.compute_pipeline_of("copy_pixel_sort_source_shader")
+    local count_mask_pipeline = res.compute_pipeline_of("count_pixel_sort_mask" .. direction_suffix)
+    local prefix_sum_pipeline = res.compute_pipeline_of("prefix_sum_pixel_sort_columns_shader")
+    local register_keys_pipeline = res.compute_pipeline_of("register_pixel_sort_keys" .. direction_suffix)
+    local write_pixels_pipeline = res.compute_pipeline_of("write_sorted_pixels" .. direction_suffix)
 
     local copy_source = task.compute({
         pipeline = copy_source_pipeline,

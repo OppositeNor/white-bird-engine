@@ -27,7 +27,7 @@ from build_script.resource.acp.acp_compiler_script import ACPCompilerScript
 
 _ROOT = Path(__file__).resolve().parents[3]
 _RESERVED = ["buffer", "storage_buffer", "image", "storage_image", "image_view", "clamp_to_edge_sampler", "import",
-             "port", "registered_image", "shader_compute_pipeline"]
+             "port", "registered_image", "compute_pipeline_of"]
 
 
 def _description(p_name: str, p_parameters: list[str] | None, p_script: bool = True) -> ClassMetadata:
