@@ -24,12 +24,14 @@ namespace WhiteBirdEngine {
 
 /**
  * @class RDParamsMeshVK
- * @brief Description of a mesh registered on a render graph under the "mesh" kind (RRMeshVK). Copyable and movable.
+ * @brief Description of a mesh registered on a render graph under the "mesh" kind (RRMeshVK). Recipes describe it with
+ * `res.mesh()`. Copyable and movable.
  *
  * The mesh is compiled into MeshResourcesVK, which graphics_draw_mesh tasks draw by the registration key. Deserialization is
  * strict.
  */
-struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT) RDParamsMeshVK {
+struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT,
+                WBE_RECIPE_REGISTRATION(mesh, MeshResourcesVK)) RDParamsMeshVK {
     /**
      * @brief ResourceManager key of the RUMesh3D resource.
      */

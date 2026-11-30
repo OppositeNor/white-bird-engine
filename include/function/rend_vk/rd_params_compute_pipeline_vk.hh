@@ -24,11 +24,12 @@ namespace WhiteBirdEngine {
 /**
  * @class RDParamsComputePipelineVK
  * @brief Description of a compute pipeline registered on a render graph under the "compute_pipeline" kind
- * (RRComputePipelineVK). Copyable and movable.
+ * (RRComputePipelineVK). Recipes describe it with `res.compute_pipeline()`. Copyable and movable.
  *
  * Compute tasks name the pipeline by its registration key. Deserialization is strict.
  */
-struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT) RDParamsComputePipelineVK {
+struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT,
+                WBE_RECIPE_REGISTRATION(compute_pipeline, ROComputePipelineVK)) RDParamsComputePipelineVK {
     /**
      * @brief ResourceManager key of the RUShader resource.
      */

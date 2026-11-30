@@ -14,11 +14,14 @@
 
 -- The resource handles of render-graph recipes, declared in rend_graph_utils.res_types: resources the recipe declares,
 -- imports, ports, and entries registered on the graph. Creating a handle only describes the resource; a registered
--- handle carries its description, and graph.build() registers the entry when a built task names it.
+-- handle carries its description, and graph.build() registers the entry when a built task names it. The
+-- registered-resource constructors (res.mesh(), res.compute_pipeline(), ...) come from the generated installer
+-- rend_graph_utils.rend_graph_res.
 
 local type wbe = require("wbe")
 local res = require("rend_graph_utils.res_types")
 local handles = require("rend_graph_utils.handles")
+local rend_graph_res = require("rend_graph_utils.rend_graph_res")
 
 local type Resource = res.Resource
 
@@ -81,17 +84,19 @@ local function describe_registration(resource_handle: Resource, type_name: strin
     return resource_handle
 end
 
--- A handle of the entry registered under resource_key whose object is of the C++ type resource_type, described by
--- resource_description of the struct type_name when it has one.
-local function registered_resource(resource_key: string, resource_type: string, type_name: string,
+-- A handle of the entry registered under resource_key whose object is of the C++ type object_type, described by
+-- resource_description of the struct description_type when it has one.
+local function make_registered(resource_key: string, description_type: string, object_type: string,
     resource_description: any): Resource
     handles.validate_name(resource_key, "a registration key")
-    local resource = new_resource({ kind = "registered", key = resource_key, resource_type = resource_type })
+    local resource = new_resource({ kind = "registered", key = resource_key, resource_type = object_type })
     if resource_description == nil then
         return resource
     end
-    return describe_registration(resource, type_name, resource_description)
+    return describe_registration(resource, description_type, resource_description)
 end
+
+rend_graph_res.install(res, make_registered)
 
 function res.buffer(desc: res.BufferDesc): Resource
     local params, name = desc_params(desc)
@@ -142,25 +147,6 @@ function res.clamp_to_edge_sampler(desc?: res.SamplerDesc): Resource
     return declared_resource("sampler", name, { sampler = (params as any) as wbe.RendSamplerParamsVK })
 end
 
--- A mesh registered on the render graph under resource_key. With a description, the handle carries it;
--- without one, it names a mesh registered elsewhere, and a draw naming a key nobody registered registers the mesh
--- resource of that key with the default options.
-function res.mesh(resource_key: string, resource_description?: wbe.RDParamsMeshVK): Resource
-    return registered_resource(resource_key, "WhiteBirdEngine::MeshResourcesVK", "RDParamsMeshVK", resource_description)
-end
-
--- Pipelines are resources registered on the render graph under resource_key. With a description, the handle carries the
--- pipeline's description.
-function res.compute_pipeline(resource_key: string, resource_description?: wbe.RDParamsComputePipelineVK): Resource
-    return registered_resource(resource_key, "WhiteBirdEngine::ROComputePipelineVK", "RDParamsComputePipelineVK",
-        resource_description)
-end
-
-function res.graphics_pipeline(resource_key: string, resource_description?: wbe.RDParamsGraphicsPipelineVK): Resource
-    return registered_resource(resource_key, "WhiteBirdEngine::ROGraphicsPipelineVK", "RDParamsGraphicsPipelineVK",
-        resource_description)
-end
-
 -- A compute pipeline compiled from a variant of the shader shader_key. The default variant is registered under
 -- shader_key, and a named one under `<shader_key>[<variant>]`, so the variants of one shader are distinct registrations.
 function res.shader_compute_pipeline(shader_key: string, variant?: string): Resource
@@ -168,14 +154,6 @@ function res.shader_compute_pipeline(shader_key: string, variant?: string): Reso
         return res.compute_pipeline(shader_key, { shader = shader_key })
     end
     return res.compute_pipeline(shader_key .. "[" .. variant .. "]", { shader = shader_key, variant = variant })
-end
-
--- A resource of a custom description type, registered under resource_key: type_name is the reflected name of the
--- description struct, which selects the registrator, and resource_type the C++ type of the registered object.
-function res.registered_resource(resource_key: string, type_name: string, resource_description: any,
-    resource_type: string): Resource
-    local resource = registered_resource(resource_key, resource_type, type_name, nil)
-    return describe_registration(resource, type_name, resource_description)
 end
 
 -- A resource C++ supplies under identifier; import handles of the same identifier denote the same import.

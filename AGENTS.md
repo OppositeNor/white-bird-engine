@@ -135,7 +135,7 @@ For non-trivial implementation tasks:
   which emits the plain `RendGraphRecipeVK` table (`imports`, `registrations`, `resources`, `tasks`, `exports`; see
   `rend_graph_recipe_params_vk.hh`). There is no graph object. Creating a handle only describes it; registrations are
   emitted only by `graph.build()`. Each authoring module implements a declaration module of the same types
-  (`rend_graph_utils.res_types`, the generated `rend_graph_utils.task_types`, and `rend_graph_utils.graph_types`), and
+  (the generated `rend_graph_utils.res_types` and `rend_graph_utils.task_types`, and `rend_graph_utils.graph_types`), and
   their shared handle bookkeeping is the internal `rend_graph_utils.handles`, which recipes do not require.
   `RendGraphScriptVK` runs the recipe and
   `RendGraphRecipeBuilderVK` turns it into a `RendGraphDescVK`; recipes only build descriptors and never touch render objects.
@@ -160,9 +160,12 @@ For non-trivial implementation tasks:
   and `RendGraphVK::acquire_resource(<name>)`.
 - Registered entries are handles that carry their description, never a registration: `res.mesh(key, description?)`,
   `res.compute_pipeline(key, description?)`, `res.graphics_pipeline(key, description?)`,
-  `res.shader_compute_pipeline(shader)` (registered from the shader of the same key), `res.registered_image(key,
-  description)` (an import), and `res.registered_resource(key, type, description, resource_type)` for custom description
-  types. Without a description a handle names an entry registered elsewhere. `graph.build()` creates the registration, as
+  `res.shader_compute_pipeline(shader)` (registered from the shader of the same key), and `res.registered_image(key,
+  description)` (an import). The registered-entry constructors `res.<method>(key, description?)` are generated from the
+  `WBE_REFLECT_SCRIPT` description structs annotated `WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` (as
+  `RDParamsMeshVK` is `WBE_RECIPE_REGISTRATION(mesh, MeshResourcesVK)`) into `rend_graph_utils.res_types` and the
+  installer `rend_graph_utils.rend_graph_res`; a custom description type is annotated the same way, and there is no
+  untyped registration. Without a description a handle names an entry registered elsewhere. `graph.build()` creates the registration, as
   `registrations` (`{ key, type, description }`, where `type` is the reflected name of the description struct, resolved
   through `TypeUUIDManager`), when a built task's params or bindings reach its handle; equal registrations of a key merge and
   different ones fail. They are applied before that level's imports and tasks.
@@ -253,7 +256,8 @@ For non-trivial implementation tasks:
   compiles Teal sources to `<name>.lua` with the vendored compiler in `dependencies/tl`, run in-process through `lupa`;
   a type error fails the build. Teal modules resolve `require` against `res/assets/scripts/teal/` at compile time, so a
   Teal module can require a Lua module only through a `.d.tl` declaration next to it.
-- Modules that reflection generates (`rend_graph_utils.task_types` and `rend_graph_utils.rend_graph_tasks`) are
+- Modules that reflection generates (`rend_graph_utils.res_types`, `rend_graph_utils.rend_graph_res`,
+  `rend_graph_utils.task_types`, and `rend_graph_utils.rend_graph_tasks`) are
   written to `build/<target>/teal/`, which `require`
   also resolves against. Their `lua_scripts.manifest.lua` entries give `source_file` relative to that directory, where the ACP
   looks first, and set `path` under `assets/scripts/teal/`.

@@ -187,8 +187,10 @@ A resource is declared by the recipe, imported, or registered:
   transform or `mesh_acceleration_structure`'s `top_level`. `res.port(name)` names a port inside a subgraph.
 - Registered handles carry their description: `res.mesh(key, description?)`, `res.compute_pipeline(key,
   description?)`, `res.graphics_pipeline(key, description?)`, `res.shader_compute_pipeline(shader)` (compiled from the
-  shader of that key, registered under it), and `res.registered_resource(key, type, description, resource_type)` for
-  custom description types. Without a description a handle names an entry registered elsewhere. `res.registered_image(key,
+  shader of that key, registered under it). The `res.<method>(key, description?)` constructors are generated from the
+  `WBE_REFLECT_SCRIPT` description structs annotated `WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` into
+  `rend_graph_utils.res_types` and its installer `rend_graph_utils.rend_graph_res`; a custom description type is annotated
+  the same way. Without a description a handle names an entry registered elsewhere. `res.registered_image(key,
   description)` registers an image and returns an import handle, which the builder resolves to the registered view.
   Registered handles are only valid in task params fields that name them, never as bindings or edges, and the task checks
   their type.
@@ -414,7 +416,7 @@ upper-case name, which also accepts the lowercase aliases.
 
 Each module brings its own types: `res.Resource` and the descriptor interfaces (`res.BufferDesc`, `res.ImageDesc`, ...),
 `task.Task`, `task.TaskOptions`, and `task.RTParams<Name>VK`, and `graph.BuildDesc`. They are declared in
-`rend_graph_utils.res_types`, the generated `rend_graph_utils.task_types`, and `rend_graph_utils.graph_types`, which
+the generated `rend_graph_utils.res_types` and `rend_graph_utils.task_types`, and `rend_graph_utils.graph_types`, which
 the implementations fill in; for types only, import those (`local type res = require("rend_graph_utils.res_types")`).
 The implementations share the internal `rend_graph_utils.handles`, which recipes do not require.
 

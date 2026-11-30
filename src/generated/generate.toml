@@ -60,6 +60,26 @@ rend_tasks = ".rend_tasks"
 reflect_script = ".reflect_script"
 
 [[generate]]
+out_dir = "${build_dir}/teal/rend_graph_utils"
+output_name = "res_types.tl"
+template = "teal_res_types.tl.jinja"
+
+[generate.data]
+metadata = ".metadata"
+recipe_registrations = ".recipe_registrations"
+reflect_script = ".reflect_script"
+
+[[generate]]
+out_dir = "${build_dir}/teal/rend_graph_utils"
+output_name = "rend_graph_res.tl"
+template = "teal_rend_graph_res.tl.jinja"
+
+[generate.data]
+metadata = ".metadata"
+recipe_registrations = ".recipe_registrations"
+reflect_script = ".reflect_script"
+
+[[generate]]
 out_dir = "${project_dir}"
 output_name = "tlconfig.lua"
 template = "tlconfig.lua.jinja"

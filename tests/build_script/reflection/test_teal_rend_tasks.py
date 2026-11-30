@@ -146,8 +146,10 @@ class TealRendTasksTest(unittest.TestCase):
             (generated / "rend_graph_utils").mkdir(parents=True)
             (generated / "rend_graph_utils" / "rend_graph_tasks.tl").write_text(module)
             (generated / "rend_graph_utils/task_types.tl").write_text(common)
-            # The generated task declarations name resources through the hand-written resource declarations.
-            resource_types = (_ROOT / "res/assets/scripts/teal/rend_graph_utils/res_types.tl").read_text()
+            # The generated task declarations name resources through the generated resource declarations.
+            resource_types = environment.get_template("teal_res_types.tl.jinja").render(
+                metadata=metadata, recipe_registrations=["WBE_RECIPE_REGISTRATION"],
+                reflect_script=["WBE_REFLECT_SCRIPT"], _prefix="Test.")
             (generated / "rend_graph_utils/res_types.tl").write_text(resource_types)
             # A stand-in for the generated wbe declarations, declaring every wbe type the rendered modules name, so it
             # follows the templates as they change.

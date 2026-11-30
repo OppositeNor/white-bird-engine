@@ -126,10 +126,13 @@ local named_elsewhere = res.mesh("dynamic_mesh") -- no description: registered b
 ```
 
 Registrations persist across rebuilds and equal re-registrations compile nothing; different descriptions of one key fail.
-The description's type selects its registrator. A custom description type gets an `IResourceRegistrator` (usually
-`RRTyped<TParams>`), installed with `add_resource_registrator(registrator)`, and is used from Teal with
-`res.registered_resource(key, "<TParams name>", description, resource_type)`. `GlobalRendCache` only dedupes compiled
-objects between graphs.
+The description's type selects its registrator. To add a description type: write the `RDParams<Name>VK` struct
+(`WBE_SERIALIZABLE_STATIC`, `WBE_STRICT_DESERIALIZATION`, `WBE_REFLECT_SCRIPT`), annotate it
+`WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` naming the `WBE_REND_OBJECT` class it compiles to, install an
+`IResourceRegistrator` for it (usually `RRTyped<TParams>`) with `add_resource_registrator(registrator)`, and call the
+generated `res.<method>(key, description?)` from Teal. The constructor is generated into `rend_graph_utils.res_types` and
+installed by `rend_graph_utils.rend_graph_res`; a missing registrator still fails when the graph applies the registration.
+`GlobalRendCache` only dedupes compiled objects between graphs.
 
 ## Core rules
 

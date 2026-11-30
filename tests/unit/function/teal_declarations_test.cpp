@@ -59,6 +59,31 @@ TEST(WBETealDeclarationsTest, DeclaresTheScriptTypesOfTheTestExecutablesInTestTa
     EXPECT_NE(declarations.find("        variant: SVORecipeVariant\n"), std::string::npos);
 }
 
+TEST(WBETealDeclarationsTest, GeneratesTheResConstructorsOfTheAnnotatedDescriptions) {
+    const std::string declarations = read_declarations("rend_graph_utils/res_types.tl");
+    const std::string installer = read_declarations("rend_graph_utils/rend_graph_res.tl");
+    // WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>) declares res.<method>() typed by its description struct.
+    EXPECT_NE(declarations.find("    record Resource\n"), std::string::npos);
+    EXPECT_NE(declarations.find("    mesh: function(key: string, description?: wbe.RDParamsMeshVK): Resource\n"),
+        std::string::npos);
+    EXPECT_NE(
+        declarations.find("    compute_pipeline: function(key: string, description?: wbe.RDParamsComputePipelineVK): Resource\n"),
+        std::string::npos);
+    EXPECT_NE(
+        declarations.find("    graphics_pipeline: function(key: string, description?: wbe.RDParamsGraphicsPipelineVK): Resource\n"),
+        std::string::npos);
+    // The test-only description gets a constructor in test targets.
+    EXPECT_NE(
+        declarations.find("    registration_probe: function(key: string, description?: wbe.RDParamsRegistrationProbeVK): Resource\n"),
+        std::string::npos);
+    EXPECT_EQ(declarations.find("registered_resource"), std::string::npos);
+    EXPECT_EQ(declarations.find("require(\"rend_graph_utils.res\")"), std::string::npos);
+    // The installer requires the declarations as types only.
+    EXPECT_NE(installer.find("local type res_types = require(\"rend_graph_utils.res_types\")"), std::string::npos);
+    EXPECT_NE(installer.find("make_registered(key, \"RDParamsMeshVK\", \"WhiteBirdEngine::MeshResourcesVK\", description)"),
+        std::string::npos);
+}
+
 TEST(WBETealDeclarationsTest, GeneratesTheGraphConstructorsOfTheNamedRendTasks) {
     const std::string declarations = read_declarations("rend_graph_utils/task_types.tl");
     const std::string constructors = read_declarations("rend_graph_utils/rend_graph_tasks.tl");

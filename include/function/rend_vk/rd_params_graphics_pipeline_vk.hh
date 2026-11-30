@@ -25,11 +25,12 @@ namespace WhiteBirdEngine {
 /**
  * @class RDParamsGraphicsPipelineVK
  * @brief Description of a graphics pipeline registered on a render graph under the "graphics_pipeline" kind
- * (RRGraphicsPipelineVK). Copyable and movable.
+ * (RRGraphicsPipelineVK). Recipes describe it with `res.graphics_pipeline()`. Copyable and movable.
  *
  * Graphics tasks name the pipeline by its registration key. Deserialization is strict.
  */
-struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT) RDParamsGraphicsPipelineVK {
+struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT,
+                WBE_RECIPE_REGISTRATION(graphics_pipeline, ROGraphicsPipelineVK)) RDParamsGraphicsPipelineVK {
     /**
      * @brief ResourceManager key of the RUGraphicsPipeline resource.
      */

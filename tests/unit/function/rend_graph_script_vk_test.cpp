@@ -218,7 +218,10 @@ local task_types = require("rend_graph_utils.task_types")
 local graph_types = require("rend_graph_utils.graph_types")
 local constructors = require("rend_graph_utils.rend_graph_tasks")
 assert(type(constructors.install) == "function")
+local registrations = require("rend_graph_utils.rend_graph_res")
+assert(type(registrations.install) == "function")
 assert(res_types.buffer == nil and task_types.compute == nil and graph_types.build == nil)
+assert(res_types.mesh == nil)
 local res = require("rend_graph_utils.res")
 local task = require("rend_graph_utils.task")
 local graph = require("rend_graph_utils.graph")
@@ -228,6 +231,7 @@ assert(type(res.import) == "function" and type(task.import) == "function" and re
 assert(task.task == nil and task.import_task == nil and type(task.custom) == "function")
 assert(res.build == nil and task.build == nil and graph.compute == nil and graph.mesh == nil)
 assert(require("rend_graph_utils.rend_graph_tasks") == constructors)
+assert(res.registered_resource == nil)
 return { build = function()
     local compute = task.compute({ pipeline = res.compute_pipeline("pipeline") }, { name = "compute" })
     return graph.build({ tasks = { compute } })
@@ -976,7 +980,7 @@ return { build = function()
     local compute = res.compute_pipeline("compute", { shader = "compute_shader" })
     local mesh = res.mesh("mesh", { mesh = "mesh_resource" })
     local image = res.registered_image("image", { texture = "texture_resource" })
-    local custom = res.registered_resource("custom", "CustomParams", { value = 3 }, "WhiteBirdEngine::ROComputePipelineVK")
+    local custom = res.registration_probe("custom", { value = 3 })
     res.mesh("unused", { mesh = "unused_resource" })
     local draw = task.draw_mesh({ mesh = mesh, pipeline = { default = graphics }, parts = { "opaque" } })
     local dispatch = task.compute({ pipeline = compute }):bind("input", image)
@@ -996,7 +1000,7 @@ end }
         {"graphics", "RDParamsGraphicsPipelineVK"},
         {"compute", "RDParamsComputePipelineVK"},
         {"image", "RDParamsImageVK"},
-        {"custom", "CustomParams"}};
+        {"custom", "RDParamsRegistrationProbeVK"}};
     for (size_t i = 0; i < expected.size(); ++i) {
         EXPECT_EQ(registrations[i].get_value<std::string>("key"), expected[i].first);
         EXPECT_EQ(registrations[i].get_value<std::string>("type"), expected[i].second);

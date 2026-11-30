@@ -195,6 +195,10 @@ gen_info = {
     "rend_tasks" : [
         "WBE_REND_TASK",
     ],
+    # Description structs that get a `res` constructor; see templates/teal_res_types.tl.jinja.
+    "recipe_registrations" : [
+        "WBE_RECIPE_REGISTRATION",
+    ],
     # Enums given an EnumReflection specialization; see include/core/reflection/enum_reflection.hh.
     "reflected_enums" : [
         "WBE_REFLECT_ENUM",

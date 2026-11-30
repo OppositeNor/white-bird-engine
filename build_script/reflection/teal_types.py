@@ -11,8 +11,9 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Jinja filters that describe reflected C++ types as Teal declarations in `wbe`, and concrete render-task authoring
-interfaces and constructors in the `task_types` module of `rend_graph_utils.task`."""
+"""Jinja filters that describe reflected C++ types as Teal declarations in `wbe`, concrete render-task authoring
+interfaces and constructors in the `task_types` module of `rend_graph_utils.task`, and the registered-resource
+constructors of `rend_graph_utils.res`."""
 import re
 from typing import Any, Callable
 from build_script.reflection.metadata_types import ClassMetadata, FieldMetadata, Metadata
@@ -128,6 +129,29 @@ _REND_OBJECT = "WBE_REND_OBJECT"
 # The task module's own functions. Teal lets them silently override a generated constructor of the same name, so
 # generation rejects one.
 _MODULE_MEMBERS = {"indirect_dispatch", "custom", "import", "multiplex", "subgraph"}
+# The res module's hand-written functions, which a generated registered-resource constructor must not shadow.
+_RES_MODULE_MEMBERS = {
+    "buffer", "storage_buffer", "image", "storage_image", "image_view", "clamp_to_edge_sampler", "import", "port",
+    "registered_image", "shader_compute_pipeline",
+}
+
+
+def _rend_object_type(p_classes: dict[str, ClassMetadata], p_name: str, p_context: str) -> str:
+    """The canonical C++ type of a reflected render object named with or without its namespace.
+
+    Args:
+        p_classes: The reflected classes by name.
+        p_name: The render object type as an annotation names it.
+        p_context: What names it, such as "The registered resource field 'pipeline'", for the error.
+
+    Raises:
+        ValueError: If the name is not a reflected WBE_REND_OBJECT class.
+    """
+    target = _strip(p_name)
+    rend_object = next((cpp_class for cpp_class in p_classes.values() if _strip(cpp_class.name) == target), None)
+    if rend_object is None or _REND_OBJECT not in rend_object.attribute:
+        raise ValueError(f"{p_context} names '{p_name}', which is not a reflected WBE_REND_OBJECT class.")
+    return "WhiteBirdEngine::" + target
 
 
 def _template_argument(p_type: str) -> tuple[str, str]:
@@ -188,12 +212,7 @@ class _RendTaskDescriber:
         if len(parameters) == 0:
             return "graph", ""
         if len(parameters) == 2 and parameters[0] == "registered":
-            target = _strip(parameters[1])
-            rend_object = next((cpp_class for cpp_class in self._classes.values()
-                                  if _strip(cpp_class.name) == target), None)
-            if rend_object is None or _REND_OBJECT not in rend_object.attribute:
-                raise ValueError(f"The registered resource field '{p_field.name}' names '{parameters[1]}', which is not a reflected WBE_REND_OBJECT class.")
-            return "registered", target
+            return "registered", _rend_object_type(self._classes, parameters[1], f"The registered resource field '{p_field.name}'")
         raise ValueError(f"The field '{p_field.name}' must be {_RECIPE_RESOURCE} or {_RECIPE_RESOURCE}(registered, RendObjectType).")
 
     def _value(self, p_type: str, p_scope: tuple[str, str] | None, p_field: str) -> tuple[dict[str, Any] | None, str]:
@@ -214,7 +233,7 @@ class _RendTaskDescriber:
             resource = {"kind": "resource", "scope": scope}
             resource_type = "Resource"
             if scope == "registered":
-                resource["expected_type"] = "WhiteBirdEngine::" + target
+                resource["expected_type"] = target
             if stripped == "std::string":
                 return resource, resource_type
             if stripped == "DataValue":
@@ -296,10 +315,59 @@ def teal_rend_tasks(p_metadata: Metadata, p_rend_tasks: list[str], p_reflect_scr
     }
 
 
+def teal_recipe_registrations(p_metadata: Metadata, p_recipe_registrations: list[str],
+                              p_reflect_script: list[str]) -> list[dict[str, str]]:
+    """Describe the registered-resource constructors of the res module, one for each description struct annotated
+    WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>).
+
+    Each constructor `res.<method>(key, description?)` makes a registered handle whose description is of the struct,
+    whose reflected name selects the registrator, and whose object is of the render object type.
+
+    Args:
+        p_metadata: The reflection metadata.
+        p_recipe_registrations: The attributes that give a description struct a constructor.
+        p_reflect_script: The attributes that make a type visible to scripts.
+
+    Returns:
+        The constructors sorted by method, each with its `method`, the Teal name of its `description_type`, and the
+        canonical C++ `object_type` of the registered object.
+
+    Raises:
+        ValueError: If an annotation does not name one non-keyword identifier and a render object, its method shadows a
+            hand-written function of the res module or is declared twice, its object type is not a reflected
+            WBE_REND_OBJECT class, or its struct is not WBE_REFLECT_SCRIPT.
+    """
+    classes = {cpp_class.name: cpp_class for cpp_class in p_metadata.classes}
+    script = set(p_reflect_script)
+    registrations: dict[str, dict[str, str]] = {}
+    for description in p_metadata.classes:
+        parameters = next((description.attribute_parameters[attribute] for attribute in p_recipe_registrations
+                           if attribute in description.attribute_parameters), None)
+        if parameters is None:
+            continue
+        if len(parameters) != 2 or teal_field_name(parameters[0]) != parameters[0]:
+            raise ValueError(f"The description {description.name} must name its constructor and render object, as in WBE_RECIPE_REGISTRATION(mesh, MeshResourcesVK).")
+        method = parameters[0]
+        if method in _RES_MODULE_MEMBERS:
+            raise ValueError(f"The constructor '{method}' of {description.name} shadows a function of the res module.")
+        if method in registrations:
+            raise ValueError(f"The constructor '{method}' is declared by more than one description.")
+        object_type = _rend_object_type(classes, parameters[1], f"The description {description.name}")
+        if not script & set(description.attribute):
+            raise ValueError(f"The description {description.name} has a res constructor but is not WBE_REFLECT_SCRIPT.")
+        registrations[method] = {
+            "method": method,
+            "description_type": teal_name(description.name),
+            "object_type": object_type,
+        }
+    return [registrations[method] for method in sorted(registrations)]
+
+
 TEAL_FILTERS: dict[str, Callable[..., Any]] = {
     "teal_type": teal_type,
     "teal_name": teal_name,
     "teal_field_name": teal_field_name,
     "teal_parent": teal_parent,
     "teal_rend_tasks": teal_rend_tasks,
+    "teal_recipe_registrations": teal_recipe_registrations,
 }

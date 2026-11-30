@@ -37,6 +37,7 @@ its rendered content changes.
 | `WBE_REFLECT_ENUM` / `WBE_REFLECT_ENUM_IGNORE` | reflected_enums | `EnumReflection<E>` and enum `SerializableSD` |
 | `WBE_REFLECT_SCRIPT` | reflect_script | Teal declaration plus SD/Access or `EnumReflection` |
 | `WBE_REND_TASK`, `WBE_REND_TASK(<method>)` | rend_tasks | `rend_task_registry.gen.cpp`; with a method, its recipe constructor in `build/<target>/teal/rend_graph_utils/rend_graph_tasks.tl` |
+| `WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` | recipe_registrations | On a `WBE_REFLECT_SCRIPT` description struct: the `res.<method>()` constructor in `build/<target>/teal/rend_graph_utils/rend_graph_res.tl` and its declaration in `res_types.tl` |
 | `WBE_CLA_CONFIG` | cla_configs | `CLAConfig<T>` |
 | `WBE_LABEL(name, CATEGORY)` | static/dynamic labels | `LabelName<hash>`, `LabelManager` |
 | any annotated class | — | `TypeUUID<T>`, `TypeUUIDManager` (enums excluded) |

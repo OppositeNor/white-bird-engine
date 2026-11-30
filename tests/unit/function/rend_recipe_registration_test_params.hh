@@ -16,6 +16,7 @@
 #define WBE_FILE_REND_RECIPE_REGISTRATION_TEST_PARAMS_HH
 
 #include "core/reflection/reflection_defs.hh"
+#include <cstdint>
 #include <string>
 
 namespace WhiteBirdEngine {
@@ -32,6 +33,22 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION) RendRecipeR
     std::string value;
 
     bool operator==(const RendRecipeRegistrationTestParams&) const = default;
+};
+
+/**
+ * @class RDParamsRegistrationProbeVK
+ * @brief A description annotated WBE_RECIPE_REGISTRATION, which proves that an annotated test type gets a
+ * `res.registration_probe()` constructor. No registrator is installed for it.
+ */
+struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT,
+                WBE_RECIPE_REGISTRATION(registration_probe, ROComputePipelineVK)) RDParamsRegistrationProbeVK {
+    /**
+     * @brief An arbitrary value.
+     */
+    WBE_META(WBE_REFLECT, WBE_REFLECT_REQUIRED)
+    int32_t value = 0;
+
+    bool operator==(const RDParamsRegistrationProbeVK&) const = default;
 };
 
 } // namespace WhiteBirdEngine

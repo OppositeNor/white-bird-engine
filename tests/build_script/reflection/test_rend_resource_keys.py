@@ -15,6 +15,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import re
 from typing import Any
 import unittest
 
@@ -59,6 +60,7 @@ def _render(p_metadata: Metadata, p_template: str) -> str:
     environment = Environment(loader=FileSystemLoader(_ROOT / "templates"), trim_blocks=True, lstrip_blocks=True)
     environment.filters.update(TEAL_FILTERS)
     return environment.get_template(p_template).render(metadata=p_metadata, rend_tasks=["WBE_REND_TASK"],
+                                                        recipe_registrations=["WBE_RECIPE_REGISTRATION"],
                                                         reflect_script=["WBE_REFLECT_SCRIPT"], _prefix="Test.")
 
 
@@ -66,11 +68,13 @@ def _write_modules(p_directory: Path, p_metadata: Metadata) -> ACPCompilerScript
     core_types = ["RendRecipeResourceVK", "RendImageViewParamsVK", "RendRecipeTriggerVK", "RendRecipeToggleVK",
                   "RendGraphRecipeVK", "RendResPrimaryUsageVK", "ImageFormatVK", "RendExtent2DParamsVK",
                   "ImageUsageFlagVK", "RendSamplerParamsVK", "RTParamsComputeDispatchVK"]
+    resource_types = _render(p_metadata, "teal_res_types.tl.jinja")
+    # The resource declarations name the wbe types of their descriptors.
+    core_types += sorted(set(re.findall(r"\bwbe\.([A-Za-z_]\w*)", resource_types)) - set(core_types))
     metadata = Metadata(classes=p_metadata.classes + [_params(name, []) for name in core_types])
     (p_directory / "rend_graph_utils").mkdir()
     (p_directory / "wbe.d.tl").write_text(_render(metadata, "teal_types.d.tl.jinja"))
-    (p_directory / "rend_graph_utils/res_types.tl").write_text(
-        (_ROOT / "res/assets/scripts/teal/rend_graph_utils/res_types.tl").read_text())
+    (p_directory / "rend_graph_utils/res_types.tl").write_text(resource_types)
     (p_directory / "rend_graph_utils/task_types.tl").write_text(_render(metadata, "teal_task_types.tl.jinja"))
     (p_directory / "rend_graph_utils/rend_graph_tasks.tl").write_text(_render(metadata, "teal_rend_graph_tasks.tl.jinja"))
     return ACPCompilerScript(_ROOT / "dependencies/tl", [p_directory], p_directory)

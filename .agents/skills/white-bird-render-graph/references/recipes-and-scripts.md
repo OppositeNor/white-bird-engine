@@ -36,8 +36,8 @@ a registered handle carries only its description, and only `graph.build()` regis
 Each module exposes its own types: `res.Resource` and the descriptor interfaces (`res.BufferDesc`, `res.ImageDesc`,
 `res.ImageViewDesc`, `res.SamplerDesc`); `task.Task`, `task.TaskOptions`, `task.MultiplexDesc`, `task.SubgraphDesc`, and
 the handle-accepting params interfaces `task.RTParams<Name>VK`; and `graph.BuildDesc`. The types live in declaration
-modules that the implementations fill in: `rend_graph_utils.res_types`, the generated `rend_graph_utils.task_types`, and
-`rend_graph_utils.graph_types`. For types only, import those (`local type res = require("rend_graph_utils.res_types")`).
+modules that the implementations fill in: the generated `rend_graph_utils.res_types` and `rend_graph_utils.task_types`,
+and `rend_graph_utils.graph_types`. For types only, import those (`local type res = require("rend_graph_utils.res_types")`).
 The implementations share the internal `rend_graph_utils.handles`, which recipes do not require.
 
 ### Resources
@@ -51,10 +51,9 @@ The implementations share the internal `rend_graph_utils.handles`, which recipes
 | `res.import(id)` | A resource C++ supplies under `id` through `RendGraphRecipeImportsVK`; handles of one id denote one import |
 | `import:member(name)` | The member `<id>.<name>` of an imported composite (a mesh entity's transform, an acceleration structure's `top_level`) |
 | `res.port(name)` | A port of a subgraph, bound by `task.subgraph{ ports = ... }` |
-| `res.mesh(key, description?)`, `res.compute_pipeline(key, description?)`, `res.graphics_pipeline(key, description?)` | Entry registered on the graph; with a description the handle carries it for the build to register, without one it names an entry registered elsewhere. Usable only in task params, never as an edge or binding |
+| `res.mesh(key, description?)`, `res.compute_pipeline(key, description?)`, `res.graphics_pipeline(key, description?)`, and every `res.<method>(key, description?)` generated from `WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` | Entry registered on the graph; with a description the handle carries it for the build to register, without one it names an entry registered elsewhere. Usable only in task params, never as an edge or binding |
 | `res.shader_compute_pipeline(shader)` | A compute pipeline compiled from the shader of that key and registered under it |
 | `res.registered_image(key, description)` | Registers a texture and returns an import handle; the builder binds the registered view |
-| `res.registered_resource(key, type, description, resource_type)` | Registers a description of a custom reflected type `type`, which selects its `IResourceRegistrator` |
 
 Declared resources get generated ids, `<kind>-<8 hex>`, from their kind, debug name, and ordinal among declarations of that
 kind and name in the order the build reaches them, so rebuilds keep every id (and content) and a named resource keeps its id
@@ -259,8 +258,9 @@ Examples: `rt_full_memory_barrier_vk.hh` (simple), `rt_run_compute_pipeline_vk.h
   `svo_3.tl`), and general helpers in `utils/` (`math.tl`). Test-only scripts under `tests/` use `scope = "test_only"`.
 - A script's resource id is its module name: path under `scripts/teal/` without extension, dots for slashes. Keep them in
   sync so `require` resolves the same module at runtime and in the editor.
-- Reflection generates `rend_graph_utils.task_types` (task declarations) and `rend_graph_utils.rend_graph_tasks`
-  (constructor installer) into `build/<target>/teal/`; their manifest entries give `source_file` relative to that directory.
+- Reflection generates `rend_graph_utils.res_types` (resource declarations), `rend_graph_utils.rend_graph_res`
+  (registered-resource constructor installer), `rend_graph_utils.task_types` (task declarations), and
+  `rend_graph_utils.rend_graph_tasks` (task constructor installer) into `build/<target>/teal/`; their manifest entries give `source_file` relative to that directory.
 - `ACPCompilerScript` copies `.lua` sources and type-checks and compiles `.tl` sources with the vendored compiler; a type
   error fails the build. A Teal module requires a Lua module only through a `.d.tl` declaration next to it.
 - Import engine types as types only (`local type wbe = require("wbe")`); declare data C++ hands a recipe as
