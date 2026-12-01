@@ -4,95 +4,117 @@ on:
   push:
     branches: [ "main" ]
   pull_request:
-    branches: [ "main", "develop" ]
+    branches: [ "main" ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Slang release used for shader compilation and wbe-utils-shader-compiler reflection.
+  SLANG_VERSION: "2026.22.1"
 
 jobs:
-  build:
-    runs-on: ${{ matrix.os }}
+  validate:
+    name: Validate (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    # The engine needs a current toolchain (GCC 16 libstdc++, recent clang with C++23), so build in Arch Linux, which
+    # tracks the toolchain the project is developed with.
+    container:
+      image: archlinux:base-devel
 
     strategy:
-      # Set fail-fast to false to ensure that feedback is delivered for all matrix combinations. Consider changing this to true when your workflow is stable.
       fail-fast: false
-
-      # Set up a matrix to run the following 3 configurations:
-      # 1. <Windows, Release, latest MSVC compiler toolchain on the default runner image, default generator>
-      # 2. <Linux, Release, latest GCC compiler toolchain on the default runner image, default generator>
-      # 3. <Linux, Release, latest Clang compiler toolchain on the default runner image, default generator>
-      #
-      # To add more build types (Release, Debug, RelWithDebInfo, etc.) customize the build_type list.
       matrix:
-        # os: [ubuntu-latest, windows-latest]
-        os: [ubuntu-latest]
-        target: [release-ninja, release-gcc-ninja]
-        include:
-          - os: ubuntu-latest
-            target: release-ninja
-          - os: ubuntu-latest
-            target: release-gcc-ninja
-          # - os: windows-latest
-          #   c_compiler: cl
-          #   cpp_compiler: cl
-        # exclude:
-          # - os: windows-latest
-          #   c_compiler: gcc
-          # - os: windows-latest
-          #   c_compiler: clang\
+        target: [ debug, debug-gcc ]
+
+    defaults:
+      run:
+        # Login shell so that the conda environment activated by setup-miniconda is used.
+        shell: bash -el {0}
 
     steps:
+      - name: Install system packages
+        shell: bash
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git git-lfs clang llvm lld gcc cmake ninja ccache pkgconf \
+            curl wget zip unzip tar \
+            vulkan-headers vulkan-icd-loader vulkan-swrast mesa libglvnd \
+            libx11 libxrandr libxinerama libxcursor libxi libxext wayland wayland-protocols libxkbcommon
+          git config --global --add safe.directory '*'
 
-    - name: Install dependencies (ubuntu)
-      if: matrix.os == 'ubuntu-latest'
-      run: sudo apt-get update && sudo apt-get install -y valgrind
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-    - uses: actions/checkout@v4
+      - name: Install Slang
+        shell: bash
+        run: |
+          slang_dir="$RUNNER_TEMP/slang"
+          mkdir -p "$slang_dir"
+          curl -fsSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VERSION}/slang-${SLANG_VERSION}-linux-x86_64.tar.gz" \
+            | tar xz -C "$slang_dir"
+          echo "$slang_dir/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$slang_dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
-    - name: Setup python environment
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.13'
-        cache: 'pip' # caching pip dependencies
+      - name: Setup conda environment
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          environment-file: environment.yml
+          activate-environment: white-bird-engine
+          conda-remove-defaults: "true"
 
-    - name: Cache dependencies
-      id: cache-dependencies
-      uses: actions/cache@v4
-      with:
-        path: |
-          dependencies
-        key: submodules-${{ hashFiles('.gitmodules') }}
+      - name: Toolchain versions
+        run: |
+          clang --version | head -n 1
+          gcc --version | head -n 1
+          cmake --version | head -n 1
+          slangc -v
+          python --version
 
-    - name: Update submodules
-      if: steps.cache-dependencies.outputs.cache-hit != 'true'
-      run: git submodule update --init --recursive
+      - name: Compute dependency cache key
+        id: dependency-key
+        run: |
+          {
+            git submodule status --recursive
+            clang --version | head -n 1
+            gcc --version | head -n 1
+            echo "slang ${SLANG_VERSION}"
+          } > "$RUNNER_TEMP/dependency-key.txt"
+          echo "hash=$(sha256sum "$RUNNER_TEMP/dependency-key.txt" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
-    - name: Set reusable strings
-      # Turn repeated input strings (such as the build output directory) into step outputs. These step outputs can be used throughout the workflow file.
-      id: strings
-      shell: bash
-      run: |
-        echo "build-output-dir=${{ github.workspace }}/build/${{ matrix.target }}" >> "$GITHUB_OUTPUT"
+      - name: Cache build dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/dependencies
+          key: build-dependencies-${{ steps.dependency-key.outputs.hash }}-${{ hashFiles('build_script/build_dependency/**') }}
+          restore-keys: |
+            build-dependencies-${{ steps.dependency-key.outputs.hash }}-
 
-    - name: Install Vulkan SDK
-      id: install-vulkan-sdk
-      uses: humbletim/install-vulkan-sdk@v1.2
-      with:
-       version: 1.4.309.0
-       cache: true
+      - name: Validate
+        env:
+          # mesh-to-sdf renders through EGL without a display; the shader tests run on lavapipe.
+          PYOPENGL_PLATFORM: egl
+        run: python validation.py -t ${{ matrix.target }}
 
-    - name: Setup pip dependencies
-      run: pip install -r requirements.txt
+      - name: Show failed validation log
+        if: failure()
+        shell: bash
+        run: |
+          for log in build/validation_logs/*.log; do
+            echo "::group::$log"
+            tail -n 200 "$log"
+            echo "::endgroup::"
+          done
 
-    - name: Cache metadata
-      id: cache-metadata
-      uses: actions/cache@v4
-      with:
-        path: |
-          build/release/metadata_cache
-          build/release-gcc/metadata_cache
-        key: metadata-cache-${{ hashFiles('include/**') }}
-
-    - name: Build
-      # Build your program with the given configuration. Note that --config is needed because the default Windows generator is a multi-config generator (Visual Studio generator).
-      run: python build.py -t ${{ matrix.target }}
-
-    - name: Test
-      run: python ./run_tests.py -t ${{ matrix.target }}
+      - name: Upload validation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-logs-${{ matrix.target }}
+          path: build/validation_logs/
+          if-no-files-found: ignore
