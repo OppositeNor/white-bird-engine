@@ -25,6 +25,12 @@ return {
         kernel = "inject_svogi_radiance",
     },
     {
+        id = "svogi_radiance_sort_prepare",
+        source_type = "shader",
+        src = "assets/shaders/svogi/svogi_kernel.slang",
+        kernel = "prepare_svogi_radiance_sort",
+    },
+    {
         id = "svogi_occupancy_propagation",
         source_type = "shader",
         src = "assets/shaders/svogi/svogi_kernel.slang",

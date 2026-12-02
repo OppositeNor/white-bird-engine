@@ -21,8 +21,11 @@
 -- the SVO buffers with initial contents or state both deferred graphs share, which every graph imports by the names the
 -- shaders reflect, and the module declares the scratch buffers each frame rewrites before reading. See ISVORendFeature in
 -- tests/executable/function/render/deferred_test/i_svo_rend_feature.hh.
--- Disabled with the SVOGI radiance sort below until the large prefix scan is generic (TODO(3)).
 local sort = require("rend_graph_utils.sort")
+
+-- Must match WBE_GPU_VECTOR_HEADER_BYTE_SIZE in gpu_vector.slang, and the byte size of a uint2 (key, entry) radiance pair.
+local GPU_VECTOR_HEADER_SIZE = 16
+local RADIANCE_INDEX_SIZE = 8
 
 local type wbe = require("wbe")
 local type voxel = require("rend_graph_utils.features.voxel")
@@ -111,12 +114,12 @@ local function create_buffers(parameters: wbe.SVORecipeParams): {string:res.Reso
     -- The SVOGI injection rewrites these every frame: the occupancy of every occupied leaf and every node with children,
     -- and the radiance entries after the count reset.
     scratch("svogi_occupancy_buffer", sizes.occupancy)
-    scratch("svogi_radiance_index_buffer", sizes.radiance_index)
     scratch("svogi_radiance_staged_buffer", sizes.radiance_staged)
     -- TODO(4): Declare the reduced radiance buffer here (one radiance value, and optionally a sample count, per leaf
     -- subvoxel, indexed by data index like svogi_occupancy_buffer), plus the sort and scan scratch buffers from
     -- sort.radix_sort_buffers() and large_prefix_scan.buffers(). Add their sizes to SVORecipeParams.buffer_sizes.
     -- The post-construction view's node list, rewritten each frame at a node depth before the draw reads it.
+    scratch("svo_reduced_radiance_buffer", sizes.reduced_radiance)
     scratch("svo_debug_draw_node_list", sizes.debug_draw_node_list)
     return buffers
 end
@@ -172,6 +175,7 @@ local function make_compute_pipelines(parameters: wbe.SVORecipeParams): {string:
         occupancy_injection = res.compute_pipeline_of("svogi_occupancy_injection"),
         occupancy_propagation = res.compute_pipeline_of("svogi_occupancy_propagation"),
         radiance_injection = res.compute_pipeline_of("svogi_radiance_injection"),
+        radiance_sort_prepare = res.compute_pipeline_of("svogi_radiance_sort_prepare"),
     }
 end
 
@@ -272,14 +276,14 @@ local function overlay(builder: Builder, task_name: string, pipeline: res.Resour
         color_load_op = "load",
         depth_load_op = "load",
     }
-    local overlay = task.draw_indirect(params, {
+    local overlay_task = task.draw_indirect(params, {
         name = task_name,
         bindings = bind_named(builder, names),
         toggle = toggle,
     })
-    overlay:color_target(0, builder.color)
-    overlay:depth_target(builder.depth)
-    return overlay
+    overlay_task:color_target(0, builder.color)
+    overlay_task:depth_target(builder.depth)
+    return overlay_task
 end
 
 -- The frame-begin barrier and the static scene, built once into the shared buffers unless the application rebuilds it
@@ -366,8 +370,15 @@ local function add_svogi_injection(builder: Builder)
         name = "propagate_svogi_occupancy",
         bindings = occupancy_bindings,
     })
-    -- The radiance index buffer is a GPU vector, whose element byte size shares the deferred lists' count element; the
-    -- pong list's count reset clears it.
+    -- The radiance index buffer is the radiance sort's key buffer, so the reset, the injection, and the sort share it. It
+    -- is a GPU vector, whose element byte size shares the deferred lists' count element; the pong list's count reset
+    -- clears it.
+    local radiance_sort_buffers = sort.radix_sort_buffers({
+        name = "svogi_radiance_sort",
+        max_element_count = (parameters.buffer_sizes.radiance_index - GPU_VECTOR_HEADER_SIZE) // RADIANCE_INDEX_SIZE,
+        key_type = "uint2",
+    })
+    buffers.svogi_radiance_index_buffer = radiance_sort_buffers.keys
     local reset_radiance_index_params: task.RTParamsRunComputePipelineVK =
         { pipeline = pipelines.reset_ping, queue_family = "compute_1" }
     tasks.reset_radiance_index = task.compute(reset_radiance_index_params, {
@@ -388,18 +399,18 @@ local function add_svogi_injection(builder: Builder)
         group_count_y = parameters.radiance_injection_group_count,
         queue_family = "compute_1",
     }, { name = "inject_svogi_radiance", bindings = radiance_bindings })
-    -- TODO(2): Sort the (key, index) pairs in svogi_radiance_index_buffer by key with sort.radix_sort_key_value_task()
-    -- (rend_graph_utils/sort.tl; pixel_sort.tl is an example). The GPU vector's count drives the indirect dispatches.
-    local radiance_sort_buffers = sort.radix_sort_buffers({
-        name = "svogi_radiance_sort",
-        max_element_count = (parameters.buffer_sizes.radiance_index),
-        key_type = "uint2",
-    })
-    buffers.svogi_radiance_index_buffer = radiance_sort_buffers.keys
-    tasks.radiance_sort = sort.radix_sort_key_value_task(radiance_sort_buffers, {
-        name = "SVOGI Radiance sort",
-        queue_family = "GRAPHICS",
-    })
+    -- The (key, entry) pairs sorted by key alone, which groups every subvoxel's samples and carries each entry as its key's
+    -- payload. The injection appends from every workgroup, so a first dispatch writes the sort's local sort count from the
+    -- GPU vector's count, which drives the indirect dispatches.
+    local radiance_sort_dispatches: {task.RTParamsComputeDispatchVK} = {
+        { pipeline = pipelines.radiance_sort_prepare, bindings = { keys = radiance_sort_buffers.keys } },
+    }
+    for _, dispatch in ipairs(sort.radix_sort_dispatches(radiance_sort_buffers, { begin_bit = 32 })) do
+        radiance_sort_dispatches[#radiance_sort_dispatches + 1] = dispatch
+    end
+    local radiance_sort_params: task.RTParamsRunComputePipelinesSequentialVK =
+        { dispatches = radiance_sort_dispatches, queue_family = "compute_1" }
+    tasks.radiance_sort = task.compute_sequential(radiance_sort_params, { name = "sort_svogi_radiance" })
     -- TODO(4): After the sort, add the reduction tasks:
     --   a. A compute pass that gathers svogi_radiance_staged_buffer through the sorted indices and sets each entry's
     --      `break` to 1 where its key differs from the previous key (and on the first entry).
@@ -461,8 +472,8 @@ end
 local function sequence(...: {task.Task}): {task.Task}
     local result: {task.Task} = {}
     for _, part in ipairs({ ... }) do
-        for _, overlay in ipairs(part) do
-            result[#result + 1] = overlay
+        for _, overlay_task in ipairs(part) do
+            result[#result + 1] = overlay_task
         end
     end
     return result
@@ -474,9 +485,9 @@ end
 local function connect_tasks(builder: Builder)
     local buffers = builder.buffers
     local tasks = builder.tasks
-    -- TODO(6): Append the sort, reduction, and radiance propagation tasks from TODO(2), TODO(4), and TODO(5) to
-    -- `injection`, chain the new buffers through them (as svogi_occupancy_buffer is chained below), and list the tasks in
-    -- the subgraph's task sequence in voxel_svo.subgraph().
+    -- TODO(6): Append the reduction and radiance propagation tasks from TODO(4) and TODO(5) to `injection`, chain the new
+    -- buffers through them (as svogi_occupancy_buffer and svogi_radiance_index_buffer are chained below), and list the tasks
+    -- in the subgraph's task sequence in voxel_svo.subgraph().
     local injection = { tasks.occupancy_injection, tasks.occupancy_propagation, tasks.radiance_injection }
     -- The static rasterization, then the static deferred construction and the dynamic rasterization, which the publication
     -- passes follow.
@@ -515,7 +526,7 @@ local function connect_tasks(builder: Builder)
         { tasks.setup_debug_draw, tasks.find_debug_draw_nodes, tasks.debug_draw })
     -- The occupancy view reads the propagated occupancy.
     graph.chain(buffers.svogi_occupancy_buffer, { tasks.occupancy_injection, tasks.occupancy_propagation, tasks.debug_draw })
-    graph.chain(buffers.svogi_radiance_index_buffer, { tasks.reset_radiance_index, tasks.radiance_injection })
+    graph.chain(buffers.svogi_radiance_index_buffer, { tasks.reset_radiance_index, tasks.radiance_injection, tasks.radiance_sort })
     -- The overlays draw in this order.
     graph.chain({ builder.color, builder.depth }, { tasks.debug_draw, tasks.pre_deferred_debug_draw })
 end
@@ -566,6 +577,7 @@ function voxel_svo.subgraph(name: string, parameters: wbe.SVORecipeParams, targe
                 tasks.occupancy_propagation,
                 tasks.reset_radiance_index,
                 tasks.radiance_injection,
+                tasks.radiance_sort,
                 tasks.setup_debug_draw,
                 tasks.find_debug_draw_nodes,
                 tasks.debug_draw,

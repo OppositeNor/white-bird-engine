@@ -19,7 +19,6 @@
 #include "core/memory/reference_strong.hh"
 #include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
-#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_acceleration_structure_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"

@@ -21,6 +21,7 @@
 
 #include "svogi/svogi_utils.slang"
 #include "prefix_scan/prefix_scan_utils.slang"
+#include "sort/radix_sort_utils.slang"
 #include "utils/utils.slang"
 #include "utils/gpu_vector.slang"
 #include "light/spot_light_utils.slang"
@@ -163,13 +164,30 @@ void inject_svogi_radiance(uint3 p_group_id : SV_GroupID, uint3 p_group_thread_i
     // We have a maximum of 256 * WBE_MAX_SPOT_LIGHT_COUNT indices to write. Each invocation is responsible of WBE_MAX_SPOT_LIGHT_COUNT.
     uint thread_id = p_group_thread_id.xy.flatten(16);
     [unroll] for (uint i = 0; i < WBE_MAX_SPOT_LIGHT_COUNT; ++i) {
-        uint index = thread_id * 4 + i;
+        uint index = thread_id * WBE_MAX_SPOT_LIGHT_COUNT + i;
         if (index >= inject_svogi_radiance_buffer_tracker) {
             return;
         }
-        index_buffer.set(inject_svogi_radiance_global_index_start + index, inject_svogi_radiance_local_index_buffer[index]);
-        staged_buffer.set(inject_svogi_radiance_global_index_start + index, {inject_svogi_radiance_local_staged_buffer[index], 0});
+        // The pair's entry is the global index of its staged radiance, which the sorted pairs gather through.
+        uint global_index = inject_svogi_radiance_global_index_start + index;
+        index_buffer.set(global_index, uint2(inject_svogi_radiance_local_index_buffer[index].x, global_index));
+        staged_buffer.set(global_index, {inject_svogi_radiance_local_staged_buffer[index], 0});
     }
+}
+
+/**
+ * @brief Prepare the radiance index buffer for the radiance sort.
+ * @details The injection appends from every workgroup, so no workgroup knows the final pair count; this writes the
+ * number of local sorts of the radix sort, from that count, to the metadata of the pairs. Must be dispatched with exactly
+ * one workgroup, after the injection and before the sort.
+ * @param p_keys The radiance index buffer, a GPU vector of (key, entry) pairs.
+ * @param p_frame_slot Renderer frame slot receiving shader-debug errors.
+ */
+[wbe::kernel(1, 1, 1)]
+void prepare_svogi_radiance_sort([wbe::bind("keys")] RWByteAddressBuffer p_keys,
+                                 [wbe::push("frame_slot")] uint p_frame_slot) {
+    var keys = GPUVector<uint2>(p_keys, p_frame_slot);
+    keys.set_header(WBE_RADIX_SORT_LOCAL_SORT_NUM_INDEX, radix_sort_local_sort_num(keys.size()));
 }
 
 [wbe::kernel(256)]

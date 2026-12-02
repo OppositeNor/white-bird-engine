@@ -71,6 +71,11 @@ struct WBE_META(WBE_REFLECT_SCRIPT) SVOBufferSizes {
     WBE_META(WBE_REFLECT)
     uint64_t radiance_staged = 0;
     /**
+     * @brief svo_reduced_radiance_buffer, the reduced radiance of each SVO data index.
+     */
+    WBE_META(WBE_REFLECT)
+    uint64_t reduced_radiance = 0;
+    /**
      * @brief svo_debug_draw_node_list, the node indices the post-construction debug view draws at a node depth.
      */
     WBE_META(WBE_REFLECT)

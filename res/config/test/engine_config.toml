@@ -16,4 +16,4 @@ global_mem_small_pool_size = 1048576
 global_mem_medium_pool_size = 15728640
 global_mem_large_pool_size = 536870912
 thread_mem_pool_size = 16384
-resource_mem_pool_size = 6442450944
+resource_mem_pool_size = 3221225472

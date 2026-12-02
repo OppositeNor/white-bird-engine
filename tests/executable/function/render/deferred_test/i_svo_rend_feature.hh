@@ -185,6 +185,8 @@ private:
     static constexpr size_t SVOGI_RADIANCE_INDEX_BYTE_SIZE = sizeof(uint32_t) * 2;
     // The std430 stride of SegmentedWrapper<float3x3>: three 16-byte matrix rows and the segment flag, padded to 16 bytes.
     static constexpr size_t SVOGI_RADIANCE_STAGED_BYTE_SIZE = 64;
+    // The std430 stride of a float3x3 reduced radiance: three 16-byte matrix rows.
+    static constexpr size_t SVOGI_REDUCED_RADIANCE_BYTE_SIZE = 48;
     static_assert(SVOGI_RADIANCE_SAMPLE_EXTENT % SVOGI_RADIANCE_TILE_SIZE == 0);
     static constexpr uint32_t SVO_DEBUG_DRAW_NODE_SEARCH_THREADS_PER_GROUP = 64;
     // Mirrors SVODebugDrawSettings in svo/svo_common.slang.

@@ -185,7 +185,8 @@ void ISVORendFeature::configure_recipe(
         .pre_deferred_debug_list = sizeof(uint32_t) * SVO_MAX_DEFERRED_TASK_COUNT,
         .occupancy = sizeof(float) * SVO_MAX_DATA_COUNT,
         .radiance_index = GPUVector<std::array<uint32_t, 2>>::HEADER_SIZE + SVOGI_RADIANCE_INDEX_BYTE_SIZE * SVOGI_RADIANCE_ENTRY_COUNT,
-        .radiance_staged = SVOGI_RADIANCE_STAGED_BYTE_SIZE * SVOGI_RADIANCE_ENTRY_COUNT,
+        .radiance_staged = GPUVector<std::array<uint32_t, 2>>::HEADER_SIZE + SVOGI_RADIANCE_STAGED_BYTE_SIZE * SVOGI_RADIANCE_ENTRY_COUNT,
+        .reduced_radiance = SVOGI_REDUCED_RADIANCE_BYTE_SIZE * SVO_MAX_DATA_COUNT,
         .debug_draw_node_list = sizeof(uint32_t) * SVO_MAX_NODE_COUNT,
     };
     if (!rebuild_static_every_frame) {

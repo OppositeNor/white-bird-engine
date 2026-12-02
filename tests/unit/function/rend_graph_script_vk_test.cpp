@@ -1635,6 +1635,7 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
         buffer_sizes.set_value("occupancy", 1024);
         buffer_sizes.set_value("radiance_index", 528);
         buffer_sizes.set_value("radiance_staged", 4096);
+        buffer_sizes.set_value("reduced_radiance", 2048);
         buffer_sizes.set_value("debug_draw_node_list", 256);
         svo.set_entry("buffer_sizes", buffer_sizes);
         for (const char* group_count : {
@@ -1799,8 +1800,8 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
     EXPECT_EQ(octree_build->get_value<std::string>("type"), "graphics_draw_mesh");
     EXPECT_TRUE(contains_import(octree_recipe, "octree_dynamic"));
     EXPECT_EQ(octree->get_entry("ports").get_value<std::string>("depth"), named_id(mipmap, "gbuffer_depth", "image_view"));
-    // The pass-published SVO subgraph holds 20 tasks, 4 of them the SVOGI occupancy injection and propagation and the
-    // radiance index reset and injection: the 5 static construction tasks are triggered, and the pre-deferred capture, the
+    // The pass-published SVO subgraph holds 21 tasks, 5 of them the SVOGI occupancy injection and propagation and the
+    // radiance index reset, injection, and sort: the 5 static construction tasks are triggered, and the pre-deferred capture, the
     // debug view's node search, and the 2 overlays toggled. The pixel sort subgraph holds 6 tasks, and its one toggle gates them all.
     const DataValue summed_area_table = run(true, true, make_svo());
     const DataValue::List& tasks = summed_area_table.get_entry("tasks").as_list();
@@ -1810,13 +1811,14 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
     ASSERT_NE(svo, nullptr);
     const DataValue& svo_recipe = svo->get_entry("subgraph");
     const DataValue::List& svo_tasks = svo_recipe.get_entry("tasks").as_list();
-    EXPECT_EQ(svo_tasks.size(), 20U);
+    EXPECT_EQ(svo_tasks.size(), 21U);
     EXPECT_EQ(count_tasks_with(svo_tasks, "toggle"), 4U);
     EXPECT_EQ(count_tasks_with(svo_tasks, "trigger"), 5U);
     EXPECT_TRUE(contains_import(svo_recipe, "svo_node_buffer"));
-    // The SVO declares its 4 construction, 3 SVOGI, and 1 debug node list scratch buffers with the sizes it is given.
+    // The SVO declares its 4 construction, 2 SVOGI, and 1 debug node list scratch buffers with the sizes it is given, and
+    // the radiance sort's 4 buffers, whose keys are the radiance index buffer.
     const DataValue::List& svo_resources = svo_recipe.get_entry("resources").as_list();
-    EXPECT_EQ(svo_resources.size(), 8U);
+    EXPECT_EQ(svo_resources.size(), 11U);
     const DataValue* node_list = find_by_name(svo_resources, "svo_debug_draw_node_list");
     const std::string occupancy = named_id(svo_recipe, "svogi_occupancy_buffer");
     const std::string tree_draw_id = named_task_id(svo_recipe, "run_svo_debug_draw");
@@ -1847,7 +1849,20 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
     ASSERT_NE(radiance_injection, nullptr);
     const DataValue& radiance_aliases = radiance_injection->get_entry("aliases");
     EXPECT_EQ(radiance_aliases.get_value<std::string>("shadowmap_color[1]"), "shadowmap_color[1]");
-    EXPECT_EQ(radiance_aliases.get_value<std::string>("index_buffer"), named_id(svo_recipe, "svogi_radiance_index_buffer"));
+    const std::string radiance_index = named_id(svo_recipe, "svogi_radiance_sort.keys");
+    EXPECT_EQ(radiance_aliases.get_value<std::string>("index_buffer"), radiance_index);
+    // The radiance index buffer holds the (key, entry) pairs the 528-byte size has room for after its header.
+    const DataValue* radiance_index_buffer = find_by_name(svo_resources, "svogi_radiance_sort.keys");
+    ASSERT_NE(radiance_index_buffer, nullptr);
+    EXPECT_EQ(radiance_index_buffer->get_entry("buffer").get_value<int64_t>("size"), 528);
+    // The radiance sort follows the injection on the index buffer.
+    const DataValue* radiance_sort = find_by_name(svo_tasks, "sort_svogi_radiance");
+    ASSERT_NE(radiance_sort, nullptr);
+    const std::string radiance_sort_id = named_task_id(svo_recipe, "sort_svogi_radiance");
+    EXPECT_TRUE(std::ranges::any_of(radiance_injection->get_entry("connect").as_list(), [&](const DataValue& p_connection) {
+        return p_connection.get_value<std::string>("to") == radiance_sort_id &&
+               p_connection.get_value<std::string>("resource") == radiance_index;
+    }));
     EXPECT_EQ(svo->get_entry("ports").get_value<std::string>("shadowmap_color[1]"),
         named_id(summed_area_table, "shadowmap_color_1", "image_view"));
     // Only mip level zero of the moments is loaded, so the mip-chain slot binds the base moments view.

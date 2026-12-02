@@ -44,7 +44,6 @@
 #include "utils/utils.hh"
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <span>
 #include <string>
 #include <string_view>

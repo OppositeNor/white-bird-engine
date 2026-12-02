@@ -112,7 +112,7 @@ RADIANCE_SVO_WIDTH = 8.0
 RADIANCE_MAX_DEPTH = 2
 # Sub-voxels per leaf, the stride of a leaf's data index in a radiance key.
 SUBVOXEL_COUNT = 27
-# Words of one GPU vector element: a (key, local index) pair, and a SegmentedWrapper<float3x3> (9 floats and a break).
+# Words of one GPU vector element: a (key, entry) pair, and a SegmentedWrapper<float3x3> (9 floats and a break).
 INDEX_WORDS = 2
 STAGED_WORDS = 10
 GPU_VECTOR_HEADER_WORDS = 4
@@ -220,10 +220,9 @@ def test_inject_svogi_radiance_appends_each_located_sample(device: spy.Device,
     np.testing.assert_array_equal(indices[index_count:], SENTINEL)
     entries = indices[index_size:index_count]
     radiance = staged[index_size:index_count]
-    # Each workgroup appends its samples as one range, each paired with its index in the workgroup's local list; every
+    # Each sample is paired with the index of its staged radiance, which is its own position in the vectors; every
     # invocation located one sample.
-    np.testing.assert_array_equal(entries[:, 1].reshape(workgroup_count ** 2, -1),
-        np.tile(np.arange(RADIANCE_WORKGROUP_SIZE ** 2), (workgroup_count ** 2, 1)))
+    np.testing.assert_array_equal(entries[:, 1], np.arange(index_size, index_count))
     # Staged entries start unsegmented.
     np.testing.assert_array_equal(radiance[:, 9], 0)
     rows = np.ascontiguousarray(radiance[:, :9]).view(np.float32).reshape(-1, 3, 3)
@@ -274,3 +273,24 @@ def test_inject_svogi_radiance_skips_samples_outside_occupied_leaves(device: spy
     assert staged_count == index_size
     np.testing.assert_array_equal(indices, SENTINEL)
     np.testing.assert_array_equal(staged, SENTINEL)
+
+
+# The header word of the radix sort's local sort count, and the radix sort's local sort sizing, in radix_sort_utils.slang.
+RADIX_SORT_LOCAL_SORT_NUM_WORD = 1
+RADIX_SORT_ELEMENTS_PER_WORKGROUP = 256
+RADIX_SORT_MAX_WORKGROUP_COUNT = 16384
+
+
+@pytest.mark.parametrize("pair_count", [0, 1, 256, 257, 1000])
+def test_prepare_svogi_radiance_sort_writes_the_local_sort_count(device: spy.Device,
+        load_kernel_function: KernelFunctionLoader, pair_count: int) -> None:
+    keys = make_gpu_vector(device, INDEX_WORDS, pair_count, max(pair_count, 1))
+    load_kernel_function(KERNEL_SOURCE, "prepare_svogi_radiance_sort", {}).dispatch(thread_count=[1, 1, 1],
+        vars={"keys": keys, "frame_slot": 0})
+    words = keys.to_numpy().view(np.uint32)
+    expected = min(max(-(-pair_count // RADIX_SORT_ELEMENTS_PER_WORKGROUP), 1), RADIX_SORT_MAX_WORKGROUP_COUNT)
+    assert int(words[RADIX_SORT_LOCAL_SORT_NUM_WORD]) == expected
+    # The count and the pairs are untouched.
+    count, pairs = read_gpu_vector(keys, INDEX_WORDS)
+    assert count == pair_count
+    np.testing.assert_array_equal(pairs, SENTINEL)

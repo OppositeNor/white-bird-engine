@@ -30,7 +30,6 @@ local ceil_div = math_utils.ceil_div
 -- LARGE_PREFIX_SCAN_DATA_START the header uints, WBE_GPU_VECTOR_HEADER_WORD_NUM in gpu_vector.slang.
 local LARGE_PREFIX_SCAN_BLOCK_SIZE = 256
 local LARGE_PREFIX_SCAN_SECTION_NUM = 256
-local LARGE_PREFIX_SCAN_DATA_START = 4
 -- The block passes dispatch one workgroup per block, within the maxComputeWorkGroupCount every device supports.
 local LARGE_PREFIX_SCAN_MAX_BLOCK_NUM = 65535
 -- One VkDispatchIndirectCommand (3 uint32), the block pass dispatch.
@@ -81,25 +80,28 @@ end
 
 -- The size in bytes of a buffer scanned by a large prefix scan of up to max_element_count elements.
 function large_prefix_scan.data_buffer_size(max_element_count: integer, element_size: integer): integer
-    return (LARGE_PREFIX_SCAN_DATA_START + max_element_count) * element_size
+    return 16 + max_element_count * element_size
 end
 
 -- The dispatches that compute the inclusive prefix sum of data in place, bound to the handles of data and buffers.
 -- Each pass follows the previous one, and the passes read the element count from the header of data, so the count must be written
 -- before they run and must not exceed the maximum element count buffers was sized for.
 function large_prefix_scan.dispatches(data: res.Resource,
-    buffers: large_prefix_scan.LargePrefixScanBuffers): {task.RTParamsComputeDispatchVK}
+    buffers: large_prefix_scan.LargePrefixScanBuffers, variant?: string): {task.RTParamsComputeDispatchVK}
+    local function pipeline(id: string): res.Resource
+        return res.compute_pipeline_of(id, variant)
+    end
     local sections = buffers.sections
     local dispatch = buffers.dispatch
     return {
-        { pipeline = res.compute_pipeline("large_prefix_scan_prepare_dispatch"),
+        { pipeline = pipeline("large_prefix_scan_prepare_dispatch"),
             bindings = { data_buffer = data, dispatch_buffer = dispatch } },
-        task.indirect_dispatch(res.compute_pipeline("large_prefix_scan_blocks"), dispatch, 0,
+        task.indirect_dispatch(pipeline("large_prefix_scan_blocks"), dispatch, 0,
             { data_buffer = data, sections_buffer = sections }),
-        { pipeline = res.compute_pipeline("large_prefix_scan_sections"),
+        { pipeline = pipeline("large_prefix_scan_sections"),
             group_count_x = LARGE_PREFIX_SCAN_SECTION_NUM, bindings = { data_buffer = data, sections_buffer = sections } },
-        { pipeline = res.compute_pipeline("large_prefix_scan_totals"), bindings = { sections_buffer = sections } },
-        task.indirect_dispatch(res.compute_pipeline("large_prefix_scan_add"), dispatch, 0,
+        { pipeline = pipeline("large_prefix_scan_totals"), bindings = { sections_buffer = sections } },
+        task.indirect_dispatch(pipeline("large_prefix_scan_add"), dispatch, 0,
             { data_buffer = data, sections_buffer = sections }),
     }
 end
