@@ -25,30 +25,25 @@
 #include "function/application/application_game.hh"
 #include "function/ecs/components.hh"
 #include "function/event/event_registration.hh"
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_resource_unit.hh"
-#include "function/rend_vk/compute_pipeline_compiler_vk.hh"
 #include "function/rend_vk/graphics_pipeline_compiler_vk.hh"
 #include "function/rend_vk/i_rend_graph_bindings_vk.hh"
 #include "function/rend_vk/mesh_acceleration_structure_vk.hh"
 #include "function/rend_vk/mesh_compiler_vk.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"
 #include "function/rend_vk/rd_params_mesh_vk.hh"
-#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
-#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
-#include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
+#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
-#include "function/rend_vk/ro_compute_pipeline_vk.hh"
-#include "function/rend_vk/ro_graphics_pipeline_vk.hh"
-#include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/rend_vk/ro_image_vk.hh"
-#include "function/render/roc_multislots.hh"
 #include "function/rend_vk/rt_cpu_in_flight_acquire_vk.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
+#include "function/render/roc_multislots.hh"
 #include "i_voxel_rend_feature.hh"
 #include "imgui_overlay_vk.hh"
 #include "input_manager_mocked.hh"
@@ -224,12 +219,13 @@ private:
     RendGraphRecipeImportsVK make_deferred_recipe_imports(bool p_use_summed_area_table);
     RendTaskDescVK create_mesh_acceleration_structure_build_task_desc();
     // Whether a voxel debug view toggle group records in a mode: 0 while the debug view is enabled, 1 in the
-    // post-SVO-build and occupancy views, which draw the post-construction tree, and 2 in the pre-deferred-propagation view.
+    // post-SVO-build, occupancy, and radiance views, which draw the post-construction tree, and 2 in the
+    // pre-deferred-propagation view.
     static bool is_voxel_debug_view_toggle_enabled(size_t p_group, VoxelDebugViewMode p_mode);
     // The indirect lighting's RTMultiplexerVK branch in a mode: 0, the lit result, while the debug view is disabled, and
     // 1, the debug view, otherwise.
     static uint32_t get_voxel_debug_view_lighting_branch(VoxelDebugViewMode p_mode);
-    // The tree draw's RTMultiplexerVK branch: the style's index, plus two in the occupancy view.
+    // The tree draw's RTMultiplexerVK branch: the style's index, plus two in the occupancy view and four in the radiance view.
     static uint32_t get_voxel_debug_tree_draw_branch(VoxelDebugViewMode p_mode, VoxelDebugDrawStyle p_style);
     // The supported debug view mode after p_mode, in the order V cycles through them.
     VoxelDebugViewMode get_next_voxel_debug_view_mode(VoxelDebugViewMode p_mode) const;

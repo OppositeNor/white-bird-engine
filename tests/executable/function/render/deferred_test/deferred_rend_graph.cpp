@@ -16,7 +16,6 @@
 #include "../rend_test.hh"
 #include "application_vulkan_deferred_pbr_test.hh"
 #include "core/alloc/i_alloc.hh"
-#include "core/alloc/stl_alloc.hh"
 #include "core/data/data_value.hh"
 #include "core/engine_core.hh"
 #include "core/logging/log.hh"
@@ -24,33 +23,25 @@
 #include "core/memory/unique.hh"
 #include "deferred_recipe_context.hh"
 #include "function/event/event_manager.hh"
-#include "function/render/rend_defs.hh"
-#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/rend_vk/i_rend_graph_bindings_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/mesh_acceleration_structure_vk.hh"
 #include "function/rend_vk/rd_params_mesh_vk.hh"
-#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
-#include "function/rend_vk/rend_graph_recipe_params_vk.hh"
-#include "function/rend_vk/rend_graph_script_vk.hh"
-#include "function/rend_vk/rend_recipe_context_vk.hh"
-#include "function/rend_vk/rend_recipe_extent_2d_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_bindings_function_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_params_vk.hh"
+#include "function/rend_vk/rend_graph_script_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
+#include "function/rend_vk/rend_recipe_context_vk.hh"
+#include "function/rend_vk/rend_recipe_extent_2d_vk.hh"
 #include "function/rend_vk/rend_targets_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
-#include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_build_acceleration_structures_vk.hh"
 #include "function/rend_vk/rt_cpu_in_flight_acquire_vk.hh"
-#include "function/rend_vk/rt_generate_mipmaps_vk.hh"
 #include "function/rend_vk/rt_multiplexer_vk.hh"
-#include "function/rend_vk/rt_ping_pong_vk.hh"
-#include "function/rend_vk/rt_run_compute_pipeline_vk.hh"
-#include "function/rend_vk/rt_run_compute_pipelines_sequential_vk.hh"
-#include "function/rend_vk/rt_run_graphics_pipeline_vk.hh"
 #include "function/rend_vk/rt_toggle_vk.hh"
 #include "function/rend_vk/rt_triggered_vk.hh"
 #include "function/rend_vk/vulkan_enums_vk.hh"
@@ -69,7 +60,6 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
-#include <optional>
 #include <ratio>
 #include <span>
 #include <stdexcept>
@@ -289,8 +279,7 @@ RendTaskDescVK ApplicationVulkanDeferredPBRTest::create_frame_sequence_acquire_t
                 throw std::runtime_error("The deferred render graph was recreated during a frame sequence capture.");
             }
             // Completed acquisitions reach write_frame_sequence_frame() through the event registered in setup_bloom_acquisition().
-            return make_unique<RTCPUInFlightAcquireVK>(
-                rend_alloc, rend_context, FRAME_SEQUENCE_IMAGE_VIEW, FRAME_SEQUENCE_IMAGE_EVENT_ID);
+            return make_unique<RTCPUInFlightAcquireVK>(rend_alloc, rend_context, FRAME_SEQUENCE_IMAGE_VIEW, FRAME_SEQUENCE_IMAGE_EVENT_ID);
         },
         std::string(FRAME_SEQUENCE_EVENT_IDS[p_use_summed_area_table ? 1U : 0U]),
         rend_context);
@@ -329,7 +318,8 @@ bool ApplicationVulkanDeferredPBRTest::is_voxel_debug_view_toggle_enabled(size_t
     case 0:
         return p_mode != VoxelDebugViewMode::DISABLED;
     case 1:
-        return p_mode == VoxelDebugViewMode::POST_SVO_BUILD || p_mode == VoxelDebugViewMode::OCCUPANCY;
+        return p_mode == VoxelDebugViewMode::POST_SVO_BUILD || p_mode == VoxelDebugViewMode::OCCUPANCY ||
+               p_mode == VoxelDebugViewMode::RADIANCE;
     case 2:
         return p_mode == VoxelDebugViewMode::PRE_DEFERRED_PROPAGATION;
     default:
@@ -343,15 +333,22 @@ uint32_t ApplicationVulkanDeferredPBRTest::get_voxel_debug_view_lighting_branch(
 }
 
 uint32_t ApplicationVulkanDeferredPBRTest::get_voxel_debug_tree_draw_branch(VoxelDebugViewMode p_mode, VoxelDebugDrawStyle p_style) {
-    return static_cast<uint32_t>(p_style) + (p_mode == VoxelDebugViewMode::OCCUPANCY ? 2U : 0U);
+    uint32_t coloring_offset = 0;
+    if (p_mode == VoxelDebugViewMode::OCCUPANCY) {
+        coloring_offset = 2;
+    } else if (p_mode == VoxelDebugViewMode::RADIANCE) {
+        coloring_offset = 4;
+    }
+    return static_cast<uint32_t>(p_style) + coloring_offset;
 }
 
 VoxelDebugViewMode ApplicationVulkanDeferredPBRTest::get_next_voxel_debug_view_mode(VoxelDebugViewMode p_mode) const {
-    static constexpr std::array<VoxelDebugViewMode, 4> CYCLE{
+    static constexpr std::array<VoxelDebugViewMode, 5> CYCLE{
         VoxelDebugViewMode::DISABLED,
         VoxelDebugViewMode::POST_SVO_BUILD,
         VoxelDebugViewMode::PRE_DEFERRED_PROPAGATION,
         VoxelDebugViewMode::OCCUPANCY,
+        VoxelDebugViewMode::RADIANCE,
     };
     const auto* const current = std::ranges::find(CYCLE, p_mode);
     if (current == CYCLE.end()) {

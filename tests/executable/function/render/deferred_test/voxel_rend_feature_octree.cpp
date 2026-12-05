@@ -19,16 +19,14 @@
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/compute_pipeline_compiler_vk.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"
-#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
-#include "function/rend_vk/rend_graph_recipe_params_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_params_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
@@ -36,6 +34,8 @@
 #include "function/rend_vk/rt_run_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_run_graphics_pipeline_indirect_vk.hh"
 #include "function/rend_vk/rt_triggered_vk.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "generated/serializables_sd.gen.hh"
 #include "i_voxel_rend_feature.hh"
 #include "octree_recipe_params.hh"
@@ -76,8 +76,7 @@ public:
         return QueueFamilyVK::COMPUTE_1;
     }
 
-    virtual void append_accesses(
-        Vector<ResAccessVK, RendAlloc>& /*p_reads*/, Vector<ResAccessVK, RendAlloc>& p_writes) const override {
+    virtual void append_accesses(Vector<ResAccessVK, RendAlloc>& /*p_reads*/, Vector<ResAccessVK, RendAlloc>& p_writes) const override {
         for (const std::string& resource_id : written_resource_ids) {
             p_writes.push_back({.res_id = resource_id, .usage = RendResUsageVK::TRANSFER_DST});
         }
@@ -134,6 +133,7 @@ const char* VoxelRendFeatureOctree::get_debug_view_name(VoxelDebugViewMode p_mod
     case VoxelDebugViewMode::PRE_DEFERRED_PROPAGATION:
         return "Octree nodes";
     case VoxelDebugViewMode::OCCUPANCY:
+    case VoxelDebugViewMode::RADIANCE:
         break;
     }
     throw std::runtime_error("VoxelRendFeatureOctree: unknown voxel debug view mode.");
@@ -206,9 +206,8 @@ void VoxelRendFeatureOctree::create_resources() {
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT));
     debug_leaf_masks = rend_context->create_buffer(ROBufferVK::Builder().set_properties(
         OCTREE_DEBUG_LEAF_MASK_SIZE, OCTREE_DEBUG_SUBGRID_COUNT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT));
-    debug_node_draw_indirect_buffer = create_initialized_buffer(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-        &init_debug_draw_command,
-        sizeof(init_debug_draw_command));
+    debug_node_draw_indirect_buffer = create_initialized_buffer(
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, &init_debug_draw_command, sizeof(init_debug_draw_command));
     debug_node_list = rend_context->create_buffer(ROBufferVK::Builder().set_properties(
         sizeof(uint32_t), size_t{OCTREE_DEBUG_NODE_LIST_HEADER_COUNT} + OCTREE_MAX_DEBUG_NODE_COUNT, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT));
 }

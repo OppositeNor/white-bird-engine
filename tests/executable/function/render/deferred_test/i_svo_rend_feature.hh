@@ -17,13 +17,13 @@
 
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"
-#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "glm/ext/vector_float3.hpp"
 #include "i_voxel_rend_feature.hh"
 #include "svo_recipe_params.hh"
@@ -57,7 +57,7 @@ public:
     ISVORendFeature& operator=(ISVORendFeature&&) = delete;
 
     /**
-     * @brief Names the completed-tree view and the pre-deferred-propagation view.
+     * @brief Names the completed-tree views and the pre-deferred-propagation view.
      */
     virtual const char* get_debug_view_name(VoxelDebugViewMode p_mode) const override;
 
@@ -79,7 +79,7 @@ public:
     virtual void set_debug_depth(uint32_t p_depth) override;
 
     /**
-     * @brief The SVO injects occupancy, so it supports every mode.
+     * @brief The SVO injects occupancy and radiance, so it supports every mode.
      */
     virtual bool supports_debug_view(VoxelDebugViewMode /*p_mode*/) const override {
         return true;

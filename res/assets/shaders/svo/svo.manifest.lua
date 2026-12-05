@@ -130,7 +130,8 @@ return {
         id = "svo_debug_draw_shader",
         source_type = "shader",
         src = "assets/shaders/svo/svo_debug_draw.slang",
-        -- WBE_SVO_DEBUG_DRAW_SOLID draws shaded faces instead of edges; WBE_SVO_DEBUG_DRAW_OCCUPANCY colors by occupancy.
+        -- WBE_SVO_DEBUG_DRAW_SOLID draws shaded faces instead of edges; WBE_SVO_DEBUG_DRAW_OCCUPANCY colors by occupancy;
+        -- WBE_SVO_DEBUG_DRAW_RADIANCE colors by radiance.
         variants = {
             { name = "default" },
             { name = "solid", values = { { name = "WBE_SVO_DEBUG_DRAW_SOLID", value = "1" } } },
@@ -140,6 +141,14 @@ return {
                 values = {
                     { name = "WBE_SVO_DEBUG_DRAW_SOLID", value = "1" },
                     { name = "WBE_SVO_DEBUG_DRAW_OCCUPANCY", value = "1" },
+                },
+            },
+            { name = "radiance", values = { { name = "WBE_SVO_DEBUG_DRAW_RADIANCE", value = "1" } } },
+            {
+                name = "solid_radiance",
+                values = {
+                    { name = "WBE_SVO_DEBUG_DRAW_SOLID", value = "1" },
+                    { name = "WBE_SVO_DEBUG_DRAW_RADIANCE", value = "1" },
                 },
             },
         },
@@ -185,6 +194,30 @@ return {
         vertex_stage_variant = "solid_occupancy",
         fragment_stage_id = "svo_debug_draw_shader",
         fragment_stage_variant = "solid_occupancy",
+        depth_test = true,
+        depth_write = true,
+        cull_backfaces = false,
+    },
+    -- The post-construction tree drawn as edges, colored by radiance.
+    {
+        id = "svo_debug_draw_radiance_pipeline",
+        type = "graphics_pipeline",
+        vertex_stage_id = "svo_debug_draw_shader",
+        vertex_stage_variant = "radiance",
+        fragment_stage_id = "svo_debug_draw_shader",
+        fragment_stage_variant = "radiance",
+        depth_test = true,
+        depth_write = false,
+        cull_backfaces = false,
+    },
+    -- The post-construction tree drawn as shaded faces, colored by radiance.
+    {
+        id = "svo_debug_draw_solid_radiance_pipeline",
+        type = "graphics_pipeline",
+        vertex_stage_id = "svo_debug_draw_shader",
+        vertex_stage_variant = "solid_radiance",
+        fragment_stage_id = "svo_debug_draw_shader",
+        fragment_stage_variant = "solid_radiance",
         depth_test = true,
         depth_write = true,
         cull_backfaces = false,

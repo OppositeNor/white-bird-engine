@@ -40,13 +40,13 @@ struct WBE_META(WBE_REFLECT_SCRIPT) VoxelDebugViewToggles {
     WBE_META(WBE_REFLECT)
     RendRecipeToggleVK enabled;
     /**
-     * @brief Enabled while the post-construction tree is drawn: in the post-SVO-build and occupancy views.
+     * @brief Enabled while the post-construction tree is drawn: in the post-SVO-build, occupancy, and radiance views.
      */
     WBE_META(WBE_REFLECT)
     RendRecipeToggleVK tree_view;
     /**
-     * @brief Selects the tree draw's branch: the VoxelDebugDrawStyle, plus two in the occupancy view; see
-     * ApplicationVulkanDeferredPBRTest::get_voxel_debug_tree_draw_branch().
+     * @brief Selects the tree draw's branch: the VoxelDebugDrawStyle, plus two in the occupancy view and four in the
+     * radiance view; see ApplicationVulkanDeferredPBRTest::get_voxel_debug_tree_draw_branch().
      */
     WBE_META(WBE_REFLECT)
     RendRecipeSelectVK tree_draw;

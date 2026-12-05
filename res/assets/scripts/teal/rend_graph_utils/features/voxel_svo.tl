@@ -166,7 +166,7 @@ local DEBUG_DRAW_SETUP = { "svo_debug_draw_indirect_buffer", "svo_debug_draw_nod
 local DEBUG_DRAW_FIND_NODES = { "svo_debug_draw_indirect_buffer", "svo_debug_draw_node_list", "svo_debug_draw_settings",
     "svo_info", "svo_leaf_buffer", "svo_node_buffer" }
 local TREE_DRAW = { "gbuffer_camera_info", "svo_debug_draw_node_list", "svo_debug_draw_settings", "svo_info", "svo_leaf_buffer",
-    "svo_node_buffer", "svogi_occupancy_buffer" }
+    "svo_node_buffer", "svo_reduced_radiance_buffer", "svogi_occupancy_buffer" }
 local PRE_DEFERRED_DRAW = { "gbuffer_camera_info", "svo_leaf_buffer", "svo_node_buffer", "svo_pre_deferred_debug_info_buffer",
     "svo_pre_deferred_debug_list_buffer" }
 
@@ -218,11 +218,13 @@ local function make_graphics_pipelines(parameters: wbe.SVORecipeParams, target: 
         static_construction = construction_pipeline(parameters.shader_prefix .. "_build_static_mesh_pipeline"),
         dynamic_construction = construction_pipeline(parameters.dynamic_shader_prefix .. "_build_static_mesh_pipeline"),
         -- The tree draw's branches, in the order the application selects them: the VoxelDebugDrawStyle, plus two in the
-        -- occupancy view.
+        -- occupancy view and four in the radiance view.
         tree_draw_wireframe = overlay_pipeline("svo_debug_draw_pipeline", "LINE_LIST"),
         tree_draw_solid = overlay_pipeline("svo_debug_draw_solid_pipeline", "TRIANGLE_LIST"),
         tree_draw_wireframe_occupancy = overlay_pipeline("svo_debug_draw_occupancy_pipeline", "LINE_LIST"),
         tree_draw_solid_occupancy = overlay_pipeline("svo_debug_draw_solid_occupancy_pipeline", "TRIANGLE_LIST"),
+        tree_draw_wireframe_radiance = overlay_pipeline("svo_debug_draw_radiance_pipeline", "LINE_LIST"),
+        tree_draw_solid_radiance = overlay_pipeline("svo_debug_draw_solid_radiance_pipeline", "TRIANGLE_LIST"),
         pre_deferred_debug_draw = overlay_pipeline("svo_pre_deferred_debug_draw_pipeline", "LINE_LIST"),
     }
 end
@@ -502,11 +504,8 @@ local function add_svogi_injection(builder: Builder)
     })
 end
 
--- The debug views: the post-construction tree, drawn by the post-SVO-build and occupancy views, and the pre-deferred
--- propagation view.
--- TODO(9): Add a radiance debug view next to the occupancy one (svo_debug_draw_*_occupancy_pipeline in svo/svo.manifest.lua and
--- the occupancy branches of the debug-draw multiplexer below), coloring nodes by their reduced or propagated radiance
--- (svo_reduced_radiance_buffer), to check them before cone tracing depends on them.
+-- The debug views: the post-construction tree, drawn by the post-SVO-build, occupancy, and radiance views, and the
+-- pre-deferred propagation view.
 local function add_debug_views(builder: Builder)
     local buffers = builder.buffers
     local pipelines = builder.graphics_pipelines
@@ -526,6 +525,8 @@ local function add_debug_views(builder: Builder)
         { pipeline = pipelines.tree_draw_solid, index_buffer = buffers.svo_debug_draw_solid_index_buffer },
         { pipeline = pipelines.tree_draw_wireframe_occupancy, index_buffer = buffers.svo_debug_draw_index_buffer },
         { pipeline = pipelines.tree_draw_solid_occupancy, index_buffer = buffers.svo_debug_draw_solid_index_buffer },
+        { pipeline = pipelines.tree_draw_wireframe_radiance, index_buffer = buffers.svo_debug_draw_index_buffer },
+        { pipeline = pipelines.tree_draw_solid_radiance, index_buffer = buffers.svo_debug_draw_solid_index_buffer },
     }) do
         local params: task.RTParamsRunGraphicsPipelineIndirectVK = {
             pipeline = branch.pipeline,
@@ -537,7 +538,7 @@ local function add_debug_views(builder: Builder)
         tree_draw_branches[#tree_draw_branches + 1] = task.draw_indirect(params, { name = "tree_draw_" .. #tree_draw_branches })
             :color_target(0, builder.color):depth_target(builder.depth)
     end
-    -- The occupancy branches also read the occupancy.
+    -- The occupancy branches also read the occupancy, and the radiance branches the reduced radiance.
     tasks.debug_draw = task.multiplex({
         name = "run_svo_debug_draw",
         branches = tree_draw_branches,
@@ -608,7 +609,8 @@ local function connect_tasks(builder: Builder)
     graph.chain(buffers.svogi_radiance_index_buffer,
         { tasks.reset_radiance_index, tasks.radiance_injection, tasks.radiance_sort, tasks.radiance_reduction })
     graph.chain(buffers.svogi_radiance_staged_buffer, { tasks.radiance_injection, tasks.radiance_reduction })
-    graph.chain(buffers.svo_reduced_radiance_buffer, { tasks.radiance_reduction, tasks.radiance_propagation })
+    -- The radiance view reads the propagated radiance.
+    graph.chain(buffers.svo_reduced_radiance_buffer, { tasks.radiance_reduction, tasks.radiance_propagation, tasks.debug_draw })
     -- The overlays draw in this order.
     graph.chain({ builder.color, builder.depth }, { tasks.debug_draw, tasks.pre_deferred_debug_draw })
 end

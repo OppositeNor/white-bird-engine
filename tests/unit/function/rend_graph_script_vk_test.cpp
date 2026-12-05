@@ -15,12 +15,12 @@
 #include "core/data/data_value.hh"
 #include "core/engine_core.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
-#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
-#include "function/rend_vk/rend_graph_script_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
+#include "function/rend_vk/rend_graph_script_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "global/global.hh"
 #include "resource/resource_chunk/resource_chunk_load_file.hh"
 #include "resource/resource_manager/resource_manager.hh"
@@ -822,8 +822,7 @@ end }}
     // Ordering and gating belong to the multiplexer, not to a branch.
     EXPECT_THROW((void)run(R"(task.multiplex({ branches = { probe({ toggle = { event = "t" } }) }, select = { event = "e" } }))"),
         std::runtime_error);
-    EXPECT_THROW((void)run(R"(task.multiplex({ branches = { task.import("imported") }, select = { event = "e" } }))"),
-        std::runtime_error);
+    EXPECT_THROW((void)run(R"(task.multiplex({ branches = { task.import("imported") }, select = { event = "e" } }))"), std::runtime_error);
     EXPECT_THROW((void)run(R"(task.multiplex({ branches = { probe() } }))"), std::runtime_error);
     EXPECT_THROW((void)run(R"(task.multiplex({ branches = {}, select = { event = "e" } }))"), std::runtime_error);
     const DataValue recipe = run(R"(task.multiplex({ name = "m", branches = {
@@ -1827,7 +1826,7 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
     // The tree draw multiplexes every style and coloring, and follows the occupancy propagation it may read.
     const DataValue* tree_draw = find_by_name(svo_tasks, "run_svo_debug_draw");
     ASSERT_NE(tree_draw, nullptr);
-    EXPECT_EQ(tree_draw->get_entry("branches").as_list().size(), 4U);
+    EXPECT_EQ(tree_draw->get_entry("branches").as_list().size(), 6U);
     EXPECT_EQ(tree_draw->get_entry("select").get_value<std::string>("event"), "test.voxel_debug_view.tree_draw");
     const DataValue* propagation = find_by_name(svo_tasks, "propagate_svogi_occupancy");
     ASSERT_NE(propagation, nullptr);
@@ -1863,12 +1862,11 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
         return p_connection.get_value<std::string>("to") == radiance_sort_id &&
                p_connection.get_value<std::string>("resource") == radiance_index;
     }));
-    // The reduction follows the sort on the index buffer, and the radiance propagation follows the reduction on the reduced
-    // radiance.
+    // The reduction follows the sort on the index buffer, the radiance propagation follows the reduction on the reduced
+    // radiance, and the tree draw, whose radiance view reads it, follows the propagation.
     const auto connects = [&](const DataValue& p_task, const std::string& p_to, const std::string& p_resource) {
         return std::ranges::any_of(p_task.get_entry("connect").as_list(), [&](const DataValue& p_connection) {
-            return p_connection.get_value<std::string>("to") == p_to &&
-                   p_connection.get_value<std::string>("resource") == p_resource;
+            return p_connection.get_value<std::string>("to") == p_to && p_connection.get_value<std::string>("resource") == p_resource;
         });
     };
     const std::string radiance_reduction_id = named_task_id(svo_recipe, "reduce_svogi_radiance");
@@ -1878,6 +1876,9 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
     const DataValue* radiance_reduction = find_by_name(svo_tasks, "reduce_svogi_radiance");
     ASSERT_NE(radiance_reduction, nullptr);
     EXPECT_TRUE(connects(*radiance_reduction, radiance_propagation_id, reduced_radiance));
+    const DataValue* radiance_propagation = find_by_name(svo_tasks, "propagate_svogi_radiance");
+    ASSERT_NE(radiance_propagation, nullptr);
+    EXPECT_TRUE(connects(*radiance_propagation, tree_draw_id, reduced_radiance));
     EXPECT_NE(find_by_name(svo_resources, "svogi_radiance_scan.sections"), nullptr);
     EXPECT_EQ(svo->get_entry("ports").get_value<std::string>("shadowmap_color[1]"),
         named_id(summed_area_table, "shadowmap_color_1", "image_view"));

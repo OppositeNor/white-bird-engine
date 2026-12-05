@@ -17,14 +17,14 @@
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
 #include "dynamic_mesh_rend_feature.hh"
-#include "function/render/gpu_vector.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/graphics_pipeline_compiler_vk.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"
 #include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
 #include "function/rend_vk/rend_graph_recipe_params_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/gpu_vector.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "generated/serializables_sd.gen.hh"
 #include "i_voxel_rend_feature.hh"
 #include "svo_recipe_params.hh"
@@ -79,16 +79,13 @@ void ISVORendFeature::create_resources() {
         .vertexOffset = 0,
         .firstInstance = 0,
     };
-    svo_debug_draw_indirect_buffer = create_initialized_buffer(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-        &init_debug_draw_command,
-        sizeof(init_debug_draw_command));
-    svo_pre_deferred_debug_draw_indirect_buffer =
-        create_initialized_buffer(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-            &init_debug_draw_command,
-            sizeof(init_debug_draw_command));
+    svo_debug_draw_indirect_buffer = create_initialized_buffer(
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, &init_debug_draw_command, sizeof(init_debug_draw_command));
+    svo_pre_deferred_debug_draw_indirect_buffer = create_initialized_buffer(
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, &init_debug_draw_command, sizeof(init_debug_draw_command));
     const SVODebugDrawSettings init_debug_draw_settings{.depth = debug_depth, .style = static_cast<uint32_t>(debug_draw_style)};
-    svo_debug_draw_settings = create_initialized_buffer(
-        VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &init_debug_draw_settings, sizeof(init_debug_draw_settings));
+    svo_debug_draw_settings =
+        create_initialized_buffer(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &init_debug_draw_settings, sizeof(init_debug_draw_settings));
     init();
 }
 
@@ -130,6 +127,8 @@ const char* ISVORendFeature::get_debug_view_name(VoxelDebugViewMode p_mode) cons
         return "Pre deferred propagation";
     case VoxelDebugViewMode::OCCUPANCY:
         return "Occupancy";
+    case VoxelDebugViewMode::RADIANCE:
+        return "Radiance";
     }
     throw std::runtime_error("ISVORendFeature: unknown voxel debug view mode.");
 }
@@ -152,8 +151,7 @@ void ISVORendFeature::upload_debug_draw_settings() {
     svo_debug_draw_settings->update_buffer(&settings, sizeof(settings));
 }
 
-void ISVORendFeature::configure_recipe(
-    DataValue& p_parameters, RendGraphRecipeImportsVK& p_imports, const VoxelRecipeInputs& p_inputs) const {
+void ISVORendFeature::configure_recipe(DataValue& p_parameters, RendGraphRecipeImportsVK& p_imports, const VoxelRecipeInputs& p_inputs) const {
     SVORecipeParams params;
     params.module = "rend_graph_utils.features.voxel_svo";
     params.variant = get_recipe_variant();

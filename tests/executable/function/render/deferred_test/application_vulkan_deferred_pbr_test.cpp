@@ -23,10 +23,7 @@
 #include "function/event/event_manager.hh"
 #include "function/input_manager/i_input_manager.hh"
 #include "function/input_manager/key_codes.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/graphics_pipeline_compiler_vk.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/rend_vk/mesh_acceleration_structure_compiler_vk.hh"
 #include "function/rend_vk/mesh_acceleration_structure_vk.hh"
 #include "function/rend_vk/mesh_compiler_vk.hh"
@@ -35,10 +32,13 @@
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
-#include "function/render/roc_multislots.hh"
 #include "function/rend_vk/rt_cpu_in_flight_acquire_vk.hh"
 #include "function/rend_vk/rt_triggered_vk.hh"
 #include "function/rend_vk/vulkan_enums_vk.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
+#include "function/render/roc_multislots.hh"
 #include "glm/ext/matrix_float4x4.hpp"
 #include "glm/ext/matrix_transform.hpp"
 #include "glm/ext/vector_float2.hpp"
@@ -431,8 +431,8 @@ void ApplicationVulkanDeferredPBRTest::write_frame_sequence_frame(RTCPUInFlightA
     struct WrittenCountGuard {
         std::atomic<uint32_t>& written_count;
 
-        WrittenCountGuard(std::atomic<uint32_t>& p_written_count)
-            : written_count(p_written_count) {}
+        WrittenCountGuard(std::atomic<uint32_t>& p_written_count) : written_count(p_written_count) {
+        }
         ~WrittenCountGuard() {
             written_count.fetch_add(1, std::memory_order_release);
             written_count.notify_all();
@@ -550,11 +550,12 @@ void ApplicationVulkanDeferredPBRTest::draw_config_window() { // NOLINT
         controlled_spot_light.store(static_cast<uint32_t>(controlled_light), std::memory_order_relaxed);
     }
     // The combo lists the supported modes in the order the V key cycles through them.
-    constexpr std::array<VoxelDebugViewMode, 4> VOXEL_DEBUG_VIEW_MODES{
+    constexpr std::array<VoxelDebugViewMode, 5> VOXEL_DEBUG_VIEW_MODES{
         VoxelDebugViewMode::DISABLED,
         VoxelDebugViewMode::POST_SVO_BUILD,
         VoxelDebugViewMode::PRE_DEFERRED_PROPAGATION,
         VoxelDebugViewMode::OCCUPANCY,
+        VoxelDebugViewMode::RADIANCE,
     };
     std::array<VoxelDebugViewMode, VOXEL_DEBUG_VIEW_MODES.size()> voxel_debug_view_modes{};
     std::array<const char*, VOXEL_DEBUG_VIEW_MODES.size()> voxel_debug_view_names{};
@@ -574,9 +575,10 @@ void ApplicationVulkanDeferredPBRTest::draw_config_window() { // NOLINT
     if (ImGui::Combo("Voxel debug view (V)", &voxel_debug_view, voxel_debug_view_names.data(), static_cast<int>(voxel_debug_view_count))) {
         voxel_debug_view_mode.store(voxel_debug_view_modes[static_cast<size_t>(voxel_debug_view)], std::memory_order_relaxed);
     }
-    // The post-SVO-build and occupancy views draw the post-construction tree at one depth, in one style: the root's sectors
-    // at depth 0 down to the leaves at the last. Their controls show only while one of those views does.
-    const bool draws_tree = current_mode == VoxelDebugViewMode::POST_SVO_BUILD || current_mode == VoxelDebugViewMode::OCCUPANCY;
+    // The post-SVO-build, occupancy, and radiance views draw the post-construction tree at one depth, in one style: the
+    // root's sectors at depth 0 down to the leaves at the last. Their controls show only while one of those views does.
+    const bool draws_tree = current_mode == VoxelDebugViewMode::POST_SVO_BUILD ||
+                            current_mode == VoxelDebugViewMode::OCCUPANCY || current_mode == VoxelDebugViewMode::RADIANCE;
     if (draws_tree && voxel_structure->supports_debug_draw_styles()) {
         static constexpr std::array<const char*, 2> VOXEL_DEBUG_DRAW_STYLE_NAMES{"Wireframe", "Solid"};
         int style = static_cast<int>(voxel_debug_draw_style.load(std::memory_order_relaxed));

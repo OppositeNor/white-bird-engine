@@ -16,9 +16,9 @@
 #define WBE_FILE_I_VOXEL_REND_FEATURE_HH
 
 #include "core/data/data_value.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "glm/ext/vector_float3.hpp"
 #include <array>
 #include <cstdint>
@@ -41,6 +41,9 @@ enum class VoxelDebugViewMode : uint32_t {
     // The post-construction tree colored by its injected occupancy; only structures with an occupancy support it (see
     // IVoxelRendFeature::supports_debug_view()).
     OCCUPANCY,
+    // The post-construction tree colored by its reduced and propagated radiance, drawing only the voxels the radiance
+    // injection reached; only structures that inject radiance support it (see IVoxelRendFeature::supports_debug_view()).
+    RADIANCE,
 };
 
 /**
@@ -195,10 +198,11 @@ public:
 
     /**
      * @brief Whether the structure draws a debug view mode; the application offers only the supported modes.
-     * @return True for every mode but VoxelDebugViewMode::OCCUPANCY, which needs an occupancy.
+     * @return True for every mode but VoxelDebugViewMode::OCCUPANCY, which needs an occupancy, and
+     * VoxelDebugViewMode::RADIANCE, which needs an injected radiance.
      */
     virtual bool supports_debug_view(VoxelDebugViewMode p_mode) const {
-        return p_mode != VoxelDebugViewMode::OCCUPANCY;
+        return p_mode != VoxelDebugViewMode::OCCUPANCY && p_mode != VoxelDebugViewMode::RADIANCE;
     }
 
     /**
