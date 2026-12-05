@@ -30,8 +30,8 @@ SECTION_TOTALS_START = 0
 BLOCK_TOTALS_START = SECTION_NUM
 WORD_BYTE_SIZE = 4
 # An upper bound of the words per sections buffer element of every tested type, whatever the structured buffer layout:
-# SegmentedWrapper<float3x3> takes 16 words under std430.
-MAX_SECTION_ELEMENT_WORD_COUNT = 16
+# SegmentedWrapper<Counted<float3x3>> takes 20 words under std430.
+MAX_SECTION_ELEMENT_WORD_COUNT = 20
 # Guard words past the scanned range; they must stay untouched.
 GUARD_COUNT = 64
 GUARD_VALUE = 0xDEADBEEF
@@ -114,6 +114,25 @@ def segmented_float3x3_element(p_break_probability: float) -> ScanElement:
 
     return ScanElement("SegmentedWrapper<float3x3>", "SegmentedPrefix<float3x3, Add<float3x3>>", 10, generate,
         expected, None, 9)
+
+
+def segmented_counted_float3x3_element(p_break_probability: float) -> ScanElement:
+    """The segmented scan SVOGI reduces radiance with: float3x3 values summed and their counts added. Values are small
+    integers, so every float sum is exact and independent of the combination order."""
+    def generate(p_rng: np.random.Generator, p_count: int) -> np.ndarray:
+        values = p_rng.integers(0, 16, (p_count, 9)).astype(np.float32).view(np.uint32)
+        counts = p_rng.integers(0, 16, (p_count, 1), dtype=np.uint32)
+        return np.concatenate([values, counts, generate_breaks(p_rng, p_count, p_break_probability)[:, None]], axis=1)
+
+    def expected(p_words: np.ndarray) -> np.ndarray:
+        lanes = np.concatenate([np.ascontiguousarray(p_words[:, :9]).view(np.float32).astype(np.int64),
+            p_words[:, 9:10].astype(np.int64)], axis=1)
+        sums, breaks = segmented_sums(lanes, p_words[:, 10])
+        return np.concatenate([sums[:, :9].astype(np.float32).view(np.uint32), sums[:, 9:10].astype(np.uint32),
+            breaks[:, None]], axis=1)
+
+    return ScanElement("SegmentedWrapper<Counted<float3x3>>",
+        "SegmentedPrefix<Counted<float3x3>, CountedPrefix<float3x3, Add<float3x3>>>", 11, generate, expected, None, 10)
 
 
 UINT_ADD = ScanElement("uint", "Add<uint>", 1,
@@ -199,6 +218,9 @@ GENERIC_ELEMENTS = {
     "segmented_float3x3_no_breaks": segmented_float3x3_element(0.0),
     "segmented_float3x3_rare_breaks": segmented_float3x3_element(0.0005),
     "segmented_float3x3_frequent_breaks": segmented_float3x3_element(0.3),
+    "segmented_counted_float3x3_no_breaks": segmented_counted_float3x3_element(0.0),
+    "segmented_counted_float3x3_rare_breaks": segmented_counted_float3x3_element(0.0005),
+    "segmented_counted_float3x3_frequent_breaks": segmented_counted_float3x3_element(0.3),
 }
 
 
@@ -230,8 +252,8 @@ def test_large_prefix_scan_generic(device: spy.Device, load_kernel: KernelLoader
     check_large_prefix_scan(device, load_kernel, element.generate(rng, p_element_count), element)
 
 
-@pytest.mark.parametrize("p_element", [segmented_uint_element(0.0), segmented_float3x3_element(0.0)],
-    ids=["segmented_uint", "segmented_float3x3"])
+@pytest.mark.parametrize("p_element", [segmented_uint_element(0.0), segmented_float3x3_element(0.0),
+    segmented_counted_float3x3_element(0.0)], ids=["segmented_uint", "segmented_float3x3", "segmented_counted_float3x3"])
 def test_large_prefix_scan_segmented_boundary_breaks(device: spy.Device, load_kernel: KernelLoader,
         rng: np.random.Generator, p_element: ScanElement) -> None:
     # Segments starting exactly at block starts, one element before or after them, and at section starts, where the

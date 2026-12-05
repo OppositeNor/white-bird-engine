@@ -55,6 +55,40 @@ struct Add<T : IArithmetic> : IOperator<T> {
 }
 
 /**
+ * @brief A value paired with the number of elements combined into it.
+ * @tparam T The value type.
+ */
+struct Counted<T> {
+    /**
+     * @brief The combined value.
+     */
+    T value;
+    /**
+     * @brief The number of elements combined into value; 1 for a single element.
+     */
+    uint count;
+};
+
+/**
+ * @brief Combines the values of Counted elements with O and adds their counts, so that a scan also counts the elements
+ * it combines.
+ * @details An inclusive scan of elements with a count of 1 gives each element the combination with O of the values up to
+ * and including it, and the number of those elements. The counts are added with wrap-around. The operator is associative
+ * whenever O is.
+ * @tparam T The value type.
+ * @tparam O The operator the values are combined with.
+ */
+struct CountedPrefix<T, O : IOperator<T>> : IOperator<Counted<T>> {
+    static Counted<T> identity() {
+        return { O::identity(), 0 };
+    }
+
+    static Counted<T> apply(Counted<T> p_val1, Counted<T> p_val2) {
+        return { O::apply(p_val1.value, p_val2.value), p_val1.count + p_val2.count };
+    }
+}
+
+/**
  * @brief An element of a segmented prefix scan: a value and a flag marking where a segment starts.
  * @tparam T The value type.
  */

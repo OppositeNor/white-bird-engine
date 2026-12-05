@@ -17,8 +17,10 @@
 -- is scanned and its total stored, 256 sections of the block totals are scanned and their totals stored, the section
 -- totals are scanned in one workgroup, and every block adds the sum of the blocks before it. The application compiles the pipelines under their shader ids (large_prefix_scan_prepare_dispatch,
 -- large_prefix_scan_blocks, large_prefix_scan_sections, large_prefix_scan_totals, and large_prefix_scan_add). The
--- scanned buffer is a GPU vector of uint: a header holding the byte size of the elements, followed by the elements;
--- see large_prefix_scan_utils.slang and gpu_vector.slang.
+-- scanned buffer is a GPU vector: a header holding the byte size of the elements, followed by the elements; see
+-- large_prefix_scan_utils.slang and gpu_vector.slang. The pipelines' shader variant selects the elements and operator
+-- (large_prefix_scan.manifest.lua): uint with Add by default, or SegmentedWrapper<Counted<float3x3>> with SegmentedPrefix
+-- and CountedPrefix as "segmented".
 
 local math_utils = require("utils.math")
 local res = require("rend_graph_utils.res")
@@ -35,8 +37,6 @@ local LARGE_PREFIX_SCAN_MAX_BLOCK_NUM = 65535
 -- One VkDispatchIndirectCommand (3 uint32), the block pass dispatch.
 local LARGE_PREFIX_SCAN_DISPATCH_BUFFER_SIZE = 12
 
--- TODO(3): Once the shaders are generic, let buffers() and dispatches() take the element byte size and the pipelines of
--- a specific instantiation (for example the segmented float3x3 one SVOGI needs), instead of assuming uint elements.
 local record large_prefix_scan
     -- The scratch buffers of a large prefix scan to declare: sized to scan up to max_element_count elements, and named for
     -- debugging `<name>.sections` and `<name>.dispatch` when name is set.
@@ -84,7 +84,8 @@ function large_prefix_scan.data_buffer_size(max_element_count: integer, element_
 end
 
 -- The dispatches that compute the inclusive prefix sum of data in place, bound to the handles of data and buffers.
--- Each pass follows the previous one, and the passes read the element count from the header of data, so the count must be written
+-- variant names the pipelines' shader variant, the default one when nil. Each pass follows the previous one, and
+-- the passes read the element count from the header of data, so the count must be written
 -- before they run and must not exceed the maximum element count buffers was sized for.
 function large_prefix_scan.dispatches(data: res.Resource,
     buffers: large_prefix_scan.LargePrefixScanBuffers, variant?: string): {task.RTParamsComputeDispatchVK}

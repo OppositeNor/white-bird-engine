@@ -448,6 +448,18 @@ float3 svo_pos_to_subvoxel_pos(float3 p_svo_position, out uint p_subvoxel_index)
 }
 
 /**
+ * @brief Convert a sub-voxel and a position in it back into the position local to its node or leaf.
+ * @details Inverts svo_pos_to_subvoxel_pos().
+ * @param p_subvoxel_index The sub-voxel's texel in the brick, flattened as by svo_pos_to_subvoxel_pos().
+ * @param p_subvoxel_position Position in the sub-voxel's local unit cube, as svo_pos_to_subvoxel_pos() returns it.
+ * @return The position in the node's or leaf's local unit cube.
+ */
+float3 subvoxel_pos_to_svo_pos(uint p_subvoxel_index, float3 p_subvoxel_position) {
+    float3 subvoxel = float3(uint3::unflatten(p_subvoxel_index, SVO_BRICK_SIZE, SVO_BRICK_SIZE));
+    return (subvoxel + p_subvoxel_position - 0.5) / float(SVO_BRICK_SIZE - 1);
+}
+
+/**
  * @brief An SVO paired with a read-only image of 3x3x3 voxel data bricks.
  * @details Each node or leaf owns the brick at its data index, expanded row-major, x fastest and z slowest, into the
  * image's dimensions divided by SVO_BRICK_SIZE. A brick's texels are sub-voxels of its node or leaf centered at its local

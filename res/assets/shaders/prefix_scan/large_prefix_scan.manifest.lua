@@ -11,15 +11,19 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
--- The default variant scans uint with Add; the segmented one scans SegmentedWrapper<float3x3> with SegmentedPrefix.
+-- The default variant scans uint with Add; the segmented one scans SegmentedWrapper<Counted<float3x3>> with SegmentedPrefix
+-- and CountedPrefix, so that each segment's sums carry its element count.
 local function scan_variants()
     return {
         { name = "default" },
         {
             name = "segmented",
             values = {
-                { name = "WBE_PREFIX_SCAN_TYPE", value = "SegmentedWrapper<float3x3>" },
-                { name = "WBE_PREFIX_SCAN_OPERATION", value = "SegmentedPrefix<float3x3, Add<float3x3>>" },
+                { name = "WBE_PREFIX_SCAN_TYPE", value = "SegmentedWrapper<Counted<float3x3>>" },
+                {
+                    name = "WBE_PREFIX_SCAN_OPERATION",
+                    value = "SegmentedPrefix<Counted<float3x3>, CountedPrefix<float3x3, Add<float3x3>>>",
+                },
             },
         },
     }

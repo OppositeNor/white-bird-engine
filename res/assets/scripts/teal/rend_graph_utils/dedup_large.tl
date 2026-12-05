@@ -27,6 +27,8 @@ local large_prefix_scan = require("rend_graph_utils.large_prefix_scan")
 
 -- One VkDispatchIndirectCommand (3 uint32), the dispatch of the per-key passes.
 local DEDUP_LARGE_DISPATCH_BUFFER_SIZE = 12
+-- The byte size of one 32-bit key, and of one uint mark the default large prefix scan variant scans.
+local DEDUP_LARGE_ELEMENT_SIZE = 4
 
 local record dedup_large
     -- The buffers of a large deduplication to declare: sized to deduplicate up to max_element_count keys, and named for
@@ -34,7 +36,6 @@ local record dedup_large
     record DedupLargeBuffersDesc
         name: string
         max_element_count: integer
-        element_size: integer
     end
 
     -- The graph resources of a large deduplication.
@@ -67,14 +68,18 @@ function dedup_large.buffers(desc: dedup_large.DedupLargeBuffersDesc): dedup_lar
         -- At most every key is unique.
         unique_keys = res.storage_buffer({
             name = member_name(name, "unique_keys"),
-            size = large_prefix_scan.data_buffer_size(max_element_count, desc.element_size),
+            size = large_prefix_scan.data_buffer_size(max_element_count, DEDUP_LARGE_ELEMENT_SIZE),
         }),
         sort = sort_buffers,
         marks = res.storage_buffer({
             name = member_name(name, "marks"),
-            size = large_prefix_scan.data_buffer_size(max_element_count, desc.element_size),
+            size = large_prefix_scan.data_buffer_size(max_element_count, DEDUP_LARGE_ELEMENT_SIZE),
         }),
-        scan = large_prefix_scan.buffers({ name = member_name(name, "mark_scan"), max_element_count = max_element_count, element_size = desc.element_size }),
+        scan = large_prefix_scan.buffers({
+            name = member_name(name, "mark_scan"),
+            max_element_count = max_element_count,
+            element_size = DEDUP_LARGE_ELEMENT_SIZE,
+        }),
         dispatch = res.buffer({
             name = member_name(name, "dedup_dispatch"),
             usage = "buffer_indirect",

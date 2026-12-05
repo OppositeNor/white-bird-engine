@@ -36,4 +36,34 @@ return {
         src = "assets/shaders/svogi/svogi_kernel.slang",
         kernel = "propagate_svogi_occupancy",
     },
+    {
+        id = "svogi_radiance_clear",
+        source_type = "shader",
+        src = "assets/shaders/svogi/svogi_kernel.slang",
+        kernel = "clear_svogi_leaf_radiance",
+    },
+    {
+        id = "svogi_radiance_gather",
+        source_type = "shader",
+        src = "assets/shaders/svogi/svogi_kernel.slang",
+        kernel = "gather_svogi_radiance",
+    },
+    {
+        id = "svogi_radiance_reduced_write",
+        source_type = "shader",
+        src = "assets/shaders/svogi/svogi_kernel.slang",
+        kernel = "write_svogi_reduced_radiance",
+    },
+    {
+        id = "svogi_radiance_leaf_parent_injection",
+        source_type = "shader",
+        src = "assets/shaders/svogi/svogi_kernel.slang",
+        kernel = "inject_svogi_leaf_parent_radiance",
+    },
+    {
+        id = "svogi_radiance_propagation",
+        source_type = "shader",
+        src = "assets/shaders/svogi/svogi_kernel.slang",
+        kernel = "propagate_svogi_radiance",
+    },
 }

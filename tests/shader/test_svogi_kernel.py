@@ -17,15 +17,17 @@ import numpy as np
 import pytest
 import slangpy as spy
 
-from test_svo_common import (LEAF_DTYPE, STATE_BIT_OFFSET, STATE_LEAF, StaticSVO, Voxel, build_static_svo, make_buffer,
-    random_voxels)
+from test_large_prefix_scan import run_large_prefix_scan, segmented_counted_float3x3_element
+from test_svo_common import (LEAF_DTYPE, STATE_BIT_OFFSET, STATE_LEAF, StaticSVO, Voxel, build_static_svo,
+    make_buffer, random_voxels, read_buffer, voxel_prefix)
 from test_svogi_utils import (UNWRITTEN, add_unallocated_leaf_block, injection_leaves, make_static_tree_info,
-    occupancy_count, read_occupancy_buffer, supersede_leaf_block)
+    occupancy_count, pack_radiance, read_occupancy_buffer, supersede_leaf_block, unpack_radiance)
 
 
 RANDOM_SEED = 20261124
 
 KernelFunctionLoader = Callable[[str, str, dict[str, str | int]], spy.ComputeKernel]
+KernelLoader = Callable[[str, dict[str, str | int]], spy.ComputeKernel]
 
 KERNEL_SOURCE = "svogi/svogi_kernel.slang"
 # The workgroup size of inject_svo_occupancy().
@@ -115,6 +117,10 @@ SUBVOXEL_COUNT = 27
 # Words of one GPU vector element: a (key, entry) pair, and a SegmentedWrapper<float3x3> (9 floats and a break).
 INDEX_WORDS = 2
 STAGED_WORDS = 10
+# The words of one SegmentedWrapper<Counted<float3x3>> element of the radiance scan buffer: the matrix, the count, and
+# the break.
+SCAN_WORDS = 11
+SCAN_COUNT_WORD = 9
 GPU_VECTOR_HEADER_WORDS = 4
 SENTINEL = 0xFFFFFFFF
 # The flux of the light inside the SVO; powers of two, so the radiance rows are exact multiples of one another.
@@ -226,11 +232,12 @@ def test_inject_svogi_radiance_appends_each_located_sample(device: spy.Device,
     # Staged entries start unsegmented.
     np.testing.assert_array_equal(radiance[:, 9], 0)
     rows = np.ascontiguousarray(radiance[:, :9]).view(np.float32).reshape(-1, 3, 3)
-    # Row c is the sub-voxel position scaled by the flux's channel c.
-    subvoxel_positions = rows[:, 2] / np.float32(INSIDE_FLUX[2])
-    np.testing.assert_array_equal(rows[:, 0], subvoxel_positions * np.float32(INSIDE_FLUX[0]))
-    np.testing.assert_array_equal(rows[:, 1], subvoxel_positions * np.float32(INSIDE_FLUX[1]))
-    # Each key names an occupied leaf's sub-voxel; with the position in that sub-voxel it rebuilds the world position,
+    # Row c is the position in the sample's leaf scaled by the flux's channel c.
+    leaf_positions = rows[:, 2] / np.float32(INSIDE_FLUX[2])
+    np.testing.assert_array_equal(rows[:, 0], leaf_positions * np.float32(INSIDE_FLUX[0]))
+    np.testing.assert_array_equal(rows[:, 1], leaf_positions * np.float32(INSIDE_FLUX[1]))
+    assert np.all((leaf_positions >= -1e-6) & (leaf_positions < 1.0 + 1e-6))
+    # Each key names an occupied leaf's sub-voxel, which holds the position; with the leaf it rebuilds the world position,
     # which lies at the light's range times the shadow depth from the light.
     leaves = tree.leaf_array()
     voxel_of_data_index = {int(leaves[leaf]["data_index"]): voxel for voxel, leaf in tree.leaf_of_voxel.items()}
@@ -238,8 +245,7 @@ def test_inject_svogi_radiance_appends_each_located_sample(device: spy.Device,
     assert set(int(key) // SUBVOXEL_COUNT for key in keys) <= set(voxel_of_data_index)
     subvoxel_indices = keys % SUBVOXEL_COUNT
     subvoxels = np.stack([subvoxel_indices % 3, subvoxel_indices // 3 % 3, subvoxel_indices // 9], axis=1)
-    leaf_positions = (subvoxels + subvoxel_positions - 0.5) / 2.0
-    assert np.all((leaf_positions >= -1e-6) & (leaf_positions < 1.0 + 1e-6))
+    np.testing.assert_array_equal(np.minimum((leaf_positions * 2.0 + 0.5).astype(np.int64), 2), subvoxels)
     voxel_coordinates = np.array([voxel_of_data_index[int(key) // SUBVOXEL_COUNT] for key in keys], dtype=np.float32)
     leaf_width = RADIANCE_SVO_WIDTH / (1 << RADIANCE_MAX_DEPTH)
     world_positions = (voxel_coordinates + leaf_positions) * leaf_width
@@ -294,3 +300,181 @@ def test_prepare_svogi_radiance_sort_writes_the_local_sort_count(device: spy.Dev
     count, pairs = read_gpu_vector(keys, INDEX_WORDS)
     assert count == pair_count
     np.testing.assert_array_equal(pairs, SENTINEL)
+
+
+# The workgroup size of the radiance gather and write, and of the leaf radiance clear and leaf parent injection.
+RADIANCE_PAIR_WORKGROUP_SIZE = 256
+# The words of one SVOGIPackedRadiance of the reduced radiance buffer, one packed row each, and the word of an element
+# no kernel writes.
+REDUCED_WORDS = 3
+UNWRITTEN_REDUCED_WORD = 0xFFFFFFFF
+
+
+def check_reduced_layout(kernel: spy.ComputeKernel) -> None:
+    """Check that a kernel's reduced radiance buffer has elements of REDUCED_WORDS words."""
+    layout = next(parameter for parameter in kernel.program.layout.parameters if parameter.name == "reduced_radiance")
+    assert layout.type_layout.element_type_layout.stride == REDUCED_WORDS * 4
+
+
+def random_symmetric_radiance(rng: np.random.Generator, count: int) -> np.ndarray:
+    """
+    count symmetric float3x3 radiance matrices of quarter-integer entries, so that their float sums are exact and the
+    result does not depend on whether the buffers store them row or column major.
+    """
+    values = rng.integers(0, 64, (count, 3, 3)).astype(np.float32) / np.float32(4.0)
+    return (values + values.transpose(0, 2, 1)).astype(np.float32)
+
+
+def make_reduced_radiance(device: spy.Device, words: np.ndarray) -> spy.Buffer:
+    """A reduced radiance buffer of the (count, 3) packed words."""
+    return make_buffer(device, words.astype(np.uint32))
+
+
+def unwritten_radiance(count: int) -> np.ndarray:
+    return np.full((count, REDUCED_WORDS), UNWRITTEN_REDUCED_WORD, dtype=np.uint32)
+
+
+def read_reduced_radiance(buffer: spy.Buffer, count: int) -> np.ndarray:
+    """The (count, 3) packed words of the first count elements of a reduced radiance buffer."""
+    return read_buffer(buffer, np.uint32).reshape(-1, REDUCED_WORDS)[:count]
+
+
+def assert_packed_radiance_close(words: np.ndarray, expected: np.ndarray) -> None:
+    """
+    Check that the (count, 3) packed words unpack to the (count, 3, 3) expected radiance within half a mantissa step of
+    each row, at most 1/127 of the row's largest magnitude, with a margin for the inexact float division of averages.
+    """
+    unpacked = unpack_radiance(words)
+    bound = np.max(np.abs(expected), axis=2, keepdims=True) / np.float32(127.0) * np.float32(1.0 + 1e-5)
+    assert np.all(np.abs(unpacked - expected) <= bound)
+
+
+def run_radiance_reduction(device: spy.Device, load_kernel: KernelLoader, load_kernel_function: KernelFunctionLoader,
+        sorted_keys: np.ndarray, staged: np.ndarray, reduced: np.ndarray, capacity: int) -> tuple[int, np.ndarray]:
+    """
+    Gather staged (count, 3, 3) through the sorted (key, entry) pairs, scan the segments, and write the reduced radiance
+    over the packed words reduced, as the radiance reduction does after its leaf clear, with a dispatch for capacity
+    pairs; return the scanned count and the packed reduced radiance.
+    """
+    keys = make_gpu_vector(device, INDEX_WORDS, len(sorted_keys), capacity)
+    key_words = keys.to_numpy().view(np.uint32).copy()
+    key_words[GPU_VECTOR_HEADER_WORDS:GPU_VECTOR_HEADER_WORDS + sorted_keys.size] = sorted_keys.ravel()
+    keys.copy_from_numpy(key_words)
+    staged_buffer = make_gpu_vector(device, STAGED_WORDS, len(staged), max(len(staged), 1))
+    staged_words = staged_buffer.to_numpy().view(np.uint32).copy()
+    elements = np.zeros((len(staged), STAGED_WORDS), dtype=np.uint32)
+    elements[:, :9] = staged.reshape(-1, 9).view(np.uint32)
+    staged_words[GPU_VECTOR_HEADER_WORDS:GPU_VECTOR_HEADER_WORDS + elements.size] = elements.ravel()
+    staged_buffer.copy_from_numpy(staged_words)
+    # The scan buffer starts with a stale count, which the gather overwrites.
+    scan_buffer = make_gpu_vector(device, SCAN_WORDS, capacity, capacity)
+    thread_count = -(-capacity // RADIANCE_PAIR_WORKGROUP_SIZE) * RADIANCE_PAIR_WORKGROUP_SIZE
+    load_kernel_function(KERNEL_SOURCE, "gather_svogi_radiance", {}).dispatch(thread_count=[thread_count, 1, 1], vars={
+        "keys": keys, "staged_buffer": staged_buffer, "scan_buffer": scan_buffer, "frame_slot": 0})
+    scanned_count, gathered = read_gpu_vector(scan_buffer, SCAN_WORDS)
+    # Every gathered sample counts once.
+    np.testing.assert_array_equal(gathered[:scanned_count, SCAN_COUNT_WORD], 1)
+    run_large_prefix_scan(device, load_kernel, scan_buffer, scanned_count, segmented_counted_float3x3_element(0.0))
+    write = load_kernel_function(KERNEL_SOURCE, "write_svogi_reduced_radiance", {})
+    check_reduced_layout(write)
+    reduced_buffer = make_reduced_radiance(device, reduced)
+    write.dispatch(thread_count=[thread_count, 1, 1],
+        vars={"keys": keys, "scan_buffer": scan_buffer, "reduced_radiance": reduced_buffer, "frame_slot": 0})
+    return scanned_count, read_reduced_radiance(reduced_buffer, len(reduced))
+
+
+@pytest.mark.parametrize("pair_count", [0, 1, 700])
+def test_svogi_radiance_reduction_averages_each_data_index(device: spy.Device, load_kernel: KernelLoader,
+        load_kernel_function: KernelFunctionLoader, rng: np.random.Generator, pair_count: int) -> None:
+    # Samples of a few data indices, across sub-voxels of each, so that segments span the scan's 256-element blocks and
+    # differing sub-voxels of one data index are averaged together.
+    data_index_count = 40
+    data_indices = rng.choice(np.arange(3, 3 + data_index_count * 2, 2), pair_count)
+    keys = (data_indices * SUBVOXEL_COUNT + rng.integers(0, SUBVOXEL_COUNT, pair_count)).astype(np.uint32)
+    entries = rng.permutation(pair_count).astype(np.uint32)
+    staged = random_symmetric_radiance(rng, pair_count)
+    order = np.argsort(keys, kind="stable")
+    sorted_keys = np.stack([keys[order], entries[order]], axis=1)
+    element_count = 3 + data_index_count * 2 + 4
+    scanned_count, result = run_radiance_reduction(device, load_kernel, load_kernel_function, sorted_keys, staged,
+        unwritten_radiance(element_count), pair_count + 13)
+    assert scanned_count == pair_count
+    # Only the data indices with samples are written, each with the average of its samples packed once.
+    written = np.unique(data_indices)
+    unwritten = np.setdiff1d(np.arange(element_count), written)
+    np.testing.assert_array_equal(result[unwritten], unwritten_radiance(len(unwritten)))
+    averages = np.array([staged[entries[data_indices == data_index]].mean(axis=0) for data_index in written],
+        dtype=np.float32).reshape(-1, 3, 3)
+    assert_packed_radiance_close(result[written], averages)
+
+
+def leaf_radiance_tree(rng: np.random.Generator, max_depth: int) -> tuple[StaticSVO, list[Voxel], np.ndarray,
+        np.ndarray, dict[str, object]]:
+    """A static SVO of random voxels, its nodes and its leaves, data indexed after the nodes, and its SVOInfo."""
+    voxels = random_voxels(rng, 40, max_depth)
+    tree = build_static_svo(voxels, max_depth)
+    nodes = tree.node_array()
+    leaves = injection_leaves(tree, np.zeros(0, dtype=LEAF_DTYPE), len(nodes))
+    return tree, voxels, nodes, leaves, svo_info(make_static_tree_info(tree))
+
+
+def test_clear_svogi_leaf_radiance_zeroes_occupied_leaves(device: spy.Device,
+        load_kernel_function: KernelFunctionLoader, rng: np.random.Generator) -> None:
+    tree, _, nodes, leaves, info = leaf_radiance_tree(rng, 3)
+    element_count = len(nodes) + len(leaves)
+    clear = load_kernel_function(KERNEL_SOURCE, "clear_svogi_leaf_radiance", {})
+    check_reduced_layout(clear)
+    reduced = make_reduced_radiance(device, unwritten_radiance(element_count))
+    clear.dispatch(
+        thread_count=[-(-len(leaves) // RADIANCE_PAIR_WORKGROUP_SIZE) * RADIANCE_PAIR_WORKGROUP_SIZE, 1, 1], vars={
+        "svo_info": info, "tree_nodes": make_buffer(device, nodes), "tree_leaves": make_buffer(device, leaves),
+        "reduced_radiance": reduced, "frame_slot": 0})
+    expected = unwritten_radiance(element_count)
+    for leaf_index in tree.leaf_of_voxel.values():
+        expected[leaves[leaf_index]["data_index"]] = 0
+    np.testing.assert_array_equal(read_reduced_radiance(reduced, element_count), expected)
+
+
+@pytest.mark.parametrize("max_depth", [3, 4])
+def test_svogi_radiance_propagation_averages_the_children_below(device: spy.Device,
+        load_kernel_function: KernelFunctionLoader, rng: np.random.Generator, max_depth: int) -> None:
+    tree, voxels, nodes, leaves, info = leaf_radiance_tree(rng, max_depth)
+    element_count = len(nodes) + len(leaves)
+    leaf_radiance = pack_radiance(random_symmetric_radiance(rng, len(voxels)))
+    initial = unwritten_radiance(element_count)
+    for voxel, radiance in zip(voxels, leaf_radiance):
+        initial[leaves[tree.leaf_of_voxel[voxel]]["data_index"]] = radiance
+    leaf_parent_injection = load_kernel_function(KERNEL_SOURCE, "inject_svogi_leaf_parent_radiance", {})
+    check_reduced_layout(leaf_parent_injection)
+    reduced = make_reduced_radiance(device, initial)
+    buffers = {"svo_info": info, "tree_nodes": make_buffer(device, nodes), "tree_leaves": make_buffer(device, leaves),
+        "reduced_radiance": reduced, "frame_slot": 0}
+    block_count = -(-len(leaves) // 8)
+    leaf_parent_injection.dispatch(
+        thread_count=[-(-block_count // RADIANCE_PAIR_WORKGROUP_SIZE) * RADIANCE_PAIR_WORKGROUP_SIZE, 1, 1],
+        vars=buffers)
+    propagation = load_kernel_function(KERNEL_SOURCE, "propagate_svogi_radiance", {})
+    for child_depth in range(max_depth - 1, 1, -1):
+        propagation.dispatch(thread_count=[-(-len(nodes) // 8), 1, 1], vars={**buffers, "child_depth": child_depth})
+    result = read_reduced_radiance(reduced, element_count)
+    # Every node with children holds the average of its children's unpacked radiance, as the GPU wrote them, packed once:
+    # the occupied leaves of a leaves' parent, and the nodes with children of every further level. The leaves are kept.
+    data_index_of: dict[tuple[int, Voxel], int] = {
+        (max_depth, voxel): int(leaves[tree.leaf_of_voxel[voxel]]["data_index"]) for voxel in voxels}
+    # The nodes with children are those on a voxel's path; the tree also holds their empty siblings.
+    for voxel in voxels:
+        for depth in range(1, max_depth):
+            prefix = voxel_prefix(voxel, depth, max_depth)
+            data_index_of[(depth, prefix)] = int(nodes[tree.node_of_prefix[(depth, prefix)]]["data_index"])
+    children: dict[tuple[int, Voxel], list[int]] = {}
+    for (depth, prefix), data_index in data_index_of.items():
+        if depth > 1:
+            parent = (depth - 1, (prefix[0] >> 1, prefix[1] >> 1, prefix[2] >> 1))
+            children.setdefault(parent, []).append(data_index)
+    parents = sorted(children)
+    parent_indices = np.array([data_index_of[parent] for parent in parents], dtype=np.int64)
+    averages = np.array([unpack_radiance(result[children[parent]]).mean(axis=0) for parent in parents],
+        dtype=np.float32).reshape(-1, 3, 3)
+    assert_packed_radiance_close(result[parent_indices], averages)
+    kept = np.setdiff1d(np.arange(element_count), parent_indices)
+    np.testing.assert_array_equal(result[kept], initial[kept])

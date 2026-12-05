@@ -16,16 +16,29 @@
 -- atomic-publication ("atomic") and pass-publication ("pass_published") implementations. After each frame's construction
 -- the occupancy injection writes the tree's occupancy, which propagates up to the root's sectors, and the radiance
 -- injection stages the reflective shadow maps' flux, unreduced, as one entry per sample and light in the leaf it falls
--- in. The radiance injection binds the target's reflective-shadow-map slots, so the including recipe orders it after the
--- lights' shadow passes through edges to the subgraph. The module registers its pipelines; the application owns
+-- in. The radiance reduction averages each leaf's samples into the reduced radiance, and every parent averages its
+-- children's up to the root's sectors. The radiance injection binds the target's reflective-shadow-map slots, so the including recipe orders it after
+-- the lights' shadow passes through edges to the subgraph. The module registers its pipelines; the application owns
 -- the SVO buffers with initial contents or state both deferred graphs share, which every graph imports by the names the
 -- shaders reflect, and the module declares the scratch buffers each frame rewrites before reading. See ISVORendFeature in
 -- tests/executable/function/render/deferred_test/i_svo_rend_feature.hh.
 local sort = require("rend_graph_utils.sort")
+local large_prefix_scan = require("rend_graph_utils.large_prefix_scan")
+local math_utils = require("utils.math")
+
+local ceil_div = math_utils.ceil_div
 
 -- Must match WBE_GPU_VECTOR_HEADER_BYTE_SIZE in gpu_vector.slang, and the byte size of a uint2 (key, entry) radiance pair.
 local GPU_VECTOR_HEADER_SIZE = 16
 local RADIANCE_INDEX_SIZE = 8
+-- The std430 stride of SegmentedWrapper<Counted<float3x3>>, the element of the radiance scan's sections buffer: the
+-- 48-byte matrix and the count padded to 64 bytes, and the segment flag padded to 80.
+local RADIANCE_SCAN_SECTION_ELEMENT_SIZE = 80
+-- The workgroup size of the radiance gather and write, one invocation per pair, in svogi_kernel.slang.
+local RADIANCE_PAIR_WORKGROUP_SIZE = 256
+-- The leaves of one sibling block. The leaf parent radiance injection runs one invocation per block where the occupancy
+-- injection runs one per leaf, in workgroups of the same size, so it needs this many times fewer workgroups.
+local LEAVES_PER_BLOCK = 8
 
 local type wbe = require("wbe")
 local type voxel = require("rend_graph_utils.features.voxel")
@@ -62,6 +75,8 @@ local record Tasks
     debug_draw: task.Task
     pre_deferred_debug_draw: task.Task
     radiance_sort: task.Task
+    radiance_reduction: task.Task
+    radiance_propagation: task.Task
 end
 
 -- The subgraph under construction, shared by the build steps.
@@ -112,14 +127,15 @@ local function create_buffers(parameters: wbe.SVORecipeParams): {string:res.Reso
     scratch("svo_pre_deferred_debug_info_buffer", sizes.pre_deferred_debug_info)
     scratch("svo_pre_deferred_debug_list_buffer", sizes.pre_deferred_debug_list)
     -- The SVOGI injection rewrites these every frame: the occupancy of every occupied leaf and every node with children,
-    -- and the radiance entries after the count reset.
+    -- and the radiance entries after the count reset. The reduction gathers the staged entries in sorted order into the
+    -- scan buffer, which holds as many, and rewrites the reduced radiance of every occupied leaf and every node with
+    -- children, indexed by data index like the occupancy. A scan element, SegmentedWrapper<Counted<float3x3>>, packs into
+    -- 44 bytes of the GPU vector, within the room the staged buffer's size gives each entry.
     scratch("svogi_occupancy_buffer", sizes.occupancy)
     scratch("svogi_radiance_staged_buffer", sizes.radiance_staged)
-    -- TODO(4): Declare the reduced radiance buffer here (one radiance value, and optionally a sample count, per leaf
-    -- subvoxel, indexed by data index like svogi_occupancy_buffer), plus the sort and scan scratch buffers from
-    -- sort.radix_sort_buffers() and large_prefix_scan.buffers(). Add their sizes to SVORecipeParams.buffer_sizes.
-    -- The post-construction view's node list, rewritten each frame at a node depth before the draw reads it.
+    scratch("svogi_radiance_scan_buffer", sizes.radiance_staged)
     scratch("svo_reduced_radiance_buffer", sizes.reduced_radiance)
+    -- The post-construction view's node list, rewritten each frame at a node depth before the draw reads it.
     scratch("svo_debug_draw_node_list", sizes.debug_draw_node_list)
     return buffers
 end
@@ -176,6 +192,11 @@ local function make_compute_pipelines(parameters: wbe.SVORecipeParams): {string:
         occupancy_propagation = res.compute_pipeline_of("svogi_occupancy_propagation"),
         radiance_injection = res.compute_pipeline_of("svogi_radiance_injection"),
         radiance_sort_prepare = res.compute_pipeline_of("svogi_radiance_sort_prepare"),
+        radiance_clear = res.compute_pipeline_of("svogi_radiance_clear"),
+        radiance_gather = res.compute_pipeline_of("svogi_radiance_gather"),
+        radiance_reduced_write = res.compute_pipeline_of("svogi_radiance_reduced_write"),
+        radiance_leaf_parent_injection = res.compute_pipeline_of("svogi_radiance_leaf_parent_injection"),
+        radiance_propagation = res.compute_pipeline_of("svogi_radiance_propagation"),
     }
 end
 
@@ -338,7 +359,9 @@ end
 
 -- SVOGI injection into the completed tree. The occupancy injection writes the leaves and their parents; propagation then
 -- writes one level further up per dispatch, from the parents of the leaves' parents to the root's sectors. The radiance
--- injection stages the reflective shadow maps' flux after the radiance index reset.
+-- injection stages the reflective shadow maps' flux after the radiance index reset, the sort groups the staged entries
+-- by key, the reduction averages each leaf's entries into its reduced radiance, and the radiance propagation averages the
+-- children up the tree as the occupancy propagation does.
 local function add_svogi_injection(builder: Builder)
     local parameters = builder.parameters
     local buffers = builder.buffers
@@ -411,21 +434,79 @@ local function add_svogi_injection(builder: Builder)
     local radiance_sort_params: task.RTParamsRunComputePipelinesSequentialVK =
         { dispatches = radiance_sort_dispatches, queue_family = "compute_1" }
     tasks.radiance_sort = task.compute_sequential(radiance_sort_params, { name = "sort_svogi_radiance" })
-    -- TODO(4): After the sort, add the reduction tasks:
-    --   a. A compute pass that gathers svogi_radiance_staged_buffer through the sorted indices and sets each entry's
-    --      `break` to 1 where its key differs from the previous key (and on the first entry).
-    --   b. A segmented inclusive scan with SegmentedPrefix<float3x3, Add<float3x3>> (needs TODO(3)).
-    --   c. A compute pass that writes each segment's last element (the next key differs, or it is the last entry) into
-    --      the reduced radiance buffer at key / 27, subvoxel key % 27. Divide by the segment length for an average.
-    -- TODO(5): Then propagate the reduced radiance up the tree, one depth per dispatch, mirroring
-    -- tasks.occupancy_propagation above (a graph.compute_sequential over child_depth = max_depth - 1 down to 2).
+    -- The reduction clears every occupied leaf, which no entry may reach, gathers the staged radiance in sorted order with
+    -- a count of 1 and a break where the data index (key / 27) changes, scans each data index's segment, summing the
+    -- radiance and the counts, and writes each segment's average, its last element's sum divided by its count, to the
+    -- data index. The gather writes the scan buffer's count before the scan reads it.
+    local max_pair_count = (parameters.buffer_sizes.radiance_index - GPU_VECTOR_HEADER_SIZE) // RADIANCE_INDEX_SIZE
+    local pair_group_count = math.max(ceil_div(max_pair_count, RADIANCE_PAIR_WORKGROUP_SIZE), 1)
+    local radiance_scan_buffers = large_prefix_scan.buffers({
+        name = "svogi_radiance_scan",
+        max_element_count = max_pair_count,
+        element_size = RADIANCE_SCAN_SECTION_ELEMENT_SIZE,
+    })
+    local reduction_bindings = bind_named(builder, OCCUPANCY)
+    reduction_bindings.reduced_radiance = buffers.svo_reduced_radiance_buffer
+    local reduction_dispatches: {task.RTParamsComputeDispatchVK} = {
+        {
+            pipeline = pipelines.radiance_clear,
+            group_count_x = parameters.occupancy_injection_group_count_x,
+            group_count_y = parameters.occupancy_injection_group_count_y,
+        },
+        {
+            pipeline = pipelines.radiance_gather,
+            group_count_x = pair_group_count,
+            bindings = {
+                keys = buffers.svogi_radiance_index_buffer,
+                staged_buffer = buffers.svogi_radiance_staged_buffer,
+                scan_buffer = buffers.svogi_radiance_scan_buffer,
+            },
+        },
+    }
+    for _, dispatch in ipairs(large_prefix_scan.dispatches(buffers.svogi_radiance_scan_buffer, radiance_scan_buffers,
+        "segmented")) do
+        reduction_dispatches[#reduction_dispatches + 1] = dispatch
+    end
+    reduction_dispatches[#reduction_dispatches + 1] = {
+        pipeline = pipelines.radiance_reduced_write,
+        group_count_x = pair_group_count,
+        bindings = { keys = buffers.svogi_radiance_index_buffer, scan_buffer = buffers.svogi_radiance_scan_buffer },
+    }
+    local reduction_params: task.RTParamsRunComputePipelinesSequentialVK =
+        { dispatches = reduction_dispatches, queue_family = "compute_1" }
+    tasks.radiance_reduction = task.compute_sequential(reduction_params, {
+        name = "reduce_svogi_radiance",
+        bindings = reduction_bindings,
+    })
+    -- The leaves' parents average their occupied leaves, one invocation per leaf block over the occupancy injection's rows,
+    -- and every further level its children with children, as the occupancy propagation does.
+    local radiance_propagation_dispatches: {task.RTParamsComputeDispatchVK} = {
+        {
+            pipeline = pipelines.radiance_leaf_parent_injection,
+            group_count_x = ceil_div(parameters.occupancy_injection_group_count_x, LEAVES_PER_BLOCK),
+            group_count_y = parameters.occupancy_injection_group_count_y,
+        },
+    }
+    for child_depth = parameters.max_depth - 1, 2, -1 do
+        radiance_propagation_dispatches[#radiance_propagation_dispatches + 1] = {
+            pipeline = pipelines.radiance_propagation,
+            group_count_x = parameters.occupancy_propagation_group_count,
+            push_constants = { child_depth = child_depth },
+        }
+    end
+    local radiance_propagation_params: task.RTParamsRunComputePipelinesSequentialVK =
+        { dispatches = radiance_propagation_dispatches, queue_family = "compute_1" }
+    tasks.radiance_propagation = task.compute_sequential(radiance_propagation_params, {
+        name = "propagate_svogi_radiance",
+        bindings = reduction_bindings,
+    })
 end
 
 -- The debug views: the post-construction tree, drawn by the post-SVO-build and occupancy views, and the pre-deferred
 -- propagation view.
 -- TODO(9): Add a radiance debug view next to the occupancy one (svo_debug_draw_*_occupancy_pipeline in svo/svo.manifest.lua and
--- the occupancy branches of the debug-draw multiplexer below), coloring nodes by their reduced or propagated radiance,
--- to check TODO(4) and TODO(5) before cone tracing depends on them.
+-- the occupancy branches of the debug-draw multiplexer below), coloring nodes by their reduced or propagated radiance
+-- (svo_reduced_radiance_buffer), to check them before cone tracing depends on them.
 local function add_debug_views(builder: Builder)
     local buffers = builder.buffers
     local pipelines = builder.graphics_pipelines
@@ -485,10 +566,8 @@ end
 local function connect_tasks(builder: Builder)
     local buffers = builder.buffers
     local tasks = builder.tasks
-    -- TODO(6): Append the reduction and radiance propagation tasks from TODO(4) and TODO(5) to `injection`, chain the new
-    -- buffers through them (as svogi_occupancy_buffer and svogi_radiance_index_buffer are chained below), and list the tasks
-    -- in the subgraph's task sequence in voxel_svo.subgraph().
-    local injection = { tasks.occupancy_injection, tasks.occupancy_propagation, tasks.radiance_injection }
+    local injection = { tasks.occupancy_injection, tasks.occupancy_propagation, tasks.radiance_injection,
+        tasks.radiance_reduction, tasks.radiance_propagation }
     -- The static rasterization, then the static deferred construction and the dynamic rasterization, which the publication
     -- passes follow.
     local static_rasterization = { tasks.reset, tasks.build, tasks.build_double_sided }
@@ -526,7 +605,10 @@ local function connect_tasks(builder: Builder)
         { tasks.setup_debug_draw, tasks.find_debug_draw_nodes, tasks.debug_draw })
     -- The occupancy view reads the propagated occupancy.
     graph.chain(buffers.svogi_occupancy_buffer, { tasks.occupancy_injection, tasks.occupancy_propagation, tasks.debug_draw })
-    graph.chain(buffers.svogi_radiance_index_buffer, { tasks.reset_radiance_index, tasks.radiance_injection, tasks.radiance_sort })
+    graph.chain(buffers.svogi_radiance_index_buffer,
+        { tasks.reset_radiance_index, tasks.radiance_injection, tasks.radiance_sort, tasks.radiance_reduction })
+    graph.chain(buffers.svogi_radiance_staged_buffer, { tasks.radiance_injection, tasks.radiance_reduction })
+    graph.chain(buffers.svo_reduced_radiance_buffer, { tasks.radiance_reduction, tasks.radiance_propagation })
     -- The overlays draw in this order.
     graph.chain({ builder.color, builder.depth }, { tasks.debug_draw, tasks.pre_deferred_debug_draw })
 end
@@ -578,6 +660,8 @@ function voxel_svo.subgraph(name: string, parameters: wbe.SVORecipeParams, targe
                 tasks.reset_radiance_index,
                 tasks.radiance_injection,
                 tasks.radiance_sort,
+                tasks.radiance_reduction,
+                tasks.radiance_propagation,
                 tasks.setup_debug_draw,
                 tasks.find_debug_draw_nodes,
                 tasks.debug_draw,

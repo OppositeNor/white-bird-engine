@@ -97,8 +97,8 @@ groupshared uint inject_svogi_radiance_global_index_start;
 /**
  * @brief Inject the flux of every spot light's reflective shadow-map texel into the leaf sub-voxel it lies in.
  * @details Each invocation reads one texel of every spot light, at its z-ordered position in the 16x16 workgroup. The flux
- * is treated as small virtual point lights. The workgroup stages its samples in groupshared memory, reserves one range of
- * the global index and staged buffers, and writes them there.
+ * is treated as small virtual point lights at their positions in their leaves' unit cubes. The workgroup stages its
+ * samples in groupshared memory, reserves one range of the global index and staged buffers, and writes them there.
  * @param p_group_id The workgroup of the invocation.
  * @param p_group_thread_id The invocation's position in its workgroup.
  * @param p_svo_info Spatial configuration of the SVO.
@@ -148,9 +148,11 @@ void inject_svogi_radiance(uint3 p_group_id : SV_GroupID, uint3 p_group_thread_i
         float3 color = spot_light.rsm_flux.Load(int3(int2(texel), 0)).rgb;
         uint index;
         InterlockedAdd(inject_svogi_radiance_buffer_tracker, 1, index);
-        // We treat the flux as small VPLs. We inject those VPLs into the voxels.
+        // We treat the flux as small VPLs. We inject those VPLs into the voxels, at their positions in their leaves, so
+        // the reduction sums every sample of a leaf in one space.
+        float3 leaf_position = subvoxel_pos_to_svo_pos(key % SVOGI_SUBVOXEL_COUNT, subvoxel_position);
         inject_svogi_radiance_local_index_buffer[index] = uint2(key, index);
-        inject_svogi_radiance_local_staged_buffer[index] = make_svogi_subvoxel_radiance(subvoxel_position, color);
+        inject_svogi_radiance_local_staged_buffer[index] = make_svogi_subvoxel_radiance(leaf_position, color);
     }
     GroupMemoryBarrierWithGroupSync();
     if (all(p_group_thread_id.xy == uint2(0, 0))) {
@@ -190,21 +192,153 @@ void prepare_svogi_radiance_sort([wbe::bind("keys")] RWByteAddressBuffer p_keys,
     keys.set_header(WBE_RADIX_SORT_LOCAL_SORT_NUM_INDEX, radix_sort_local_sort_num(keys.size()));
 }
 
+/**
+ * @brief Clear the reduced radiance of every occupied leaf, one invocation per leaf, with clear_svo_leaf_radiance().
+ * @details Dispatched as inject_svo_occupancy() is, as a 2D grid of workgroups flattened row by row, before
+ * write_svogi_reduced_radiance().
+ * @param p_group_id The workgroup of the invocation in the 2D dispatch grid.
+ * @param p_group_thread_id The invocation's index in its workgroup.
+ * @param p_svo_info Spatial configuration of the SVO.
+ * @param p_tree_nodes The SVO's nodes.
+ * @param p_tree_leaves The SVO's leaves.
+ * @param p_reduced_radiance The packed reduced radiance buffer, indexed by data index.
+ * @param p_frame_slot Renderer frame slot receiving shader-debug errors.
+ */
 [wbe::kernel(256)]
-void radiance_duplication_mark(uint3 p_group_id : SV_GroupID, uint3 p_group_thread_id : SV_GroupThreadID,
-                               [wbe::bind("staged_buffer", "write")] RWByteAddressBuffer p_staged_buffer,
+void clear_svogi_leaf_radiance(uint2 p_group_id : SV_GroupID, uint p_group_thread_id : SV_GroupThreadID,
+                               [wbe::bind("svo_info")] ConstantBuffer<SVOInfo> p_svo_info,
+                               [wbe::bind("svo_node_buffer")] StructuredBuffer<SVONode> p_tree_nodes,
+                               [wbe::bind("svo_leaf_buffer")] StructuredBuffer<SVOLeaf> p_tree_leaves,
+                               [wbe::bind("reduced_radiance", "write")] RWStructuredBuffer<SVOGIPackedRadiance> p_reduced_radiance,
                                [wbe::push("frame_slot")] uint p_frame_slot) {
-    GPUVector<SegmentedWrapper<float3x3>> staged_buffer = GPUVector<SegmentedWrapper<float3x3>>(p_staged_buffer, p_frame_slot);
-    uint index = p_group_id.x * 256 + p_group_thread_id.x;
-    if (index > staged_buffer.size()) {
+    uint leaf_index = (p_group_id.y * WorkgroupCount().x + p_group_id.x) * 256 + p_group_thread_id;
+    var svo_radiance = SVOWriteBuffer<SVOGIPackedRadiance>(SVO(p_tree_nodes, p_tree_leaves, p_svo_info, true), p_reduced_radiance);
+    clear_svo_leaf_radiance(svo_radiance, leaf_index, p_frame_slot);
+}
+
+/**
+ * @brief Gather the staged radiance in the sorted order of the radiance pairs and mark where each data index's samples
+ * start, for a segmented scan.
+ * @details Element i of p_scan_buffer receives the staged radiance that sorted pair i names with a count of 1, and a break
+ * of 1 on the first pair and where the pair's data index (key / SVOGI_SUBVOXEL_COUNT) differs from the previous pair's, 0
+ * otherwise; the pairs are sorted by key, so each data index's samples are one segment. The first invocation sets the
+ * size of p_scan_buffer to the pair count. Dispatch one invocation per pair the radiance index buffer has room for; invocations
+ * past the pair count write no element.
+ * @param p_thread_id The invocation's index in the dispatch, which is the index of its pair.
+ * @param p_keys The sorted radiance index buffer, a GPU vector of (key, entry) pairs.
+ * @param p_staged_buffer The staged radiance, a GPU vector indexed by entry.
+ * @param p_scan_buffer Receives the gathered radiance, a GPU vector of SegmentedWrapper<Counted<float3x3>> with room for
+ * every pair.
+ * @param p_frame_slot Renderer frame slot receiving shader-debug errors.
+ */
+[wbe::kernel(256)]
+void gather_svogi_radiance(uint p_thread_id : SV_DispatchThreadID,
+                           [wbe::bind("keys", "read")] RWByteAddressBuffer p_keys,
+                           [wbe::bind("staged_buffer", "read")] RWByteAddressBuffer p_staged_buffer,
+                           [wbe::bind("scan_buffer", "write")] RWByteAddressBuffer p_scan_buffer,
+                           [wbe::push("frame_slot")] uint p_frame_slot) {
+    var keys = GPUVector<uint2>(p_keys, p_frame_slot);
+    var staged_buffer = GPUVector<SegmentedWrapper<float3x3>>(p_staged_buffer, p_frame_slot);
+    var scan_buffer = GPUVector<SegmentedWrapper<Counted<float3x3>>>(p_scan_buffer, p_frame_slot);
+    uint pair_count = keys.size();
+    if (p_thread_id == 0) {
+        scan_buffer.set_size(pair_count);
+    }
+    if (p_thread_id >= pair_count) {
         return;
     }
-    if (index == 0) {
-        staged_buffer.set(0, {float3x3(0.0), false});
+    uint2 pair = keys.get(p_thread_id);
+    uint data_index = pair.x / SVOGI_SUBVOXEL_COUNT;
+    bool starts_segment = p_thread_id == 0 || keys.get(p_thread_id - 1).x / SVOGI_SUBVOXEL_COUNT != data_index;
+    Counted<float3x3> sample = { staged_buffer.get(pair.y).value, 1 };
+    scan_buffer.set(p_thread_id, { sample, starts_segment ? 1 : 0 });
+}
+
+/**
+ * @brief Write the average of every data index's samples to the reduced radiance buffer: the sum of the last element of
+ * its segment after the segmented scan, divided by the element's count of samples.
+ * @details The invocation of the last pair of each data index, where the next pair's data index differs or no pair
+ * follows, writes its scanned element's sum divided by its count to the data index's element; the other invocations
+ * write nothing. Dispatch
+ * as gather_svogi_radiance(), after the segmented inclusive scan of p_scan_buffer and after clear_svogi_leaf_radiance().
+ * @param p_thread_id The invocation's index in the dispatch, which is the index of its pair.
+ * @param p_keys The sorted radiance index buffer, a GPU vector of (key, entry) pairs.
+ * @param p_scan_buffer The gathered radiance after the segmented scan, a GPU vector of
+ * SegmentedWrapper<Counted<float3x3>> parallel to p_keys.
+ * @param p_reduced_radiance Receives the packed reduced radiance, indexed by data index.
+ * @param p_frame_slot Renderer frame slot receiving shader-debug errors.
+ */
+[wbe::kernel(256)]
+void write_svogi_reduced_radiance(uint p_thread_id : SV_DispatchThreadID,
+                                  [wbe::bind("keys", "read")] RWByteAddressBuffer p_keys,
+                                  [wbe::bind("scan_buffer", "read")] RWByteAddressBuffer p_scan_buffer,
+                                  [wbe::bind("reduced_radiance", "write")] RWStructuredBuffer<SVOGIPackedRadiance> p_reduced_radiance,
+                                  [wbe::push("frame_slot")] uint p_frame_slot) {
+    var keys = GPUVector<uint2>(p_keys, p_frame_slot);
+    var scan_buffer = GPUVector<SegmentedWrapper<Counted<float3x3>>>(p_scan_buffer, p_frame_slot);
+    uint pair_count = keys.size();
+    if (p_thread_id >= pair_count) {
         return;
     }
-    let current = staged_buffer.get(index);
-    let previous = staged_buffer.get(index - 1);
-    staged_buffer.set(index, {current.value, any(current.value != previous.value) ? 1 : 0});
+    uint data_index = keys.get(p_thread_id).x / SVOGI_SUBVOXEL_COUNT;
+    if (p_thread_id + 1 < pair_count && keys.get(p_thread_id + 1).x / SVOGI_SUBVOXEL_COUNT == data_index) {
+        return;
+    }
+    uint reduced_count;
+    uint reduced_stride;
+    p_reduced_radiance.GetDimensions(reduced_count, reduced_stride);
+    WBE_SHADER_DEBUG_ASSERT(data_index < reduced_count, ShaderDebugError::SVO_VOXEL_DATA_INDEX_OVERFLOW, p_frame_slot);
+    Counted<float3x3> total = scan_buffer.get(p_thread_id).value;
+    p_reduced_radiance[data_index] = pack_svogi_radiance(total.value / float(total.count));
+}
+
+/**
+ * @brief Inject the radiance of the parent of every block of eight sibling leaves with inject_svo_leaf_parent_radiance(),
+ * one invocation per block.
+ * @details The workgroups are dispatched as a 2D grid, flattened row by row, so the leaf block capacity may need more
+ * workgroups than one dimension guarantees. Dispatch after write_svogi_reduced_radiance().
+ * @param p_group_id The workgroup of the invocation in the 2D dispatch grid.
+ * @param p_group_thread_id The invocation's index in its workgroup.
+ * @param p_svo_info Spatial configuration of the SVO.
+ * @param p_tree_nodes The SVO's nodes.
+ * @param p_tree_leaves The SVO's leaves.
+ * @param p_reduced_radiance The packed reduced radiance buffer, indexed by data index.
+ * @param p_frame_slot Renderer frame slot receiving shader-debug errors.
+ */
+[wbe::kernel(256)]
+void inject_svogi_leaf_parent_radiance(uint2 p_group_id : SV_GroupID, uint p_group_thread_id : SV_GroupThreadID,
+                                       [wbe::bind("svo_info")] ConstantBuffer<SVOInfo> p_svo_info,
+                                       [wbe::bind("svo_node_buffer")] StructuredBuffer<SVONode> p_tree_nodes,
+                                       [wbe::bind("svo_leaf_buffer")] StructuredBuffer<SVOLeaf> p_tree_leaves,
+                                       [wbe::bind("reduced_radiance")] RWStructuredBuffer<SVOGIPackedRadiance> p_reduced_radiance,
+                                       [wbe::push("frame_slot")] uint p_frame_slot) {
+    uint block = (p_group_id.y * WorkgroupCount().x + p_group_id.x) * 256 + p_group_thread_id;
+    var svo_radiance = SVOWriteBuffer<SVOGIPackedRadiance>(SVO(p_tree_nodes, p_tree_leaves, p_svo_info, true), p_reduced_radiance);
+    inject_svo_leaf_parent_radiance(svo_radiance, block * 8, p_frame_slot);
+}
+
+/**
+ * @brief Propagate the radiance one level up the tree, from the nodes at p_child_depth to their parents, with
+ * propagate_svo_radiance().
+ * @details Dispatched as propagate_svogi_occupancy() is, once for each child depth from max_depth - 1 down to 2, after
+ * inject_svogi_leaf_parent_radiance().
+ * @param p_thread_id The invocation's index in the dispatch, which is the index of its block.
+ * @param p_svo_info Spatial configuration of the SVO.
+ * @param p_tree_nodes The SVO's nodes.
+ * @param p_tree_leaves The SVO's leaves.
+ * @param p_reduced_radiance The packed reduced radiance buffer, indexed by data index.
+ * @param p_frame_slot Renderer frame slot receiving shader-debug errors.
+ * @param p_child_depth Depth of the child nodes this dispatch reads; their parents, one level up, are written.
+ */
+[wbe::kernel(64)]
+void propagate_svogi_radiance(uint p_thread_id : SV_DispatchThreadID,
+                              [wbe::bind("svo_info")] ConstantBuffer<SVOInfo> p_svo_info,
+                              [wbe::bind("svo_node_buffer")] StructuredBuffer<SVONode> p_tree_nodes,
+                              [wbe::bind("svo_leaf_buffer")] StructuredBuffer<SVOLeaf> p_tree_leaves,
+                              [wbe::bind("reduced_radiance")] RWStructuredBuffer<SVOGIPackedRadiance> p_reduced_radiance,
+                              [wbe::push("frame_slot")] uint p_frame_slot,
+                              [wbe::push("child_depth")] uint p_child_depth) {
+    var svo_radiance = SVOWriteBuffer<SVOGIPackedRadiance>(SVO(p_tree_nodes, p_tree_leaves, p_svo_info, true), p_reduced_radiance);
+    propagate_svo_radiance(svo_radiance, p_thread_id * 8, p_child_depth, p_frame_slot);
 }
 #endif
