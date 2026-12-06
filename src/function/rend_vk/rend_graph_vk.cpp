@@ -199,15 +199,36 @@ QueueFamilyVK node_queue_family(Ref<RGNode> p_node) {
     return p_node->in_queue;
 }
 
-VkPipelineStageFlags2 shader_stage_scope(QueueFamilyVK p_queue_family) {
+// The shader stages a task reports for a shader access, which must be shader stages its queue runs.
+VkPipelineStageFlags2 shader_stage_scope(const ResAccessVK& p_access, QueueFamilyVK p_queue_family) {
+    constexpr VkPipelineStageFlags2 GRAPHICS_SHADER_STAGES = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+        VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT | VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT |
+        VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    VkPipelineStageFlags2 allowed = VK_PIPELINE_STAGE_2_NONE;
     switch (p_queue_family) {
     case QueueFamilyVK::GRAPHICS:
-        return VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        allowed = GRAPHICS_SHADER_STAGES | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        break;
     case QueueFamilyVK::COMPUTE_1:
     case QueueFamilyVK::COMPUTE_2:
-        return VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        allowed = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        break;
     }
-    throw std::runtime_error("RendGraphVK: unknown queue family.");
+    if (allowed == VK_PIPELINE_STAGE_2_NONE) {
+        throw std::runtime_error("RendGraphVK: unknown queue family.");
+    }
+    if (p_access.shader_stages == VK_PIPELINE_STAGE_2_NONE) {
+        throw std::runtime_error(
+            std::format("RendGraphVK: shader access to resource '{}' reports no shader stage.", p_access.res_id));
+    }
+    if ((p_access.shader_stages & ~allowed) != 0) {
+        throw std::runtime_error(std::format(
+            "RendGraphVK: shader access to resource '{}' reports stages {:#x}, which queue family {} does not run.",
+            p_access.res_id,
+            p_access.shader_stages,
+            std::to_underlying(p_queue_family)));
+    }
+    return p_access.shader_stages;
 }
 
 void ensure_graphics_queue_usage(QueueFamilyVK p_queue_family, RendResUsageVK p_usage) {
@@ -217,21 +238,22 @@ void ensure_graphics_queue_usage(QueueFamilyVK p_queue_family, RendResUsageVK p_
     }
 }
 
-ResourceScopeVK resource_scope(RendResUsageVK p_usage, bool p_write, QueueFamilyVK p_queue_family) {
-    switch (p_usage) {
+ResourceScopeVK resource_scope(const ResAccessVK& p_access, bool p_write, QueueFamilyVK p_queue_family) {
+    const RendResUsageVK usage = p_access.usage;
+    switch (usage) {
     case RendResUsageVK::SAMPLED_IMAGE:
         if (p_write) {
             break;
         }
-        return {.access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, .stage = shader_stage_scope(p_queue_family)};
+        return {.access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, .stage = shader_stage_scope(p_access, p_queue_family)};
     case RendResUsageVK::COLOR_ATTACHMENT:
-        ensure_graphics_queue_usage(p_queue_family, p_usage);
+        ensure_graphics_queue_usage(p_queue_family, usage);
         return {
             .access = p_write ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT,
             .stage = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
         };
     case RendResUsageVK::DEPTH_ATTACHMENT:
-        ensure_graphics_queue_usage(p_queue_family, p_usage);
+        ensure_graphics_queue_usage(p_queue_family, usage);
         return {
             .access = p_write ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT,
             .stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
@@ -239,22 +261,22 @@ ResourceScopeVK resource_scope(RendResUsageVK p_usage, bool p_write, QueueFamily
     case RendResUsageVK::STORAGE_IMAGE:
         return {
             .access = p_write ? VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT : VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-            .stage = shader_stage_scope(p_queue_family),
+            .stage = shader_stage_scope(p_access, p_queue_family),
         };
     case RendResUsageVK::UNIFORM_BUFFER:
         if (p_write) {
             break;
         }
-        return {.access = VK_ACCESS_2_UNIFORM_READ_BIT, .stage = shader_stage_scope(p_queue_family)};
+        return {.access = VK_ACCESS_2_UNIFORM_READ_BIT, .stage = shader_stage_scope(p_access, p_queue_family)};
     case RendResUsageVK::STORAGE_BUFFER:
         return {
             .access = p_write ? VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT : VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-            .stage = shader_stage_scope(p_queue_family),
+            .stage = shader_stage_scope(p_access, p_queue_family),
         };
     case RendResUsageVK::ACCELERATION_STRUCTURE:
         return {
             .access = p_write ? VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR : VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR,
-            .stage = p_write ? VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR : shader_stage_scope(p_queue_family),
+            .stage = p_write ? VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR : shader_stage_scope(p_access, p_queue_family),
         };
     case RendResUsageVK::TRANSFER_SRC:
         if (p_write) {
@@ -277,13 +299,13 @@ ResourceScopeVK resource_scope(RendResUsageVK p_usage, bool p_write, QueueFamily
         if (p_write) {
             break;
         }
-        ensure_graphics_queue_usage(p_queue_family, p_usage);
+        ensure_graphics_queue_usage(p_queue_family, usage);
         return {.access = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT, .stage = VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT};
     case RendResUsageVK::INDEX_BUFFER:
         if (p_write) {
             break;
         }
-        ensure_graphics_queue_usage(p_queue_family, p_usage);
+        ensure_graphics_queue_usage(p_queue_family, usage);
         return {.access = VK_ACCESS_2_INDEX_READ_BIT, .stage = VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT};
     case RendResUsageVK::ALL_COMMANDS:
         return {.access = p_write ? VK_ACCESS_2_MEMORY_WRITE_BIT : VK_ACCESS_2_MEMORY_READ_BIT, .stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
@@ -320,7 +342,7 @@ EdgeScopeVK node_resource_scope(const RGNode& p_node, std::string_view p_resourc
             if (access.res_id != p_resource_id) {
                 continue;
             }
-            ResourceScopeVK scope = resource_scope(access.usage, p_write, p_node.in_queue);
+            ResourceScopeVK scope = resource_scope(access, p_write, p_node.in_queue);
             result.stage |= scope.stage;
             (p_write ? result.write_access : result.read_access) |= scope.access;
         }
@@ -1369,7 +1391,7 @@ void RendGraphVK::normalize_task_accesses(Ref<RGNode> p_node) const {
         Vector<ResAccessVK, RendAlloc> normalized(rend_data->alloc);
         for (const ResAccessVK& access : p_accesses) {
             for (std::string& resource_id : expand_resource_id(p_node->resource_map.resolve(access.res_id))) {
-                normalized.push_back({.res_id = std::move(resource_id), .usage = access.usage});
+                normalized.push_back({.res_id = std::move(resource_id), .usage = access.usage, .shader_stages = access.shader_stages});
             }
         }
         p_accesses = std::move(normalized);
@@ -1907,7 +1929,7 @@ void RendGraphVK::record_general_transition(VkCommandBuffer p_command_buffer, Re
             // Filter out images that are already in general layout.
             continue;
         }
-        ResourceScopeVK write_scope = resource_scope(write.usage, true, queue_family);
+        ResourceScopeVK write_scope = resource_scope(write, true, queue_family);
         // The source stage chains the transition after semaphore waits at the write stage, such as swap-chain acquisition.
         ROImageVK::MemoryBarrierBuilder()
             .set_src_access(VK_ACCESS_2_NONE, write_scope.stage)

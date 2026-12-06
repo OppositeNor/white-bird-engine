@@ -228,12 +228,13 @@ TEST(WBEPipelineDescBindingsVKTest, AppendsReflectedAccessesWithTheirReflectedId
     RendContextVK rend_data(&alloc);
     ShaderDescHeapLayoutVK layout;
     layout.size = 40;
+    constexpr VkShaderStageFlags GRAPHICS_STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     layout.fields = {
-        {.field_path = "uniform", .type = ShaderDescHeapTypeVK::UNIFORM_BUFFER, .resource_id = "camera", .offset = 0},
-        {.field_path = "input", .type = ShaderDescHeapTypeVK::STORAGE_BUFFER, .resource_id = "input", .offset = 8, .access = ShaderDescAccessVK::READ},
-        {.field_path = "output", .type = ShaderDescHeapTypeVK::STORAGE_IMAGE, .resource_id = "output", .offset = 16, .access = ShaderDescAccessVK::WRITE},
-        {.field_path = "state", .type = ShaderDescHeapTypeVK::STORAGE_BUFFER, .resource_id = "state", .offset = 24, .access = ShaderDescAccessVK::READ_WRITE},
-        {.field_path = "sampler", .type = ShaderDescHeapTypeVK::SAMPLER, .resource_id = "sampler", .offset = 32},
+        {.field_path = "uniform", .type = ShaderDescHeapTypeVK::UNIFORM_BUFFER, .resource_id = "camera", .offset = 0, .stage_flags = GRAPHICS_STAGES},
+        {.field_path = "input", .type = ShaderDescHeapTypeVK::STORAGE_BUFFER, .resource_id = "input", .offset = 8, .access = ShaderDescAccessVK::READ, .stage_flags = VK_SHADER_STAGE_FRAGMENT_BIT},
+        {.field_path = "output", .type = ShaderDescHeapTypeVK::STORAGE_IMAGE, .resource_id = "output", .offset = 16, .access = ShaderDescAccessVK::WRITE, .stage_flags = VK_SHADER_STAGE_FRAGMENT_BIT},
+        {.field_path = "state", .type = ShaderDescHeapTypeVK::STORAGE_BUFFER, .resource_id = "state", .offset = 24, .access = ShaderDescAccessVK::READ_WRITE, .stage_flags = GRAPHICS_STAGES},
+        {.field_path = "sampler", .type = ShaderDescHeapTypeVK::SAMPLER, .resource_id = "sampler", .offset = 32, .stage_flags = GRAPHICS_STAGES},
     };
     PipelineDescBindingsVK bindings(&rend_data, layout);
     Vector<ResAccessVK, RendAlloc> reads(&alloc);
@@ -251,6 +252,26 @@ TEST(WBEPipelineDescBindingsVKTest, AppendsReflectedAccessesWithTheirReflectedId
     EXPECT_EQ(writes[0].res_id, "output");
     EXPECT_EQ(writes[0].usage, RendResUsageVK::STORAGE_IMAGE);
     EXPECT_EQ(writes[1].res_id, "state");
+    constexpr VkPipelineStageFlags2 GRAPHICS_PIPELINE_STAGES = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    EXPECT_EQ(reads[0].shader_stages, GRAPHICS_PIPELINE_STAGES);
+    EXPECT_EQ(reads[1].shader_stages, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+    EXPECT_EQ(writes[0].shader_stages, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+    EXPECT_EQ(writes[1].shader_stages, GRAPHICS_PIPELINE_STAGES);
+}
+
+TEST(WBEPipelineDescBindingsVKTest, RejectsAccessesOfFieldsWithoutShaderStages) {
+    RendAlloc alloc(WBE_KI_B(64));
+    RendContextVK rend_data(&alloc);
+    ShaderDescHeapLayoutVK layout;
+    layout.size = 8;
+    layout.fields = {
+        {.field_path = "input", .type = ShaderDescHeapTypeVK::STORAGE_BUFFER, .resource_id = "input", .offset = 0},
+    };
+    PipelineDescBindingsVK bindings(&rend_data, layout);
+    Vector<ResAccessVK, RendAlloc> reads(&alloc);
+    Vector<ResAccessVK, RendAlloc> writes(&alloc);
+
+    EXPECT_THROW(bindings.append_accesses(reads, writes), std::runtime_error);
 }
 
 } // namespace WhiteBirdEngine

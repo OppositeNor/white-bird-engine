@@ -73,6 +73,8 @@ struct ShaderDescHeapFieldVK {
     uint32_t offset = 0;
     /** How the shader accesses the resource. */
     ShaderDescAccessVK access = ShaderDescAccessVK::READ;
+    /** Shader stages whose entry points declare the field. */
+    VkShaderStageFlags stage_flags = 0;
 };
 
 /**
@@ -132,6 +134,12 @@ struct ShaderDescHeapLayoutVK {
  * @brief Convert a reflected shader stage string into a Vulkan stage flag.
  */
 VkShaderStageFlagBits shader_stage_flag_from_metadata_stage(std::string_view p_stage);
+
+/**
+ * @brief Convert reflected shader stage flags into the pipeline stages that execute those shaders.
+ * @throws std::runtime_error If the flags are empty or name a stage the renderer does not support.
+ */
+VkPipelineStageFlags2 pipeline_stages_from_shader_stages(VkShaderStageFlags p_stage_flags);
 
 /**
  * @brief Reflect and match one vertex entry point against the vertex bindings of a submesh.

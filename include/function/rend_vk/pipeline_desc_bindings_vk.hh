@@ -91,8 +91,10 @@ public:
     /**
      * @brief Append the reflected shader accesses of every descriptor field.
      *
-     * Accesses use the reflected resource identifiers, which the render graph resolves through the task's resource map.
-     * Samplers are immutable and are not reported.
+     * Accesses use the reflected resource identifiers, which the render graph resolves through the task's resource map,
+     * and carry the pipeline stages of the shaders that declare each field. Samplers are immutable and are not reported.
+     *
+     * @throws std::runtime_error If a field has no reflected shader stage.
      *
      * @param p_reads Receives read accesses.
      * @param p_writes Receives write accesses.

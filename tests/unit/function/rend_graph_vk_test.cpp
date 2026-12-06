@@ -143,7 +143,9 @@ public:
     virtual void append_accesses(
         Vector<ResAccessVK, RendAlloc>& /*p_reads*/, Vector<ResAccessVK, RendAlloc>& p_writes) const override {
         if (write_resource) {
-            p_writes.push_back({.res_id = std::string(TEST_LOGICAL_RESOURCE), .usage = RendResUsageVK::STORAGE_BUFFER});
+            p_writes.push_back({.res_id = std::string(TEST_LOGICAL_RESOURCE),
+                .usage = RendResUsageVK::STORAGE_BUFFER,
+                .shader_stages = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT});
         }
     }
 
@@ -171,9 +173,11 @@ public:
 
     virtual void append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const override {
         if (write) {
-            p_writes.push_back({.res_id = resource_id, .usage = RendResUsageVK::STORAGE_IMAGE});
+            p_writes.push_back(
+                {.res_id = resource_id, .usage = RendResUsageVK::STORAGE_IMAGE, .shader_stages = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT});
         } else {
-            p_reads.push_back({.res_id = resource_id, .usage = RendResUsageVK::SAMPLED_IMAGE});
+            p_reads.push_back(
+                {.res_id = resource_id, .usage = RendResUsageVK::SAMPLED_IMAGE, .shader_stages = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT});
         }
     }
 
@@ -190,13 +194,14 @@ public:
     RTGraphEdgeProbeVK(RendAlloc* p_alloc,
         QueueFamilyVK p_queue_family,
         const std::vector<std::string>& p_reads,
-        const std::vector<std::string>& p_writes)
+        const std::vector<std::string>& p_writes,
+        VkPipelineStageFlags2 p_shader_stages)
         : queue(p_queue_family), reads(p_alloc), writes(p_alloc) {
         for (const std::string& read : p_reads) {
-            reads.push_back({.res_id = read, .usage = RendResUsageVK::STORAGE_BUFFER});
+            reads.push_back({.res_id = read, .usage = RendResUsageVK::STORAGE_BUFFER, .shader_stages = p_shader_stages});
         }
         for (const std::string& write : p_writes) {
-            writes.push_back({.res_id = write, .usage = RendResUsageVK::STORAGE_BUFFER});
+            writes.push_back({.res_id = write, .usage = RendResUsageVK::STORAGE_BUFFER, .shader_stages = p_shader_stages});
         }
     }
     virtual ~RTGraphEdgeProbeVK() override = default;
@@ -230,14 +235,16 @@ RendTaskDescVK make_probe_desc(RendAlloc* p_alloc,
     std::string_view p_task_id,
     QueueFamilyVK p_queue_family,
     std::initializer_list<std::string_view> p_reads,
-    std::initializer_list<std::string_view> p_writes) {
+    std::initializer_list<std::string_view> p_writes,
+    VkPipelineStageFlags2 p_shader_stages = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT) {
     return RendTaskDescVK(p_alloc,
         p_task_id,
         [p_alloc,
             p_queue_family,
+            p_shader_stages,
             reads = std::vector<std::string>(p_reads.begin(), p_reads.end()),
             writes = std::vector<std::string>(p_writes.begin(), p_writes.end())](const RendGraphContextVK& /*p_context*/) {
-            return make_unique<RTGraphEdgeProbeVK>(p_alloc, p_alloc, p_queue_family, reads, writes);
+            return make_unique<RTGraphEdgeProbeVK>(p_alloc, p_alloc, p_queue_family, reads, writes, p_shader_stages);
         });
 }
 
@@ -491,7 +498,12 @@ TEST(WBERendGraphVKTest, TaskFactoriesReceiveTheContextOfTheRendData) {
     desc.add_task("task", [&alloc, &received_extent](const RendGraphContextVK& p_context) {
         received_extent = p_context.swap_chain_extent;
         return make_unique<RTGraphEdgeProbeVK>(
-            &alloc, &alloc, QueueFamilyVK::GRAPHICS, std::vector<std::string>{}, std::vector<std::string>{std::string(TEST_LOGICAL_RESOURCE)});
+            &alloc,
+            &alloc,
+            QueueFamilyVK::GRAPHICS,
+            std::vector<std::string>{},
+            std::vector<std::string>{std::string(TEST_LOGICAL_RESOURCE)},
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
     });
     RendGraphVK graph(&rend_data);
 
@@ -526,7 +538,8 @@ public:
                 alloc,
                 QueueFamilyVK::GRAPHICS,
                 std::vector<std::string>{},
-                std::vector<std::string>{std::string(TEST_LOGICAL_RESOURCE)});
+                std::vector<std::string>{std::string(TEST_LOGICAL_RESOURCE)},
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
         }));
         return result;
     }
@@ -786,6 +799,55 @@ TEST(WBERendGraphVKTest, DumpGraphMetadataListsTasksInExecutionOrderAndEdgeAcces
     EXPECT_FALSE(read_write->from_task_writes);
     EXPECT_TRUE(read_write->to_task_writes);
     EXPECT_FALSE(read_write->cross_queue);
+}
+
+TEST(WBERendGraphVKTest, EdgeStagesComeFromTheShaderStagesTheTasksReport) {
+    RendAlloc alloc(WBE_KI_B(128));
+    RendContextVK rend_data(&alloc);
+    RendGraphDescVK desc(&alloc);
+    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
+    // A compute dispatch on the graphics queue feeding a fragment shader.
+    desc.add_task(make_probe_desc(
+        &alloc, "dispatch", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT));
+    desc.add_task(make_probe_desc(
+        &alloc, "draw", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE}, {}, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT));
+    desc.get_task("dispatch").connect("draw", TEST_LOGICAL_RESOURCE);
+    RendGraphVK graph(&rend_data);
+    ASSERT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
+
+    RendGraphMetadataVK metadata = graph.dump_graph_metadata();
+    ASSERT_EQ(metadata.edges.size(), 1);
+    EXPECT_EQ(metadata.edges[0].src_stage, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    EXPECT_EQ(metadata.edges[0].src_access, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    EXPECT_EQ(metadata.edges[0].dst_stage, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+    EXPECT_EQ(metadata.edges[0].dst_access, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+}
+
+TEST(WBERendGraphVKTest, RejectsShaderAccessesWithoutShaderStages) {
+    RendAlloc alloc(WBE_KI_B(128));
+    RendContextVK rend_data(&alloc);
+    RendGraphDescVK desc(&alloc);
+    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
+    desc.add_task(make_probe_desc(&alloc, "writer", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}, VK_PIPELINE_STAGE_2_NONE));
+    desc.add_task(make_probe_desc(&alloc, "reader", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE}, {}));
+    desc.get_task("writer").connect("reader", TEST_LOGICAL_RESOURCE);
+    RendGraphVK graph(&rend_data);
+
+    EXPECT_NE(build_error(graph, desc).find("reports no shader stage"), std::string::npos);
+}
+
+TEST(WBERendGraphVKTest, RejectsShaderStagesTheTaskQueueDoesNotRun) {
+    RendAlloc alloc(WBE_KI_B(128));
+    RendContextVK rend_data(&alloc);
+    RendGraphDescVK desc(&alloc);
+    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
+    desc.add_task(make_probe_desc(
+        &alloc, "writer", QueueFamilyVK::COMPUTE_1, {}, {TEST_LOGICAL_RESOURCE}, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT));
+    desc.add_task(make_probe_desc(&alloc, "reader", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE}, {}));
+    desc.get_task("writer").connect("reader", TEST_LOGICAL_RESOURCE);
+    RendGraphVK graph(&rend_data);
+
+    EXPECT_NE(build_error(graph, desc).find("which queue family"), std::string::npos);
 }
 
 TEST(WBERendGraphVKTest, EdgesOnAnotherResourceDoNotOrderAConflict) {

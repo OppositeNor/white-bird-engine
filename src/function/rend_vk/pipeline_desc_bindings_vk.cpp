@@ -169,11 +169,12 @@ void PipelineDescBindingsVK::append_accesses(
         if (!usage.has_value()) {
             continue;
         }
+        const VkPipelineStageFlags2 shader_stages = pipeline_stages_from_shader_stages(field.stage_flags);
         if (field.access != ShaderDescAccessVK::WRITE) {
-            p_reads.push_back({.res_id = field.resource_id, .usage = *usage});
+            p_reads.push_back({.res_id = field.resource_id, .usage = *usage, .shader_stages = shader_stages});
         }
         if (field.access != ShaderDescAccessVK::READ) {
-            p_writes.push_back({.res_id = field.resource_id, .usage = *usage});
+            p_writes.push_back({.res_id = field.resource_id, .usage = *usage, .shader_stages = shader_stages});
         }
     }
 }

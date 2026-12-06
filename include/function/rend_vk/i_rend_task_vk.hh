@@ -85,6 +85,12 @@ struct ResAccessVK {
     std::string res_id;
     /** Task-facing usage translated internally to Vulkan access and stage masks. */
     RendResUsageVK usage = RendResUsageVK::SAMPLED_IMAGE;
+    /**
+     * Shader pipeline stages that access the resource, taken from the task's pipeline. Required for shader usages
+     * (SAMPLED_IMAGE, STORAGE_IMAGE, UNIFORM_BUFFER, STORAGE_BUFFER, and ACCELERATION_STRUCTURE reads), where it must hold
+     * only shader stages valid on the task's queue; the render graph rejects such an access without it. Ignored otherwise.
+     */
+    VkPipelineStageFlags2 shader_stages = VK_PIPELINE_STAGE_2_NONE;
 };
 
 /**

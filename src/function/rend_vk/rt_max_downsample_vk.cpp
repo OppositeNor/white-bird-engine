@@ -143,12 +143,18 @@ RTMaxDownsampleVK::RTMaxDownsampleVK(
 }
 
 void RTMaxDownsampleVK::append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
+    const ShaderDescHeapLayoutVK& layout = pipeline->get_desc_layout();
+    const VkPipelineStageFlags2 source_stages = pipeline_stages_from_shader_stages(
+        find_desc_field(layout, SOURCE_RESOURCE_ID, ShaderDescHeapTypeVK::SAMPLED_IMAGE).stage_flags);
+    const VkPipelineStageFlags2 destination_stages = pipeline_stages_from_shader_stages(
+        find_desc_field(layout, DESTINATION_RESOURCE_ID, ShaderDescHeapTypeVK::STORAGE_IMAGE).stage_flags);
     // Every level except the last is read as a source; every level except the first is written as a destination.
     for (size_t i = 0; i + 1 < mip_view_ids.size(); ++i) {
-        p_reads.push_back({.res_id = mip_view_ids[i], .usage = RendResUsageVK::SAMPLED_IMAGE});
+        p_reads.push_back({.res_id = mip_view_ids[i], .usage = RendResUsageVK::SAMPLED_IMAGE, .shader_stages = source_stages});
     }
     for (size_t i = 1; i < mip_view_ids.size(); ++i) {
-        p_writes.push_back({.res_id = mip_view_ids[i], .usage = RendResUsageVK::STORAGE_IMAGE});
+        p_writes.push_back(
+            {.res_id = mip_view_ids[i], .usage = RendResUsageVK::STORAGE_IMAGE, .shader_stages = destination_stages});
     }
 }
 

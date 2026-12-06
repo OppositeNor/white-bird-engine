@@ -21,6 +21,7 @@
 #include "function/rend_vk/vertex_input_description_vk.hh"
 #include "generated/enum_reflection.gen.hh"
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <format>
 #include <limits>
@@ -323,6 +324,7 @@ void merge_desc_heap_layout(ShaderDescHeapLayoutVK& p_result, const ShaderDescHe
                     std::format("Conflicting descriptor-heap push-data declarations for field '{}'.", field.field_path));
             }
             existing->access = combine_accesses(existing->access, field.access);
+            existing->stage_flags |= field.stage_flags;
             continue;
         }
         for (const ShaderDescHeapFieldVK& other : p_result.fields) {
@@ -399,6 +401,32 @@ VkShaderStageFlagBits shader_stage_flag_from_metadata_stage(std::string_view p_s
     throw std::runtime_error(std::format("Unsupported shader stage '{}'.", p_stage));
 }
 
+VkPipelineStageFlags2 pipeline_stages_from_shader_stages(VkShaderStageFlags p_stage_flags) {
+    if (p_stage_flags == 0) {
+        throw std::runtime_error("Failed to resolve pipeline stages: no shader stage is given.");
+    }
+    constexpr std::array<std::pair<VkShaderStageFlagBits, VkPipelineStageFlags2>, 6> STAGES{{
+        {VK_SHADER_STAGE_VERTEX_BIT, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT},
+        {VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT},
+        {VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT, VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT},
+        {VK_SHADER_STAGE_GEOMETRY_BIT, VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT},
+        {VK_SHADER_STAGE_FRAGMENT_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT},
+        {VK_SHADER_STAGE_COMPUTE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT},
+    }};
+    VkShaderStageFlags remaining = p_stage_flags;
+    VkPipelineStageFlags2 result = VK_PIPELINE_STAGE_2_NONE;
+    for (const auto& [shader_stage, pipeline_stage] : STAGES) {
+        if ((remaining & shader_stage) != 0) {
+            result |= pipeline_stage;
+            remaining &= ~static_cast<VkShaderStageFlags>(shader_stage);
+        }
+    }
+    if (remaining != 0) {
+        throw std::runtime_error(std::format("Failed to resolve pipeline stages: unsupported shader stage flags {:#x}.", remaining));
+    }
+    return result;
+}
+
 VertexInputDescriptionVK build_vertex_input_description_vk(
     const ShaderMetadata& p_metadata, std::string_view p_entry_name, std::span<const RUVertexView> p_vertex_bindings) {
     const VertexInputContract contract = VertexInputContractResolver().resolve(p_metadata, p_entry_name, p_vertex_bindings);
@@ -434,6 +462,9 @@ ShaderDescHeapLayoutVK collect_shader_desc_heap_layout(
     }
     result.stage_flags = shader_stage_flag_from_metadata_stage(entry_point.stage);
     result.size = collect_desc_heap_fields(push_data->type.fields, {}, 0, std::nullopt, result);
+    for (ShaderDescHeapFieldVK& field : result.fields) {
+        field.stage_flags = result.stage_flags;
+    }
     return result;
 }
 

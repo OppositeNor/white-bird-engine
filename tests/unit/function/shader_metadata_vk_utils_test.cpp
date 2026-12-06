@@ -208,6 +208,9 @@ TEST(WBEShaderMetadataVKUtilsTest, CollectsExplicitDescHeapUint2Fields) {
     EXPECT_EQ(layout.size, 48U);
     EXPECT_EQ(layout.stage_flags, VK_SHADER_STAGE_COMPUTE_BIT);
     ASSERT_EQ(layout.fields.size(), 6U);
+    for (const ShaderDescHeapFieldVK& field : layout.fields) {
+        EXPECT_EQ(field.stage_flags, VK_SHADER_STAGE_COMPUTE_BIT);
+    }
     EXPECT_EQ(layout.fields[0].field_path, "uniform");
     EXPECT_EQ(layout.fields[0].type, ShaderDescHeapTypeVK::UNIFORM_BUFFER);
     EXPECT_EQ(layout.fields[0].resource_id, "uniform");
@@ -458,7 +461,9 @@ TEST(WBEShaderMetadataVKUtilsTest, MergesGraphicsDescHeapLayouts) {
     EXPECT_EQ(layout.stage_flags, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_GEOMETRY_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
     ASSERT_EQ(layout.fields.size(), 2U);
     EXPECT_EQ(layout.fields[0].field_path, "uniform");
+    EXPECT_EQ(layout.fields[0].stage_flags, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
     EXPECT_EQ(layout.fields[1].field_path, "sampler");
+    EXPECT_EQ(layout.fields[1].stage_flags, VK_SHADER_STAGE_GEOMETRY_BIT);
 
     fragment_metadata.parameters[0].type.fields[0].type.element_count = 1;
     EXPECT_THROW(collect_graphics_pipeline_desc_heap_layout(vertex_metadata, "vertex_main", nullptr, {}, fragment_metadata, "fragment_main"),
@@ -754,6 +759,16 @@ TEST(WBEShaderMetadataVKUtilsTest, MergesDescAccessesAcrossGraphicsStages) {
 
     ASSERT_EQ(layout.fields.size(), 1U);
     EXPECT_EQ(layout.fields[0].access, ShaderDescAccessVK::READ_WRITE);
+}
+
+TEST(WBEShaderMetadataVKUtilsTest, ConvertsShaderStagesToPipelineStages) {
+    EXPECT_EQ(pipeline_stages_from_shader_stages(VK_SHADER_STAGE_COMPUTE_BIT), VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    EXPECT_EQ(pipeline_stages_from_shader_stages(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_GEOMETRY_BIT | VK_SHADER_STAGE_FRAGMENT_BIT),
+        VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+    EXPECT_EQ(pipeline_stages_from_shader_stages(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT),
+        VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT | VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT);
+    EXPECT_THROW(pipeline_stages_from_shader_stages(0), std::runtime_error);
+    EXPECT_THROW(pipeline_stages_from_shader_stages(VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_RAYGEN_BIT_KHR), std::runtime_error);
 }
 
 TEST(WBEShaderMetadataVKUtilsTest, VertexInputRequirementMatchesLikeTheShaderMetadata) {
