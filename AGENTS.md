@@ -289,6 +289,7 @@ python validation.py                         # debug build + full unit tests
 python validation.py -t release              # release build + full unit tests
 python validation.py -t debug-gcc            # GCC debug build + full unit tests
 python validation.py -t debug -- --gtest_filter='WBESomeTest*'
+python validation.py --print-output          # print build/test output to the console instead of log files (used by CI)
 ```
 
 When gtest arguments are forwarded after `--`, the requested gtest run is executed first. If it passes, validation still runs the full unit test binary afterward.

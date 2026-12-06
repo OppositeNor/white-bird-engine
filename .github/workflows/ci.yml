@@ -99,22 +99,4 @@ jobs:
         env:
           # mesh-to-sdf renders through EGL without a display; the shader tests run on lavapipe.
           PYOPENGL_PLATFORM: egl
-        run: python validation.py -t ${{ matrix.target }}
-
-      - name: Show failed validation log
-        if: failure()
-        shell: bash
-        run: |
-          for log in build/validation_logs/*.log; do
-            echo "::group::$log"
-            tail -n 200 "$log"
-            echo "::endgroup::"
-          done
-
-      - name: Upload validation logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: validation-logs-${{ matrix.target }}
-          path: build/validation_logs/
-          if-no-files-found: ignore
+        run: python validation.py -t ${{ matrix.target }} --print-output
