@@ -299,6 +299,7 @@ public:
                     result.imports.add(REND_RES_SKINNED_MESH_CAMERA_INFO, *camera_info_buffer).add(REND_RES_SKINNED_MESH_SKINNING_TRANSFORMS, *skinning_transforms_buffer);
                     WBE::RendTaskDescVK imgui_task_desc(rend_alloc);
                     imgui_task_desc.task_id = RT_DRAW_SKINNED_MESH_IMGUI;
+                    imgui_task_desc.debug_name = "imgui_overlay";
                     imgui_task_desc.alias(WBE::RendTargetsVK::color_id(0), WBE::REND_RES_SWAP_CHAIN);
                     imgui_task_desc.factory = [this, rend_alloc, rend_context = &p_rend_context](
                                                   const WBE::RendGraphContextVK& /*p_context*/) {

@@ -19,10 +19,13 @@
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "glm/ext/matrix_float3x3.hpp"
 #include "glm/matrix.hpp"
+#include "utils/defs.hh"
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <glm/gtc/matrix_inverse.hpp>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vulkan/vulkan_core.h>
@@ -63,7 +66,16 @@ void EntityDrawData::set_transform(const glm::mat4& p_transform) {
 }
 
 void EntityDrawData::bind(RendGraphDescVK& p_graph, std::string_view p_resource_id) const {
-    bind_container(p_graph, make_member_resource_id(p_resource_id, TRANSFORM), transform_buffers);
+    const std::string transform_id = make_member_resource_id(p_resource_id, TRANSFORM);
+    // The graph names only the objects it creates; name the imported per-frame buffers after their resource id.
+    for (uint32_t slot = 0; slot < transform_buffers->get_slot_count(); ++slot) {
+        Ref<IRendObject> buffer = transform_buffers->get(slot);
+        WBE_DEBUG_ASSERT(buffer != MEM_NULL);
+        if (buffer->get_debug_name().empty()) {
+            buffer->set_debug_name(std::format("{}[{}]", transform_id, slot));
+        }
+    }
+    bind_container(p_graph, transform_id, transform_buffers);
 }
 
 } // namespace WhiteBirdEngine

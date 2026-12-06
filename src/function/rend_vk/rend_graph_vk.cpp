@@ -986,6 +986,8 @@ RendGraphMetadataVK RendGraphVK::dump_graph_metadata() const {
         metadata.edges.push_back({
             .from_task_id = edge->from->task_id,
             .to_task_id = edge->to->task_id,
+            .from_task_name = edge->from->name,
+            .to_task_name = edge->to->name,
             .resource_id = edge->res_id,
             .resource_name = std::string(resource_name(edge->res_id)),
             .src_stage = edge->src_stage,

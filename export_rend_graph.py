@@ -14,15 +14,16 @@
 """Export the render graphs of a GPU timestamp report as Mermaid flowcharts or SVG images.
 
 The report is the JSON file TimestampQueryPluginVK writes when the renderer terminates (by default
-gpu_timestamp_report.json next to the executable). Every selected render graph is drawn the same way in both formats:
+gpu_timestamp_report.json next to the executable). Every selected render graph is drawn the same way in both formats,
+with names falling back to ids in reports that do not record them:
 
 - Nodes are tasks, colored by queue (blue for graphics, yellow for compute_1, green for compute_2), labeled with their
-  mean GPU time.
-- Parallel resource edges between the same two tasks are merged into one arrow. The label lists each resource, marked
-  W when the next task writes it and R when it only reads it.
+  debug name and mean GPU time.
+- Parallel resource edges between the same two tasks are merged into one arrow. The label lists each resource by its
+  debug name, marked W when the next task writes it and R when it only reads it.
 - Solid arrows stay on one queue (pipeline barriers); red dashed arrows cross queues (timeline semaphores).
-- The tasks of a subgraph are drawn inside a shaded box titled with its id, nested like the subgraphs; tasks keep their
-  full `<subgraph>.<task>` ids as labels. With timing, the title adds the sum of its tasks' mean GPU times, nested
+- The tasks of a subgraph are drawn inside a shaded box titled with its debug name, nested like the subgraphs; tasks keep
+  their full `<subgraph>.<task>` debug names as labels. With timing, the title adds the sum of its tasks' mean GPU times, nested
   subgraphs' tasks included. Tasks on different queues may overlap, so the sum is GPU work, not elapsed time.
 
 The mermaid format writes one Markdown section per graph. The svg format lays every graph out with Graphviz (the dot
@@ -56,6 +57,8 @@ class GraphNode:
     """A task of the drawn graph."""
     node_id: str
     task_id: str
+    # The task's debug name, which labels it.
+    name: str
     queue: str
     timing_label: str | None
     # The mean GPU time in milliseconds, or None when the task was not sampled or timing is left out.
@@ -68,6 +71,8 @@ class GraphNode:
 class GraphSubgraph:
     """A subgraph of the drawn graph, whose tasks are boxed together."""
     subgraph_id: str
+    # The subgraph's debug name, which titles its box.
+    name: str
     parent: str | None
 
 
@@ -134,6 +139,7 @@ def build_graph(p_graph: dict[str, Any], p_include_timing: bool) -> Graph:
         GraphNode(
             node_id=node_id(task["task_id"]),
             task_id=task["task_id"],
+            name=task.get("name") or task["task_id"],
             queue=task["queue"],
             timing_label=format_timing(task.get("timing")) if p_include_timing else None,
             mean_ms=task["timing"]["mean_ms"] if p_include_timing and task.get("timing") is not None else None,
@@ -143,7 +149,8 @@ def build_graph(p_graph: dict[str, Any], p_include_timing: bool) -> Graph:
     ]
     # Reports written before subgraphs were recorded have none.
     subgraphs: list[GraphSubgraph] = [
-        GraphSubgraph(subgraph_id=subgraph["id"], parent=subgraph["parent"]) for subgraph in p_graph.get("subgraphs", [])]
+        GraphSubgraph(subgraph_id=subgraph["id"], name=subgraph.get("name") or subgraph["id"], parent=subgraph["parent"])
+        for subgraph in p_graph.get("subgraphs", [])]
     known_subgraphs: set[str] = {subgraph.subgraph_id for subgraph in subgraphs}
     for node in nodes:
         if node.subgraph is not None and node.subgraph not in known_subgraphs:
@@ -157,7 +164,8 @@ def build_graph(p_graph: dict[str, Any], p_include_timing: bool) -> Graph:
         GraphArrow(
             from_node_id=node_id(from_task),
             to_node_id=node_id(to_task),
-            resources=sorted(f'{edge["resource"]} {"W" if edge["to_task_writes"] else "R"}' for edge in pair_edges),
+            resources=sorted(
+                f'{edge.get("resource_name") or edge["resource"]} {"W" if edge["to_task_writes"] else "R"}' for edge in pair_edges),
             cross_queue=queue_by_task[from_task] != queue_by_task[to_task],
         )
         for (from_task, to_task), pair_edges in merged.items()
@@ -176,15 +184,16 @@ def build_graph(p_graph: dict[str, Any], p_include_timing: bool) -> Graph:
 
 
 def subgraph_title(p_graph: Graph, p_subgraph_id: str, p_line_break: str) -> str:
-    """Return the box title of a subgraph: its id and, with timing, the summed mean GPU time of its tasks."""
+    """Return the box title of a subgraph: its debug name and, with timing, the summed mean GPU time of its tasks."""
+    name: str = next(subgraph.name for subgraph in p_graph.subgraphs if subgraph.subgraph_id == p_subgraph_id)
     if not p_graph.include_timing:
-        return p_subgraph_id
+        return name
     nested_prefix: str = p_subgraph_id + "."
     members: list[GraphNode] = [
         node for node in p_graph.nodes
         if node.subgraph is not None and (node.subgraph == p_subgraph_id or node.subgraph.startswith(nested_prefix))]
     sampled: list[float] = [node.mean_ms for node in members if node.mean_ms is not None]
-    title: str = f"{p_subgraph_id}{p_line_break}sum: {sum(sampled):.3f} ms over {len(sampled)} tasks"
+    title: str = f"{name}{p_line_break}sum: {sum(sampled):.3f} ms over {len(sampled)} tasks"
     unsampled: int = len(members) - len(sampled)
     if unsampled > 0:
         title += f" ({unsampled} not sampled)"
@@ -208,7 +217,7 @@ def to_mermaid(p_graph: Graph, p_direction: str) -> str:
     lines: list[str] = [f"flowchart {p_direction}"]
 
     def node_line(p_node: GraphNode) -> str:
-        label: str = p_node.task_id if p_node.timing_label is None else f"{p_node.task_id}<br/>{p_node.timing_label}"
+        label: str = p_node.name if p_node.timing_label is None else f"{p_node.name}<br/>{p_node.timing_label}"
         return f'{p_node.node_id}["{label}"]:::{p_node.queue}'
 
     def open_subgraph(p_subgraph: GraphSubgraph) -> list[str]:
@@ -246,7 +255,7 @@ def to_dot(p_graph: Graph, p_direction: str) -> str:
         '    edge [fontname="Helvetica", fontsize=10, color="#475569", fontcolor="#334155", arrowsize=0.8];',
     ]
     def node_line(p_node: GraphNode) -> str:
-        label: str = p_node.task_id if p_node.timing_label is None else f"{p_node.task_id}\n{p_node.timing_label}"
+        label: str = p_node.name if p_node.timing_label is None else f"{p_node.name}\n{p_node.timing_label}"
         fill, stroke = QUEUE_COLORS[p_node.queue]
         return f'{p_node.node_id} [label={dot_string(label)}, fillcolor="{fill}", color="{stroke}"];'
 

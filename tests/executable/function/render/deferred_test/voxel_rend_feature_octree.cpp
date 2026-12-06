@@ -215,6 +215,7 @@ void VoxelRendFeatureOctree::create_resources() {
 RendTaskDescVK VoxelRendFeatureOctree::get_clear_rend_task_desc(std::string_view p_task_id, bool p_clear_static) const {
     RendTaskDescVK task_desc(rend_alloc);
     task_desc.task_id = p_task_id;
+    task_desc.debug_name = p_clear_static ? "octree_reset" : "octree_clear_dynamic";
     task_desc.factory = [this, p_clear_static](const RendGraphContextVK& /*p_context*/) {
         Vector<Ref<ROImageVK>, RendAlloc> images(rend_alloc);
         Vector<std::string, RendAlloc> written_resource_ids(rend_alloc);

@@ -66,6 +66,10 @@ struct RendGraphEdgeMetadataVK {
     RendTaskID from_task_id;
     /** The task that uses the resource next. */
     RendTaskID to_task_id;
+    /** The debug name of the task that uses the resource first, or its identifier when it has none. */
+    std::string from_task_name;
+    /** The debug name of the task that uses the resource next, or its identifier when it has none. */
+    std::string to_task_name;
     /** The graph resource identifier carried by the edge; aggregate resource lists are expanded to their entries. */
     std::string resource_id;
     /** The resource's debug name, or its identifier when it has none. */

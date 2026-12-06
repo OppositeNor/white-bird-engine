@@ -414,6 +414,8 @@ void TimestampQueryPluginVK::write_report() const {
             nlohmann::json edge;
             edge["from"] = edge_metadata.from_task_id;
             edge["to"] = edge_metadata.to_task_id;
+            edge["from_name"] = edge_metadata.from_task_name;
+            edge["to_name"] = edge_metadata.to_task_name;
             edge["resource"] = edge_metadata.resource_id;
             edge["resource_name"] = edge_metadata.resource_name;
             edge["from_task_writes"] = edge_metadata.from_task_writes;

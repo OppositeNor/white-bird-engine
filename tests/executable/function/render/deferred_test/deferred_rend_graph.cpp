@@ -258,7 +258,7 @@ RendGraphRecipeImportsVK ApplicationVulkanDeferredPBRTest::make_deferred_recipe_
 RendTaskDescVK ApplicationVulkanDeferredPBRTest::create_mesh_acceleration_structure_build_task_desc() {
     // Build the acceleration structures once, on the graph's first recording. A recreated task builds them again on its
     // first recording.
-    return RendTaskDescVK(rend_alloc,
+    RendTaskDescVK task_desc(rend_alloc,
         RT_BUILD_MESH_ACCELERATION_STRUCTURE,
         [this, acceleration_structure = mesh_acceleration_structure](const RendGraphContextVK& /*p_context*/) {
             auto build = make_unique<RTBuildAccelerationStructuresVK>(
@@ -267,11 +267,14 @@ RendTaskDescVK ApplicationVulkanDeferredPBRTest::create_mesh_acceleration_struct
                 });
             return make_unique<RTTriggeredVK>(rend_alloc, std::move(build), true);
         });
+    task_desc.debug_name = "build_mesh_acceleration_structure";
+    return task_desc;
 }
 
 RendTaskDescVK ApplicationVulkanDeferredPBRTest::create_frame_sequence_acquire_task_desc(bool p_use_summed_area_table) {
     RendTaskDescVK task_desc(rend_alloc);
     task_desc.task_id = RT_ACQUIRE_FRAME_SEQUENCE;
+    task_desc.debug_name = "acquire_frame_sequence";
     task_desc.factory = RTTriggeredVK::wrap_factory(
         [this](const RendGraphContextVK& /*p_context*/) -> Unique<IRendTaskVK> {
             if (frame_sequence_recording) {
@@ -299,6 +302,7 @@ void ApplicationVulkanDeferredPBRTest::write_completed_bloom_acquire(const RTCPU
 RendTaskDescVK ApplicationVulkanDeferredPBRTest::create_imgui_task_desc() {
     RendTaskDescVK task_desc(rend_alloc);
     task_desc.task_id = RT_DRAW_IMGUI;
+    task_desc.debug_name = "imgui_overlay";
     task_desc.alias(RendTargetsVK::color_id(0), REND_RES_SWAP_CHAIN);
     task_desc.factory = [this](const RendGraphContextVK& /*p_context*/) {
         return make_unique<RTImGuiVK>(rend_alloc, rend_context, imgui_overlay.get());
