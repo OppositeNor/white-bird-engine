@@ -11,52 +11,26 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
+local KERNELS = "assets/shaders/deferred_composition/deferred_composition_kernel.slang"
+
 return {
-    {
-        id = "shadow_moments_summed_area_table_horizontal_shader",
-        source_type = "shader",
-        src = "assets/shaders/deferred_composition/deferred_composition_kernel.slang",
-        kernel = "shadow_moments_summed_area_table_horizontal",
-    },
-    {
-        id = "shadow_moments_summed_area_table_vertical_shader",
-        source_type = "shader",
-        src = "assets/shaders/deferred_composition/deferred_composition_kernel.slang",
-        kernel = "shadow_moments_summed_area_table_vertical",
-    },
-    {
-        id = "direct_lighting_shader",
-        source_type = "shader",
-        src = "assets/shaders/deferred_composition/deferred_composition_kernel.slang",
-        kernel = "direct_lighting",
-        -- WBE_USE_SUMMED_AREA_TABLE_SHADOW_MOMENTS filters the shadow moments through their summed-area table.
-        variants = {
-            { name = "default" },
-            { name = "summed_area_table_shadow_moments", values = { { name = "WBE_USE_SUMMED_AREA_TABLE_SHADOW_MOMENTS", value = "1" } } },
-        },
-    },
-    {
-        id = "indirect_lighting_rsm_shader",
-        source_type = "shader",
-        src = "assets/shaders/deferred_composition/deferred_composition_kernel.slang",
-        kernel = "indirect_lighting_rsm",
-        -- WBE_VOXEL_DEBUG_VIEW outputs the voxel debug view instead of the indirect lighting.
-        variants = {
-            { name = "default" },
-            { name = "voxel_debug_view", values = { { name = "WBE_VOXEL_DEBUG_VIEW", value = "1" } } },
-        },
-    },
-    {
-        id = "combine_lighting_shader",
-        source_type = "shader",
-        src = "assets/shaders/deferred_composition/deferred_composition_kernel.slang",
-        kernel = "combine_lighting",
-    },
-    {
-        id = "present_post_processing_shader",
-        source_type = "shader",
-        src = "assets/shaders/deferred_composition/present_post_processing.slang",
-    },
+    shader.kernel("shadow_moments_summed_area_table_horizontal_shader", KERNELS,
+        "shadow_moments_summed_area_table_horizontal"),
+    shader.kernel("shadow_moments_summed_area_table_vertical_shader", KERNELS, "shadow_moments_summed_area_table_vertical"),
+    -- WBE_USE_SUMMED_AREA_TABLE_SHADOW_MOMENTS filters the shadow moments through their summed-area table.
+    shader.kernel("direct_lighting_shader", KERNELS, "direct_lighting", {
+        shader.variant("default"),
+        shader.variant("summed_area_table_shadow_moments", { WBE_USE_SUMMED_AREA_TABLE_SHADOW_MOMENTS = 1 }),
+    }),
+    -- WBE_VOXEL_DEBUG_VIEW outputs the voxel debug view instead of the indirect lighting.
+    shader.kernel("indirect_lighting_rsm_shader", KERNELS, "indirect_lighting_rsm", {
+        shader.variant("default"),
+        shader.variant("voxel_debug_view", { WBE_VOXEL_DEBUG_VIEW = 1 }),
+    }),
+    shader.kernel("combine_lighting_shader", KERNELS, "combine_lighting"),
+    shader.source("present_post_processing_shader", "assets/shaders/deferred_composition/present_post_processing.slang"),
     {
         id = "present_post_processing",
         type = "graphics_pipeline",

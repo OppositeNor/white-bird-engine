@@ -11,12 +11,10 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "shadowmap_spot_shader",
-        source_type = "shader",
-        src = "assets/shaders/shadowmap_spot/shadowmap_spot.slang",
-    },
+    shader.source("shadowmap_spot_shader", "assets/shaders/shadowmap_spot/shadowmap_spot.slang"),
     {
         id = "shadowmap_spot",
         type = "graphics_pipeline",
@@ -26,11 +24,7 @@ return {
         depth_write = true,
         color_blend = false,
     },
-    {
-        id = "shadowmap_spot_masked_shader",
-        source_type = "shader",
-        src = "assets/shaders/shadowmap_spot/shadowmap_spot_masked.slang",
-    },
+    shader.source("shadowmap_spot_masked_shader", "assets/shaders/shadowmap_spot/shadowmap_spot_masked.slang"),
     {
         id = "shadowmap_spot_masked",
         type = "graphics_pipeline",
@@ -41,16 +35,11 @@ return {
         cull_backfaces = false,
         color_blend = false,
     },
-    {
-        id = "rsm_spot_shader",
-        source_type = "shader",
-        src = "assets/shaders/shadowmap_spot/rsm_spot.slang",
-        -- WBE_MESH_TRANSFORM applies the entity's mesh transform, for placed meshes.
-        variants = {
-            { name = "default" },
-            { name = "mesh_transform", values = { { name = "WBE_MESH_TRANSFORM", value = "1" } } },
-        },
-    },
+    -- WBE_MESH_TRANSFORM applies the entity's mesh transform, for placed meshes.
+    shader.source("rsm_spot_shader", "assets/shaders/shadowmap_spot/rsm_spot.slang", {
+        shader.variant("default"),
+        shader.variant("mesh_transform", { WBE_MESH_TRANSFORM = 1 }),
+    }),
     {
         id = "rsm_spot_dynamic",
         type = "graphics_pipeline",
@@ -73,11 +62,7 @@ return {
         depth_write = true,
         color_blend = false,
     },
-    {
-        id = "rsm_spot_masked_shader",
-        source_type = "shader",
-        src = "assets/shaders/shadowmap_spot/rsm_spot_masked.slang",
-    },
+    shader.source("rsm_spot_masked_shader", "assets/shaders/shadowmap_spot/rsm_spot_masked.slang"),
     {
         id = "rsm_spot_masked",
         type = "graphics_pipeline",

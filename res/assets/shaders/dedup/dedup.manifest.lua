@@ -11,23 +11,12 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
+local KERNELS = "assets/shaders/dedup/dedup_kernel.slang"
+
 return {
-    {
-        id = "dedup_large_prepare_dispatch",
-        source_type = "shader",
-        src = "assets/shaders/dedup/dedup_kernel.slang",
-        kernel = "dedup_large_prepare_dispatch",
-    },
-    {
-        id = "dedup_large_mark",
-        source_type = "shader",
-        src = "assets/shaders/dedup/dedup_kernel.slang",
-        kernel = "dedup_large_mark_keys",
-    },
-    {
-        id = "dedup_large_scatter",
-        source_type = "shader",
-        src = "assets/shaders/dedup/dedup_kernel.slang",
-        kernel = "dedup_large_scatter_keys",
-    },
+    shader.kernel("dedup_large_prepare_dispatch", KERNELS, "dedup_large_prepare_dispatch"),
+    shader.kernel("dedup_large_mark", KERNELS, "dedup_large_mark_keys"),
+    shader.kernel("dedup_large_scatter", KERNELS, "dedup_large_scatter_keys"),
 }

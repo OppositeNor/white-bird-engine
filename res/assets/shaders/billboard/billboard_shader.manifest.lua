@@ -11,12 +11,10 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "billboard_shader",
-        source_type = "shader",
-        src = "assets/shaders/billboard/billboard.slang",
-    },
+    shader.source("billboard_shader", "assets/shaders/billboard/billboard.slang"),
     {
         id = "billboard_face_camera_pipeline",
         type = "graphics_pipeline",

@@ -11,12 +11,12 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
+local KERNELS = "assets/shaders/svo/svo_kernel.slang"
+
 return {
-    {
-        id = "svo_build_static_mesh",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_build_static_mesh.slang",
-    },
+    shader.source("svo_build_static_mesh", "assets/shaders/svo/svo_build_static_mesh.slang"),
     {
         id = "svo_build_static_mesh_pipeline",
         type = "graphics_pipeline",
@@ -28,52 +28,17 @@ return {
         cull_backfaces = false,
         conservative_rasterization = false,
     },
-    {
-        id = "svo_reset_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_kernel.slang",
-        kernel = "svo_reset",
-    },
-    {
-        id = "svo_deferred_count_reset_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_kernel.slang",
-        kernel = "svo_deferred_count_reset",
-        -- Without the macro the reset clears the pong count; with it, the ping count.
-        variants = {
-            { name = "default" },
-            { name = "reset_ping_count", values = { { name = "WBE_RESET_PING_COUNT", value = "1" } } },
-        },
-    },
-    {
-        id = "svo_build_deferred_propagation_pong_write_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_kernel.slang",
-        kernel = "svo_build_deferred_propagation",
-    },
-    {
-        id = "svo_build_deferred_propagation_ping_write_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_kernel.slang",
-        kernel = "svo_build_deferred_propagation",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_USE_PING_WRITE", value = "1" } },
-            },
-        },
-    },
-    {
-        id = "svo_dynamic_build_static_mesh",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_build_static_mesh.slang",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_DYNAMIC_BUILD", value = "1" }, { name = "WBE_MESH_TRANSFORM", value = "1" } },
-            },
-        },
-    },
+    shader.kernel("svo_reset_shader", KERNELS, "svo_reset"),
+    -- Without the macro the reset clears the pong count; with it, the ping count.
+    shader.kernel("svo_deferred_count_reset_shader", KERNELS, "svo_deferred_count_reset", {
+        shader.variant("default"),
+        shader.variant("reset_ping_count", { WBE_RESET_PING_COUNT = 1 }),
+    }),
+    shader.kernel("svo_build_deferred_propagation_pong_write_shader", KERNELS, "svo_build_deferred_propagation"),
+    shader.kernel("svo_build_deferred_propagation_ping_write_shader", KERNELS, "svo_build_deferred_propagation",
+        shader.default_variant({ WBE_USE_PING_WRITE = 1 })),
+    shader.source("svo_dynamic_build_static_mesh", "assets/shaders/svo/svo_build_static_mesh.slang",
+        shader.default_variant({ WBE_DYNAMIC_BUILD = 1, WBE_MESH_TRANSFORM = 1 })),
     {
         id = "svo_dynamic_build_static_mesh_pipeline",
         type = "graphics_pipeline",
@@ -84,75 +49,23 @@ return {
         depth_write = false,
         cull_backfaces = false,
     },
-    {
-        id = "svo_dynamic_build_deferred_propagation_pong_write_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_kernel.slang",
-        kernel = "svo_build_deferred_propagation",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_DYNAMIC_BUILD", value = "1" } },
-            },
-        },
-    },
-    {
-        id = "svo_dynamic_build_deferred_propagation_ping_write_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_kernel.slang",
-        kernel = "svo_build_deferred_propagation",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_USE_PING_WRITE", value = "1" }, { name = "WBE_DYNAMIC_BUILD", value = "1" } },
-            },
-        },
-    },
-    {
-        id = "svo_pre_deferred_debug_capture_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_kernel.slang",
-        kernel = "svo_pre_deferred_debug_capture",
-    },
-    {
-        id = "svo_debug_draw_setup_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_kernel.slang",
-        kernel = "svo_debug_draw_setup",
-    },
-    {
-        id = "svo_debug_draw_find_nodes_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_kernel.slang",
-        kernel = "svo_debug_draw_find_nodes",
-    },
-    {
-        id = "svo_debug_draw_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_debug_draw.slang",
-        -- WBE_SVO_DEBUG_DRAW_SOLID draws shaded faces instead of edges; WBE_SVO_DEBUG_DRAW_OCCUPANCY colors by occupancy;
-        -- WBE_SVO_DEBUG_DRAW_RADIANCE colors by radiance.
-        variants = {
-            { name = "default" },
-            { name = "solid", values = { { name = "WBE_SVO_DEBUG_DRAW_SOLID", value = "1" } } },
-            { name = "occupancy", values = { { name = "WBE_SVO_DEBUG_DRAW_OCCUPANCY", value = "1" } } },
-            {
-                name = "solid_occupancy",
-                values = {
-                    { name = "WBE_SVO_DEBUG_DRAW_SOLID", value = "1" },
-                    { name = "WBE_SVO_DEBUG_DRAW_OCCUPANCY", value = "1" },
-                },
-            },
-            { name = "radiance", values = { { name = "WBE_SVO_DEBUG_DRAW_RADIANCE", value = "1" } } },
-            {
-                name = "solid_radiance",
-                values = {
-                    { name = "WBE_SVO_DEBUG_DRAW_SOLID", value = "1" },
-                    { name = "WBE_SVO_DEBUG_DRAW_RADIANCE", value = "1" },
-                },
-            },
-        },
-    },
+    shader.kernel("svo_dynamic_build_deferred_propagation_pong_write_shader", KERNELS, "svo_build_deferred_propagation",
+        shader.default_variant({ WBE_DYNAMIC_BUILD = 1 })),
+    shader.kernel("svo_dynamic_build_deferred_propagation_ping_write_shader", KERNELS, "svo_build_deferred_propagation",
+        shader.default_variant({ WBE_USE_PING_WRITE = 1, WBE_DYNAMIC_BUILD = 1 })),
+    shader.kernel("svo_pre_deferred_debug_capture_shader", KERNELS, "svo_pre_deferred_debug_capture"),
+    shader.kernel("svo_debug_draw_setup_shader", KERNELS, "svo_debug_draw_setup"),
+    shader.kernel("svo_debug_draw_find_nodes_shader", KERNELS, "svo_debug_draw_find_nodes"),
+    -- WBE_SVO_DEBUG_DRAW_SOLID draws shaded faces instead of edges; WBE_SVO_DEBUG_DRAW_OCCUPANCY colors by occupancy;
+    -- WBE_SVO_DEBUG_DRAW_RADIANCE colors by radiance.
+    shader.source("svo_debug_draw_shader", "assets/shaders/svo/svo_debug_draw.slang", {
+        shader.variant("default"),
+        shader.variant("solid", { WBE_SVO_DEBUG_DRAW_SOLID = 1 }),
+        shader.variant("occupancy", { WBE_SVO_DEBUG_DRAW_OCCUPANCY = 1 }),
+        shader.variant("solid_occupancy", { WBE_SVO_DEBUG_DRAW_SOLID = 1, WBE_SVO_DEBUG_DRAW_OCCUPANCY = 1 }),
+        shader.variant("radiance", { WBE_SVO_DEBUG_DRAW_RADIANCE = 1 }),
+        shader.variant("solid_radiance", { WBE_SVO_DEBUG_DRAW_SOLID = 1, WBE_SVO_DEBUG_DRAW_RADIANCE = 1 }),
+    }),
     {
         id = "svo_debug_draw_pipeline",
         type = "graphics_pipeline",
@@ -222,11 +135,7 @@ return {
         depth_write = true,
         cull_backfaces = false,
     },
-    {
-        id = "svo_pre_deferred_debug_draw_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_pre_deferred_debug_draw.slang",
-    },
+    shader.source("svo_pre_deferred_debug_draw_shader", "assets/shaders/svo/svo_pre_deferred_debug_draw.slang"),
     {
         id = "svo_pre_deferred_debug_draw_pipeline",
         type = "graphics_pipeline",
@@ -236,10 +145,5 @@ return {
         depth_write = false,
         cull_backfaces = false,
     },
-    {
-        id = "svo_dynamic_clear_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo/svo_kernel.slang",
-        kernel = "svo_clear_dynamic",
-    },
+    shader.kernel("svo_dynamic_clear_shader", KERNELS, "svo_clear_dynamic"),
 }

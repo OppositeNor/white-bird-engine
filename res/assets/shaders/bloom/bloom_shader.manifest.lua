@@ -11,11 +11,8 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "bloom_shader_extract",
-        source_type = "shader",
-        src = "assets/shaders/bloom/bloom_kernel.slang",
-        kernel = "bloom_extract",
-    },
+    shader.kernel("bloom_shader_extract", "assets/shaders/bloom/bloom_kernel.slang", "bloom_extract"),
 }

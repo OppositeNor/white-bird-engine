@@ -11,17 +11,14 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "deferred_gbuffer_shader",
-        source_type = "shader",
-        src = "assets/shaders/deferred_gbuffer/deferred_gbuffer.slang",
-        -- WBE_MESH_TRANSFORM declares the per-mesh transform used by dynamic meshes.
-        variants = {
-            { name = "default" },
-            { name = "mesh_transform", values = { { name = "WBE_MESH_TRANSFORM", value = "1" } } },
-        },
-    },
+    -- WBE_MESH_TRANSFORM declares the per-mesh transform used by dynamic meshes.
+    shader.source("deferred_gbuffer_shader", "assets/shaders/deferred_gbuffer/deferred_gbuffer.slang", {
+        shader.variant("default"),
+        shader.variant("mesh_transform", { WBE_MESH_TRANSFORM = 1 }),
+    }),
     {
         id = "deferred_gbuffer_dynamic",
         type = "graphics_pipeline",

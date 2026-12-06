@@ -11,12 +11,10 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "draw_skinned_mesh_shader",
-        source_type = "shader",
-        src = "assets/shaders/draw_skinned_mesh/draw_skinned_mesh.slang",
-    },
+    shader.source("draw_skinned_mesh_shader", "assets/shaders/draw_skinned_mesh/draw_skinned_mesh.slang"),
     {
         id = "draw_skinned_mesh_pipeline",
         type = "graphics_pipeline",

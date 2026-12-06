@@ -11,12 +11,11 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "forward_cook_torrance_pbr_shader",
-        source_type = "shader",
-        src = "assets/shaders/forward_cook_torrance_pbr/forward_cook_torrance_pbr.slang",
-    },
+    shader.source("forward_cook_torrance_pbr_shader",
+        "assets/shaders/forward_cook_torrance_pbr/forward_cook_torrance_pbr.slang"),
     {
         id = "forward_cook_torrance_pbr",
         type = "graphics_pipeline",

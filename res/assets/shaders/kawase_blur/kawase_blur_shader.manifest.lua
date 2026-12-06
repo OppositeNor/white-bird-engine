@@ -11,16 +11,12 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "kawase_blur_shader",
-        source_type = "shader",
-        src = "assets/shaders/kawase_blur/kawase_blur_kernel.slang",
-        kernel = "kawase_blur_iteration",
-        -- Without the macro the blur writes pong; with it, ping.
-        variants = {
-            { name = "default" },
-            { name = "write_ping", values = { { name = "WBE_KAWASE_BLUR_WRITE_PING", value = "1" } } },
-        },
-    },
+    -- Without the macro the blur writes pong; with it, ping.
+    shader.kernel("kawase_blur_shader", "assets/shaders/kawase_blur/kawase_blur_kernel.slang", "kawase_blur_iteration", {
+        shader.variant("default"),
+        shader.variant("write_ping", { WBE_KAWASE_BLUR_WRITE_PING = 1 }),
+    }),
 }

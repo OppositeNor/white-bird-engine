@@ -11,12 +11,10 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "svo_3_gather_leaves",
-        source_type = "shader",
-        src = "assets/shaders/svo_3/svo_gather_leaves.slang",
-    },
+    shader.source("svo_3_gather_leaves", "assets/shaders/svo_3/svo_gather_leaves.slang"),
     {
         id = "svo_3_gather_leaves_pipeline",
         type = "graphics_pipeline",
@@ -28,10 +26,5 @@ return {
         cull_backfaces = false,
         conservative_rasterization = false,
     },
-    {
-        id = "svo_3_prepare_leaves_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo_3/svo_3_kernel.slang",
-        kernel = "svo_3_prepare_leaves",
-    },
+    shader.kernel("svo_3_prepare_leaves_shader", "assets/shaders/svo_3/svo_3_kernel.slang", "svo_3_prepare_leaves"),
 }

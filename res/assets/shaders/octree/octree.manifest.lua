@@ -11,12 +11,12 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
+local KERNELS = "assets/shaders/octree/octree_kernel.slang"
+
 return {
-    {
-        id = "octree_build_static_mesh",
-        source_type = "shader",
-        src = "assets/shaders/octree/octree_build_static_mesh.slang",
-    },
+    shader.source("octree_build_static_mesh", "assets/shaders/octree/octree_build_static_mesh.slang"),
     {
         id = "octree_build_static_mesh_pipeline",
         type = "graphics_pipeline",
@@ -28,17 +28,8 @@ return {
         cull_backfaces = false,
         conservative_rasterization = false,
     },
-    {
-        id = "octree_dynamic_build_static_mesh",
-        source_type = "shader",
-        src = "assets/shaders/octree/octree_build_static_mesh.slang",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_DYNAMIC_BUILD", value = "1" }, { name = "WBE_MESH_TRANSFORM", value = "1" } },
-            },
-        },
-    },
+    shader.source("octree_dynamic_build_static_mesh", "assets/shaders/octree/octree_build_static_mesh.slang",
+        shader.default_variant({ WBE_DYNAMIC_BUILD = 1, WBE_MESH_TRANSFORM = 1 })),
     {
         id = "octree_dynamic_build_static_mesh_pipeline",
         type = "graphics_pipeline",
@@ -49,28 +40,13 @@ return {
         depth_write = false,
         cull_backfaces = false,
     },
-    {
-        id = "octree_debug_gather_leaves_shader",
-        source_type = "shader",
-        src = "assets/shaders/octree/octree_kernel.slang",
-        kernel = "octree_debug_gather_leaves",
-    },
-    {
-        id = "octree_debug_gather_nodes_shader",
-        source_type = "shader",
-        src = "assets/shaders/octree/octree_kernel.slang",
-        kernel = "octree_debug_gather_nodes",
-    },
-    {
-        id = "octree_debug_draw_shader",
-        source_type = "shader",
-        src = "assets/shaders/octree/octree_debug_draw.slang",
-        -- WBE_OCTREE_DEBUG_NODES draws the octree nodes instead of the leaves.
-        variants = {
-            { name = "default" },
-            { name = "nodes", values = { { name = "WBE_OCTREE_DEBUG_NODES", value = "1" } } },
-        },
-    },
+    shader.kernel("octree_debug_gather_leaves_shader", KERNELS, "octree_debug_gather_leaves"),
+    shader.kernel("octree_debug_gather_nodes_shader", KERNELS, "octree_debug_gather_nodes"),
+    -- WBE_OCTREE_DEBUG_NODES draws the octree nodes instead of the leaves.
+    shader.source("octree_debug_draw_shader", "assets/shaders/octree/octree_debug_draw.slang", {
+        shader.variant("default"),
+        shader.variant("nodes", { WBE_OCTREE_DEBUG_NODES = 1 }),
+    }),
     {
         id = "octree_debug_draw_pipeline",
         type = "graphics_pipeline",

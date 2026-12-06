@@ -11,12 +11,10 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "main_pipeline_shader",
-        source_type = "shader",
-        src = "assets/shaders/main_pipeline/main_pipeline.slang",
-    },
+    shader.source("main_pipeline_shader", "assets/shaders/main_pipeline/main_pipeline.slang"),
     {
         id = "main_pipeline",
         type = "graphics_pipeline",

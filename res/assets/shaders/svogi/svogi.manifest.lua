@@ -11,59 +11,18 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
+local KERNELS = "assets/shaders/svogi/svogi_kernel.slang"
+
 return {
-    {
-        id = "svogi_occupancy_injection",
-        source_type = "shader",
-        src = "assets/shaders/svogi/svogi_kernel.slang",
-        kernel = "inject_svo_occupancy",
-    },
-    {
-        id = "svogi_radiance_injection",
-        source_type = "shader",
-        src = "assets/shaders/svogi/svogi_kernel.slang",
-        kernel = "inject_svogi_radiance",
-    },
-    {
-        id = "svogi_radiance_sort_prepare",
-        source_type = "shader",
-        src = "assets/shaders/svogi/svogi_kernel.slang",
-        kernel = "prepare_svogi_radiance_sort",
-    },
-    {
-        id = "svogi_occupancy_propagation",
-        source_type = "shader",
-        src = "assets/shaders/svogi/svogi_kernel.slang",
-        kernel = "propagate_svogi_occupancy",
-    },
-    {
-        id = "svogi_radiance_clear",
-        source_type = "shader",
-        src = "assets/shaders/svogi/svogi_kernel.slang",
-        kernel = "clear_svogi_leaf_radiance",
-    },
-    {
-        id = "svogi_radiance_gather",
-        source_type = "shader",
-        src = "assets/shaders/svogi/svogi_kernel.slang",
-        kernel = "gather_svogi_radiance",
-    },
-    {
-        id = "svogi_radiance_reduced_write",
-        source_type = "shader",
-        src = "assets/shaders/svogi/svogi_kernel.slang",
-        kernel = "write_svogi_reduced_radiance",
-    },
-    {
-        id = "svogi_radiance_leaf_parent_injection",
-        source_type = "shader",
-        src = "assets/shaders/svogi/svogi_kernel.slang",
-        kernel = "inject_svogi_leaf_parent_radiance",
-    },
-    {
-        id = "svogi_radiance_propagation",
-        source_type = "shader",
-        src = "assets/shaders/svogi/svogi_kernel.slang",
-        kernel = "propagate_svogi_radiance",
-    },
+    shader.kernel("svogi_occupancy_injection", KERNELS, "inject_svo_occupancy"),
+    shader.kernel("svogi_radiance_injection", KERNELS, "inject_svogi_radiance"),
+    shader.kernel("svogi_radiance_sort_prepare", KERNELS, "prepare_svogi_radiance_sort"),
+    shader.kernel("svogi_occupancy_propagation", KERNELS, "propagate_svogi_occupancy"),
+    shader.kernel("svogi_radiance_clear", KERNELS, "clear_svogi_leaf_radiance"),
+    shader.kernel("svogi_radiance_gather", KERNELS, "gather_svogi_radiance"),
+    shader.kernel("svogi_radiance_reduced_write", KERNELS, "write_svogi_reduced_radiance"),
+    shader.kernel("svogi_radiance_leaf_parent_injection", KERNELS, "inject_svogi_leaf_parent_radiance"),
+    shader.kernel("svogi_radiance_propagation", KERNELS, "propagate_svogi_radiance"),
 }

@@ -11,102 +11,30 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
+local KERNELS = "assets/shaders/pixel_sort/pixel_sort_kernel.slang"
+
+-- A kernel built for one sort direction, selected by WBE_PIXEL_SORT_HORIZONTAL.
+local function vertical(id, kernel)
+    return shader.kernel(id, KERNELS, kernel, shader.default_variant({ WBE_PIXEL_SORT_HORIZONTAL = 0 }))
+end
+
+local function horizontal(id, kernel)
+    return shader.kernel(id, KERNELS, kernel, shader.default_variant({ WBE_PIXEL_SORT_HORIZONTAL = 1 }))
+end
+
 return {
-    {
-        id = "copy_pixel_sort_source_shader",
-        source_type = "shader",
-        src = "assets/shaders/pixel_sort/pixel_sort_kernel.slang",
-        kernel = "copy_pixel_sort_source",
-    },
-    {
-        id = "count_pixel_sort_mask_vertical_shader",
-        source_type = "shader",
-        src = "assets/shaders/pixel_sort/pixel_sort_kernel.slang",
-        kernel = "count_pixel_sort_mask",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_PIXEL_SORT_HORIZONTAL", value = "0" } },
-            },
-        },
-    },
-    {
-        id = "count_pixel_sort_mask_horizontal_shader",
-        source_type = "shader",
-        src = "assets/shaders/pixel_sort/pixel_sort_kernel.slang",
-        kernel = "count_pixel_sort_mask",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_PIXEL_SORT_HORIZONTAL", value = "1" } },
-            },
-        },
-    },
-    {
-        id = "prefix_sum_pixel_sort_columns_shader",
-        source_type = "shader",
-        src = "assets/shaders/pixel_sort/pixel_sort_kernel.slang",
-        kernel = "prefix_sum_pixel_sort_columns",
-    },
-    {
-        id = "register_pixel_sort_keys_vertical_shader",
-        source_type = "shader",
-        src = "assets/shaders/pixel_sort/pixel_sort_kernel.slang",
-        kernel = "register_pixel_sort_keys",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_PIXEL_SORT_HORIZONTAL", value = "0" } },
-            },
-        },
-    },
-    {
-        id = "register_pixel_sort_keys_horizontal_shader",
-        source_type = "shader",
-        src = "assets/shaders/pixel_sort/pixel_sort_kernel.slang",
-        kernel = "register_pixel_sort_keys",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_PIXEL_SORT_HORIZONTAL", value = "1" } },
-            },
-        },
-    },
-    {
-        id = "write_sorted_pixels_vertical_shader",
-        source_type = "shader",
-        src = "assets/shaders/pixel_sort/pixel_sort_kernel.slang",
-        kernel = "write_sorted_pixels",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_PIXEL_SORT_HORIZONTAL", value = "0" } },
-            },
-        },
-    },
-    {
-        id = "write_sorted_pixels_horizontal_shader",
-        source_type = "shader",
-        src = "assets/shaders/pixel_sort/pixel_sort_kernel.slang",
-        kernel = "write_sorted_pixels",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_PIXEL_SORT_HORIZONTAL", value = "1" } },
-            },
-        },
-    },
-    {
-        id = "pixel_sorting_post_processing_shader",
-        source_type = "shader",
-        src = "assets/shaders/pixel_sort/pixel_sort_kernel.slang",
-        kernel = "pixel_sorting_post_processing",
-    },
-    {
-        id = "present_pixel_sort_shader",
-        source_type = "shader",
-        src = "assets/shaders/pixel_sort/present_pixel_sort.slang",
-    },
+    shader.kernel("copy_pixel_sort_source_shader", KERNELS, "copy_pixel_sort_source"),
+    vertical("count_pixel_sort_mask_vertical_shader", "count_pixel_sort_mask"),
+    horizontal("count_pixel_sort_mask_horizontal_shader", "count_pixel_sort_mask"),
+    shader.kernel("prefix_sum_pixel_sort_columns_shader", KERNELS, "prefix_sum_pixel_sort_columns"),
+    vertical("register_pixel_sort_keys_vertical_shader", "register_pixel_sort_keys"),
+    horizontal("register_pixel_sort_keys_horizontal_shader", "register_pixel_sort_keys"),
+    vertical("write_sorted_pixels_vertical_shader", "write_sorted_pixels"),
+    horizontal("write_sorted_pixels_horizontal_shader", "write_sorted_pixels"),
+    shader.kernel("pixel_sorting_post_processing_shader", KERNELS, "pixel_sorting_post_processing"),
+    shader.source("present_pixel_sort_shader", "assets/shaders/pixel_sort/present_pixel_sort.slang"),
     {
         id = "present_pixel_sort_pipeline",
         type = "graphics_pipeline",

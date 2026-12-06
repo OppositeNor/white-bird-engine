@@ -11,14 +11,12 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
+local KERNELS = "assets/shaders/svo_2/svo_2_kernel.slang"
+
 return {
-    {
-        id = "svo_2_build_static_mesh",
-        source_type = "shader",
-        src = "assets/shaders/svo_2/svo_build_static_mesh.slang",
-        depth_test = false,
-        cull_backfaces = false,
-    },
+    shader.source("svo_2_build_static_mesh", "assets/shaders/svo_2/svo_build_static_mesh.slang"),
     {
         id = "svo_2_build_static_mesh_pipeline",
         type = "graphics_pipeline",
@@ -30,49 +28,13 @@ return {
         cull_backfaces = false,
         conservative_rasterization = false,
     },
-    {
-        id = "svo_2_reset_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo_2/svo_2_kernel.slang",
-        kernel = "svo_reset",
-    },
-    {
-        id = "svo_2_build_deferred_propagation_pong_write_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo_2/svo_2_kernel.slang",
-        kernel = "svo_build_deferred_propagation",
-    },
-    {
-        id = "svo_2_build_deferred_propagation_ping_write_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo_2/svo_2_kernel.slang",
-        kernel = "svo_build_deferred_propagation",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_USE_PING_WRITE", value = "1" } },
-            },
-        },
-    },
-    {
-        id = "svo_2_update_states_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo_2/svo_2_kernel.slang",
-        kernel = "svo_update_states",
-    },
-    {
-        id = "svo_2_dynamic_build_static_mesh",
-        source_type = "shader",
-        src = "assets/shaders/svo_2/svo_build_static_mesh.slang",
-        depth_test = false,
-        cull_backfaces = false,
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_DYNAMIC_BUILD", value = "1" }, { name = "WBE_MESH_TRANSFORM", value = "1" } },
-            },
-        },
-    },
+    shader.kernel("svo_2_reset_shader", KERNELS, "svo_reset"),
+    shader.kernel("svo_2_build_deferred_propagation_pong_write_shader", KERNELS, "svo_build_deferred_propagation"),
+    shader.kernel("svo_2_build_deferred_propagation_ping_write_shader", KERNELS, "svo_build_deferred_propagation",
+        shader.default_variant({ WBE_USE_PING_WRITE = 1 })),
+    shader.kernel("svo_2_update_states_shader", KERNELS, "svo_update_states"),
+    shader.source("svo_2_dynamic_build_static_mesh", "assets/shaders/svo_2/svo_build_static_mesh.slang",
+        shader.default_variant({ WBE_DYNAMIC_BUILD = 1, WBE_MESH_TRANSFORM = 1 })),
     {
         id = "svo_2_dynamic_build_static_mesh_pipeline",
         type = "graphics_pipeline",
@@ -84,40 +46,10 @@ return {
         cull_backfaces = false,
         conservative_rasterization = false,
     },
-    {
-        id = "svo_2_dynamic_build_deferred_propagation_pong_write_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo_2/svo_2_kernel.slang",
-        kernel = "svo_build_deferred_propagation",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_DYNAMIC_BUILD", value = "1" } },
-            },
-        },
-    },
-    {
-        id = "svo_2_dynamic_build_deferred_propagation_ping_write_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo_2/svo_2_kernel.slang",
-        kernel = "svo_build_deferred_propagation",
-        variants = {
-            {
-                name = "default",
-                values = { { name = "WBE_USE_PING_WRITE", value = "1" }, { name = "WBE_DYNAMIC_BUILD", value = "1" } },
-            },
-        },
-    },
-    {
-        id = "svo_2_dynamic_update_states_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo_2/svo_2_kernel.slang",
-        kernel = "svo_dynamic_update_states",
-    },
-    {
-        id = "svo_2_dynamic_clear_shader",
-        source_type = "shader",
-        src = "assets/shaders/svo_2/svo_2_kernel.slang",
-        kernel = "svo_clear_dynamic",
-    },
+    shader.kernel("svo_2_dynamic_build_deferred_propagation_pong_write_shader", KERNELS, "svo_build_deferred_propagation",
+        shader.default_variant({ WBE_DYNAMIC_BUILD = 1 })),
+    shader.kernel("svo_2_dynamic_build_deferred_propagation_ping_write_shader", KERNELS, "svo_build_deferred_propagation",
+        shader.default_variant({ WBE_USE_PING_WRITE = 1, WBE_DYNAMIC_BUILD = 1 })),
+    shader.kernel("svo_2_dynamic_update_states_shader", KERNELS, "svo_dynamic_update_states"),
+    shader.kernel("svo_2_dynamic_clear_shader", KERNELS, "svo_clear_dynamic"),
 }

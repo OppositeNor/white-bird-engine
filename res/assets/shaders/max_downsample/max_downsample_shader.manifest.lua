@@ -11,11 +11,9 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "max_downsample_shader",
-        source_type = "shader",
-        src = "assets/shaders/max_downsample/max_downsample_kernel.slang",
-        kernel = "max_downsample_level",
-    },
+    shader.kernel("max_downsample_shader", "assets/shaders/max_downsample/max_downsample_kernel.slang",
+        "max_downsample_level"),
 }

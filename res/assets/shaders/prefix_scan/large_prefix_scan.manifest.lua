@@ -11,58 +11,26 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
+local KERNELS = "assets/shaders/prefix_scan/prefix_scan_kernel.slang"
+
 -- The default variant scans uint with Add; the segmented one scans SegmentedWrapper<Counted<float3x3>> with SegmentedPrefix
 -- and CountedPrefix, so that each segment's sums carry its element count.
-local function scan_variants()
-    return {
-        { name = "default" },
-        {
-            name = "segmented",
-            values = {
-                { name = "WBE_PREFIX_SCAN_TYPE", value = "SegmentedWrapper<Counted<float3x3>>" },
-                {
-                    name = "WBE_PREFIX_SCAN_OPERATION",
-                    value = "SegmentedPrefix<Counted<float3x3>, CountedPrefix<float3x3, Add<float3x3>>>",
-                },
-            },
-        },
-    }
+local function scan_kernel(id, kernel)
+    return shader.kernel(id, KERNELS, kernel, {
+        shader.variant("default"),
+        shader.variant("segmented", {
+            WBE_PREFIX_SCAN_TYPE = "SegmentedWrapper<Counted<float3x3>>",
+            WBE_PREFIX_SCAN_OPERATION = "SegmentedPrefix<Counted<float3x3>, CountedPrefix<float3x3, Add<float3x3>>>",
+        }),
+    })
 end
 
 return {
-    {
-        id = "large_prefix_scan_prepare_dispatch",
-        source_type = "shader",
-        src = "assets/shaders/prefix_scan/prefix_scan_kernel.slang",
-        kernel = "large_prefix_scan_prepare_dispatch",
-        variants = scan_variants(),
-    },
-    {
-        id = "large_prefix_scan_blocks",
-        source_type = "shader",
-        src = "assets/shaders/prefix_scan/prefix_scan_kernel.slang",
-        kernel = "large_prefix_scan_blocks_kernel",
-        variants = scan_variants(),
-    },
-    {
-        id = "large_prefix_scan_sections",
-        source_type = "shader",
-        src = "assets/shaders/prefix_scan/prefix_scan_kernel.slang",
-        kernel = "large_prefix_scan_sections_kernel",
-        variants = scan_variants(),
-    },
-    {
-        id = "large_prefix_scan_totals",
-        source_type = "shader",
-        src = "assets/shaders/prefix_scan/prefix_scan_kernel.slang",
-        kernel = "large_prefix_scan_totals_kernel",
-        variants = scan_variants(),
-    },
-    {
-        id = "large_prefix_scan_add",
-        source_type = "shader",
-        src = "assets/shaders/prefix_scan/prefix_scan_kernel.slang",
-        kernel = "large_prefix_scan_add_kernel",
-        variants = scan_variants(),
-    },
+    scan_kernel("large_prefix_scan_prepare_dispatch", "large_prefix_scan_prepare_dispatch"),
+    scan_kernel("large_prefix_scan_blocks", "large_prefix_scan_blocks_kernel"),
+    scan_kernel("large_prefix_scan_sections", "large_prefix_scan_sections_kernel"),
+    scan_kernel("large_prefix_scan_totals", "large_prefix_scan_totals_kernel"),
+    scan_kernel("large_prefix_scan_add", "large_prefix_scan_add_kernel"),
 }

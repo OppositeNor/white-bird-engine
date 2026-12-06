@@ -11,12 +11,10 @@
 -- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
+local shader = require("manifest_utils.shader")
+
 return {
-    {
-        id = "draw_triangle_shader",
-        source_type = "shader",
-        src = "assets/shaders/draw_triangle/draw_triangle.slang",
-    },
+    shader.source("draw_triangle_shader", "assets/shaders/draw_triangle/draw_triangle.slang"),
     {
         id = "draw_triangle_pipeline",
         type = "graphics_pipeline",
