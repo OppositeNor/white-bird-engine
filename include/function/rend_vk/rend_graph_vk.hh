@@ -591,6 +591,18 @@ private:
     void record_general_transition(VkCommandBuffer p_command_buffer, Ref<RGNode> p_node, const RendResViewVK& p_resources);
     void record_edge_barriers(VkCommandBuffer p_command_buffer, Ref<RGNode> p_node, const RendResViewVK& p_resources) const;
     void record_present_transition(VkCommandBuffer p_command_buffer);
+    VkCommandBuffer acquire_node_command_buffer(size_t p_node_index);
+    void append_frame_semaphores(std::span<const VkSemaphoreSubmitInfo> p_extra_waits,
+        std::span<const VkSemaphoreSubmitInfo> p_extra_signals,
+        bool p_is_last_graphics,
+        Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_waits,
+        Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_signals) const;
+    void execute_node(size_t p_node_index,
+        uint64_t p_timeline_value,
+        double p_delta,
+        std::span<const VkSemaphoreSubmitInfo> p_extra_waits,
+        std::span<const VkSemaphoreSubmitInfo> p_extra_signals,
+        bool p_is_last_graphics);
     void collect_node_semaphores(Ref<RGNode> p_node,
         uint64_t p_timeline_value,
         Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_waits,

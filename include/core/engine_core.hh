@@ -95,7 +95,7 @@ public:
      */
     LoggingManager<LogStream, std::ostream>* stdio_logging_manager = nullptr;
     /**
-     * @brief Manager for profiling.
+     * @brief Manager for profiling, which owns the Perfetto tracing session of the run.
      */
     class ProfilingManager* profiling_manager = nullptr;
     /**

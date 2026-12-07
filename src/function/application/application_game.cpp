@@ -19,6 +19,7 @@
 #include "core/job/job_buffer_ring_mpsc.hh"
 #include "core/logging/log.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/profiling/profiler.hh"
 #include "function/audio_ma/audio_renderer_ma.hh"
 #include "function/game_config/game_config.hh"
 #include "function/input_manager/i_input_manager.hh"
@@ -32,7 +33,6 @@
 #include "resource/resource_manager/resource_manager.hh"
 #include <atomic>
 #include <chrono>
-#include <cstddef>
 #include <format>
 #include <mutex>
 #include <stdexcept>
@@ -96,6 +96,7 @@ void ApplicationGame::run_rend() {
     auto* global_clock = EngineCore::get_singleton()->global_clock;
     double start_time, end_time;
     while (!local_should_close) {
+        WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "Render frame");
         start_time = global_clock->get_duration();
         rend_update(rend_delta.load(std::memory_order_relaxed));
         window->tick_rend();
@@ -119,6 +120,7 @@ void ApplicationGame::run_logic() {
     bool local_should_close = false;
     using LogicClock = std::chrono::steady_clock;
     while (!local_should_close) {
+        WBE_START_PROFILE(PROFILE_CATEGORY_LOGIC, "Logic tick");
         LogicClock::time_point frame_start = LogicClock::now();
         local_should_close = window->should_close();
         should_close.store(local_should_close, std::memory_order_release);
@@ -149,7 +151,7 @@ void ApplicationGame::set_delta_settings(const DeltaSettings& p_delta_settings) 
     if (p_delta_settings.is_fixed && !(p_delta_settings.fixed_delta > 0.0)) {
         throw std::runtime_error(std::format("Fixed delta must be positive, got {}.", p_delta_settings.fixed_delta));
     }
-    std::lock_guard lock(delta_settings_mutex);
+    std::scoped_lock lock(delta_settings_mutex);
     delta_settings = p_delta_settings;
     if (p_delta_settings.is_fixed) {
         // The next frames must not observe a measured delta once the delta is fixed.

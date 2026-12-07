@@ -89,6 +89,20 @@ struct WBE_META(WBE_CONFIG_OPTION, WBE_CLA_CONFIG) EngineConfigOptions final : p
      */
     WBE_META(WBE_REFLECT)
     std::string utility_name;
+
+    /**
+     * @brief The file the Perfetto trace of the run is written to when the engine core is destroyed.
+     *
+     * Empty disables tracing. A relative path is resolved against the executable directory. Setting it in a build that
+     * compiles profiling out (WBE_ENABLE_PROFILING is 0) fails engine core construction.
+     */
+    WBE_META(WBE_REFLECT)
+    std::string profiling_trace_path;
+    /**
+     * @brief The size of the Perfetto trace ring buffer in KiB. The oldest events are overwritten when it fills.
+     */
+    WBE_META(WBE_REFLECT)
+    size_t profiling_buffer_size_kb = 65536;
 };
 } // namespace WhiteBirdEngine
 

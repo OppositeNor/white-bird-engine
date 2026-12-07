@@ -15,90 +15,73 @@
 #ifndef WBE_FILE_PROFILLING_MANAGER_HH
 #define WBE_FILE_PROFILLING_MANAGER_HH
 
-#include "core/engine_core.hh"
+#include "platform/file_system/path.hh"
 #include "utils/interface/i_singleton.hh"
-#include "utils/utils.hh"
-#include <cstdint>
-#include <shared_mutex>
-#include <sstream>
-#include <string>
-#include <unordered_map>
-#include <vector>
+#include <memory>
+
+namespace perfetto {
+class TracingSession;
+} // namespace perfetto
 
 namespace WhiteBirdEngine {
 
+struct EngineConfigOptions;
+
 /**
  * @class ProfilingManager
- * @brief The manager for all the profilers.
+ * @brief Owns the in-process Perfetto tracing session that records WBE_START_PROFILE trace points.
  *
+ * A session runs only when EngineConfigOptions::profiling_trace_path is set. It starts at construction and is stopped and
+ * written to the trace file at destruction; open the file in ui.perfetto.dev.
+ *
+ * Construct and destroy the manager on the thread that owns the EngineCore, after every traced thread has exited. Trace
+ * points may fire from any thread. Neither copyable nor movable.
  */
 class ProfilingManager : public ISingleton<ProfilingManager> {
 public:
-    ProfilingManager() = default;
-    virtual ~ProfilingManager() override = default;
+    ProfilingManager() = delete;
+    /**
+     * @brief Start a tracing session if the configuration names a trace file.
+     *
+     * Throws std::runtime_error if a trace path is set while profiling is compiled out, or if the trace file cannot be
+     * created.
+     *
+     * @param p_config_options The engine configuration supplying the trace path and buffer size.
+     */
+    explicit ProfilingManager(const EngineConfigOptions& p_config_options);
+    /**
+     * @brief Stop the tracing session, if any, and write its trace file.
+     *
+     * Throws std::runtime_error, terminating the program, if the trace file cannot be written.
+     */
+    virtual ~ProfilingManager() override;
     ProfilingManager(const ProfilingManager&) = delete;
     ProfilingManager(ProfilingManager&&) = delete;
     ProfilingManager& operator=(const ProfilingManager&) = delete;
     ProfilingManager& operator=(ProfilingManager&&) = delete;
 
     /**
-     * @class ProfileData
-     * @brief Data for profilations.
+     * @brief Whether a tracing session runs.
      *
+     * @return True if trace points are recorded.
      */
-    struct ProfileData {
-        ChannelID channel;
-        std::string message;
-        double start_time;
-        double delta;
-        std::string file;
-        uint32_t line;
-
-        explicit operator std::string() const {
-            std::stringstream ss;
-            ss << R"({"channel":")" << get_label_name(channel) << '\"' << R"(,"message":")" << message << '\"' << R"(,"start_time":)"
-               << start_time << R"(,"delta":)" << delta << R"(,"file":")" << file << '\"' << R"(,"line":)" << line << R"(})";
-            return ss.str();
-        }
-    };
+    bool is_tracing() const {
+        return tracing_session != nullptr;
+    }
 
     /**
-     * @brief Push a profiling data to the profile stash.
+     * @brief Get the resolved trace file path.
      *
-     * @param p_channel The channel to push the data to.
-     * @param p_delta The delta time that's been pushed into the profiler in
-     * seconds.
-     * @param p_file The source file that the proflier is created.
-     * @param p_line The line number where the profiler is created.
+     * @return The trace file path, empty when not tracing.
      */
-    void push_profiling_data(const ProfileData& p_profile_data);
-
-    /**
-     * @brief Push a profiling data to the profile stash.
-     *
-     * @param p_channel The channel to push the data to.
-     * @param p_delta The delta time that's been pushed into the profiler in
-     * seconds.
-     * @param p_file The source file that the proflier is created.
-     * @param p_line The line number where the profiler is created.
-     */
-    void push_profiling_data(ProfileData&& p_profile_data);
-
-    /**
-     * @brief Get data for profiliing.
-     *
-     * @param p_channel The channel to get data from.
-     * @return The profiling data.
-     */
-    const std::vector<ProfileData>& get_profile_data(ChannelID p_channel) {
-        return profile_stash[p_channel];
+    const Path& get_trace_path() const {
+        return trace_path;
     }
 
 private:
-    mutable std::shared_mutex profile_stash_mutex;
-    mutable std::unordered_map<ChannelID, std::vector<ProfileData>> profile_stash;
-
-    static const std::string& get_label_name(HashCode p_label);
+    Path trace_path;
+    // Perfetto hands out sessions only as std::unique_ptr; the session lives as long as the manager.
+    std::unique_ptr<perfetto::TracingSession> tracing_session;
 };
 
 } // namespace WhiteBirdEngine

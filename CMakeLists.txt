@@ -26,6 +26,12 @@ option(WBE_MAKE_TEST "Export test for White Bird Engine" ON)
 set(WBE_BINARY_DIR ${CMAKE_BINARY_DIR}/bin CACHE STRING "The binary output directory.")
 option(WBE_BUILD_SHARED "Should build shared library" ON)
 option(WBE_ENABLE_TSAN "Build with ThreadSanitizer" OFF)
+if (CMAKE_BUILD_TYPE STREQUAL "Deploy")
+    set(WBE_ENABLE_PROFILING_DEFAULT OFF)
+else()
+    set(WBE_ENABLE_PROFILING_DEFAULT ON)
+endif()
+option(WBE_ENABLE_PROFILING "Compile Perfetto trace points" ${WBE_ENABLE_PROFILING_DEFAULT})
 
 # Output pathes
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${WBE_BINARY_DIR})
@@ -165,6 +171,11 @@ endif()
 # Setup Lua
 add_subdirectory(dependencies/lua)
 
+# Setup Perfetto. Added before the engine's warning, debug, and coverage flags, and after the sanitizer and -fPIC flags.
+if (WBE_ENABLE_PROFILING)
+    add_subdirectory(cmake/perfetto ${CMAKE_BINARY_DIR}/perfetto)
+endif()
+
 # Setup miniaudio
 add_library(WBE_MINIAUDIO_BUILD_LIB
     src/resource/miniaudio_instantiation.c
@@ -211,6 +222,12 @@ elseif(WBE_BUILD_PLATFORM STREQUAL "Darwin")
     endif()
 endif()
 
+# Compile the profiler's trace points only when profiling is enabled.
+if (WBE_ENABLE_PROFILING)
+    add_compile_definitions(WBE_ENABLE_PROFILING=1)
+else()
+    add_compile_definitions(WBE_ENABLE_PROFILING=0)
+endif()
 
 if (WBE_MAKE_TEST)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DWBE_BUILD_TEST=OFF")
@@ -274,6 +291,11 @@ target_include_directories(WBE_ENGINE PUBLIC
 target_link_libraries(WBE_ENGINE PUBLIC
     ${libs}
 )
+# The trace point macros expand in every target linking the engine, so the SDK headers are public. The SDK library is
+# private, so that its code and global state exist only in the engine library; do not add it to libs.
+if (WBE_ENABLE_PROFILING)
+    target_link_libraries(WBE_ENGINE PUBLIC wbe_perfetto_headers PRIVATE wbe_perfetto)
+endif()
 
 set(libs ${libs}
     WBE_ENGINE

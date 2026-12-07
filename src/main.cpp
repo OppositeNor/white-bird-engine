@@ -29,7 +29,7 @@ int main(int p_argc, char* p_argv[]) {
         WBE::ApplicationGame const game_application;
         {
             // Not running the application is also an option.
-            WBE_START_PROFILE(WBE::WBE_CHANNEL_GLOBAL, "Main profiler");
+            WBE_START_PROFILE(WBE::PROFILE_CATEGORY_GLOBAL, "Main profiler");
             WBE::stdout_log(WBE::WBE_CHANNEL_USER)->message("Hello World!");
             size_t renderer_alloc_max = game_application.get_renderer_alloc()->get_internal_fragmentation_tracker();
             auto global_alloc_max_by_arena = WBE::EngineCore::get_singleton()->pool_alloc->get_internal_fragmentation_tracker();
@@ -40,11 +40,6 @@ int main(int p_argc, char* p_argv[]) {
             }
             WBE::stdout_log(WBE::WBE_CHANNEL_DEBUG)->message(std::format("Renderer allocator max used: {} bytes", renderer_alloc_max));
         }
-    }
-    const auto& profiles = global->engine_core->profiling_manager->get_profile_data(WBE::WBE_CHANNEL_GLOBAL);
-    for (const auto& profile : profiles) {
-        WBE::stdout_log(WBE::WBE_CHANNEL_GLOBAL)
-            ->message(std::format("{}: Total: {} seconds", profile.message, profile.start_time + profile.delta));
     }
     return EXIT_SUCCESS;
 }

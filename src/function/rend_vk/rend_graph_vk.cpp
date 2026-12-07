@@ -19,6 +19,7 @@
 #include "core/logging/log.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
+#include "core/profiling/profiler.hh"
 #include "function/render/i_rend_object.hh"
 #include "function/render/i_rend_task.hh"
 #include "function/render/i_resource_description.hh"
@@ -1809,6 +1810,7 @@ void RendGraphVK::execute(uint64_t p_frame_index,
     double p_delta,
     std::span<const VkSemaphoreSubmitInfo> p_extra_waits_first_submit,
     std::span<const VkSemaphoreSubmitInfo> p_extra_signals_last_submit) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::execute");
     if (nodes.empty()) {
         return;
     }
@@ -1819,46 +1821,64 @@ void RendGraphVK::execute(uint64_t p_frame_index,
 
     // Each graph node owns one command buffer per frame slot and is submitted independently.
     for (size_t i = 0; i < nodes.size(); ++i) {
-        auto node = nodes[i];
-        auto queue_family = node->in_queue;
-        const uint32_t frame_slot = rend_data->current_frame_slot;
-        const size_t command_buffer_index = static_cast<size_t>(frame_slot) * nodes.size() + i;
-        VkCommandBuffer command_buffer = command_buffers[command_buffer_index];
-
-        if (vkResetCommandBuffer(command_buffer, 0) != VK_SUCCESS) {
-            throw std::runtime_error("RendGraphVK: failed to reset command buffer.");
-        }
-
-        RendResViewVK resource_view(&all_resources);
-        const bool is_first_graphics = (i == first_graphics_idx && queue_family == QueueFamilyVK::GRAPHICS);
-        const bool is_last_graphics = (i == last_graphics_idx && queue_family == QueueFamilyVK::GRAPHICS);
-        // The first/last graphics nodes bridge external acquire/present synchronization.
-        record_node(node, command_buffer, resource_view, p_delta, is_last_graphics);
-
-        // Build wait/signal semaphore lists from cross-queue resource edges + extras.
-        Vector<VkSemaphoreSubmitInfo, RendAlloc> wait_infos(rend_data->alloc);
-        Vector<VkSemaphoreSubmitInfo, RendAlloc> signal_infos(rend_data->alloc);
-        collect_node_semaphores(node, timeline_value, wait_infos, signal_infos);
-
-        if (is_first_graphics) {
-            for (const auto& wait_info : p_extra_waits_first_submit) {
-                wait_infos.push_back(wait_info);
-            }
-        }
-        if (is_last_graphics) {
-            for (const auto& signal_info : p_extra_signals_last_submit) {
-                signal_infos.push_back(signal_info);
-            }
-            // Also signal the terminal binary semaphore for this swap-chain image.
-            signal_infos.push_back(get_terminal_semaphore()->get_submit_info(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT));
-        }
-
-        // Last graphics submit signals the in-flight fence too, so the renderer
-        // may wait for the entire frame's GPU work to complete next time
-        // around.
-        VkFence fence = is_last_graphics ? rend_data->in_flight_fence : VK_NULL_HANDLE;
-        submit_node(command_buffer, queue_family, wait_infos, signal_infos, fence);
+        const bool is_graphics = nodes[i]->in_queue == QueueFamilyVK::GRAPHICS;
+        const bool is_first_graphics = is_graphics && i == first_graphics_idx;
+        const bool is_last_graphics = is_graphics && i == last_graphics_idx;
+        execute_node(i,
+            timeline_value,
+            p_delta,
+            is_first_graphics ? p_extra_waits_first_submit : std::span<const VkSemaphoreSubmitInfo>(),
+            is_last_graphics ? p_extra_signals_last_submit : std::span<const VkSemaphoreSubmitInfo>(),
+            is_last_graphics);
     }
+}
+
+VkCommandBuffer RendGraphVK::acquire_node_command_buffer(size_t p_node_index) {
+    const size_t command_buffer_index = static_cast<size_t>(rend_data->current_frame_slot) * nodes.size() + p_node_index;
+    VkCommandBuffer command_buffer = command_buffers[command_buffer_index];
+    if (vkResetCommandBuffer(command_buffer, 0) != VK_SUCCESS) {
+        throw std::runtime_error("RendGraphVK: failed to reset command buffer.");
+    }
+    return command_buffer;
+}
+
+void RendGraphVK::append_frame_semaphores(std::span<const VkSemaphoreSubmitInfo> p_extra_waits,
+    std::span<const VkSemaphoreSubmitInfo> p_extra_signals,
+    bool p_is_last_graphics,
+    Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_waits,
+    Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_signals) const {
+    p_waits.insert(p_waits.end(), p_extra_waits.begin(), p_extra_waits.end());
+    p_signals.insert(p_signals.end(), p_extra_signals.begin(), p_extra_signals.end());
+    if (p_is_last_graphics) {
+        // Also signal the terminal binary semaphore for this swap-chain image.
+        p_signals.push_back(get_terminal_semaphore()->get_submit_info(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT));
+    }
+}
+
+void RendGraphVK::execute_node(size_t p_node_index,
+    uint64_t p_timeline_value,
+    double p_delta,
+    std::span<const VkSemaphoreSubmitInfo> p_extra_waits,
+    std::span<const VkSemaphoreSubmitInfo> p_extra_signals,
+    bool p_is_last_graphics) {
+    Ref<RGNode> node = nodes[p_node_index];
+    VkCommandBuffer command_buffer = acquire_node_command_buffer(p_node_index);
+
+    RendResViewVK resource_view(&all_resources);
+    // The last graphics node bridges the present synchronization.
+    record_node(node, command_buffer, resource_view, p_delta, p_is_last_graphics);
+
+    // Build wait/signal semaphore lists from cross-queue resource edges + extras.
+    Vector<VkSemaphoreSubmitInfo, RendAlloc> wait_infos(rend_data->alloc);
+    Vector<VkSemaphoreSubmitInfo, RendAlloc> signal_infos(rend_data->alloc);
+    collect_node_semaphores(node, p_timeline_value, wait_infos, signal_infos);
+    append_frame_semaphores(p_extra_waits, p_extra_signals, p_is_last_graphics, wait_infos, signal_infos);
+
+    // Last graphics submit signals the in-flight fence too, so the renderer
+    // may wait for the entire frame's GPU work to complete next time
+    // around.
+    VkFence fence = p_is_last_graphics ? rend_data->in_flight_fence : VK_NULL_HANDLE;
+    submit_node(command_buffer, node->in_queue, wait_infos, signal_infos, fence);
 }
 
 std::tuple<size_t, size_t> RendGraphVK::find_graphics_range() const {

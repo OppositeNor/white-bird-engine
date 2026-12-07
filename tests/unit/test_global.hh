@@ -52,6 +52,10 @@ struct TestGlobalConfig {
      * @brief Capacity of the global allocator for allocations above 1 MiB, in bytes.
      */
     size_t global_mem_large_pool_size = WBE_MI_B(16);
+    /**
+     * @brief File the Perfetto trace of the test is written to when its Global is destroyed. Empty disables tracing.
+     */
+    std::string profiling_trace_path;
 };
 
 /**
@@ -68,6 +72,9 @@ inline std::unique_ptr<Global> make_test_global(const TestGlobalConfig& p_config
         std::format("--global_mem_medium_pool_size={}", p_config.global_mem_medium_pool_size),
         std::format("--global_mem_large_pool_size={}", p_config.global_mem_large_pool_size),
     };
+    if (!p_config.profiling_trace_path.empty()) {
+        arguments.push_back(std::format("--profiling_trace_path={}", p_config.profiling_trace_path));
+    }
     std::vector<char*> argument_pointers;
     argument_pointers.reserve(arguments.size());
     for (std::string& argument : arguments) {

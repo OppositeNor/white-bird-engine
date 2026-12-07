@@ -29,10 +29,11 @@
 namespace WhiteBirdEngine {
 
 EngineCore::~EngineCore() {
+    // First, so that the trace is written while logging and labels still work.
+    delete profiling_manager;
     delete serializable_factory;
     delete type_uuid_manager;
     delete label_manager;
-    delete profiling_manager;
     delete file_system;
     delete pool_alloc;
     delete stdio_logging_manager;
@@ -59,7 +60,7 @@ void EngineCore::init(uint32_t p_argc, char* p_argv[]) {
     pool_alloc = new HeapAllocGlobal(HeapAllocGlobal::make_default_size_classes(
         config_options.global_mem_small_pool_size, config_options.global_mem_medium_pool_size, config_options.global_mem_large_pool_size));
     stdio_logging_manager = new LoggingManager<LogStream, std::ostream>(std::cout);
-    profiling_manager = new ProfilingManager();
+    profiling_manager = new ProfilingManager(config_options);
     label_manager = new LabelManager();
     type_uuid_manager = new TypeUUIDManager();
     singleton = this;

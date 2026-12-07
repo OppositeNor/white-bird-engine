@@ -15,45 +15,56 @@
 #ifndef WBE_FILE_PROFILLER_HH
 #define WBE_FILE_PROFILLER_HH
 
-#include "core/engine_core.hh"
-#include "core/profiling/profiling_manager.hh"
-#include "utils/utils.hh"
-#include <cstdint>
-#include <string>
-#include <string_view>
-#include <utility>
 namespace WhiteBirdEngine {
 
-#define WBE_START_PROFILE(CHANNEL, p_message)                                                                               \
-    auto WBE_CONCAT(profiler_, __LINE__) = WhiteBirdEngine::Profiler(CHANNEL, p_message, std::string(__FILE__), __LINE__)
-
 /**
- * @brief The profiler class.
- * This initiates the profiling right after it is constructed, and ends and push
- * data to the manager right after it is destructed.
+ * @brief Perfetto trace category of engine-wide scopes.
  */
-class Profiler {
-public:
-    using ProfileData = ProfilingManager::ProfileData;
-    Profiler(ChannelID p_channel, std::string_view p_message, std::string_view p_file, uint32_t p_line) {
-        profile_data = {.channel = p_channel, .message = std::string(p_message), .file = std::string(p_file), .line = p_line};
-        profile_data.start_time = EngineCore::get_singleton()->global_clock->get_duration();
-    }
-
-    ~Profiler() {
-        profile_data.delta = EngineCore::get_singleton()->global_clock->get_duration() - profile_data.start_time;
-        EngineCore::get_singleton()->profiling_manager->push_profiling_data(std::move(profile_data));
-    }
-
-    Profiler(const Profiler&) = delete;
-    Profiler(Profiler&&) = delete;
-    Profiler& operator=(const Profiler&) = delete;
-    Profiler& operator=(Profiler&&) = delete;
-
-private:
-    ProfileData profile_data;
-};
+inline constexpr const char* PROFILE_CATEGORY_GLOBAL = "wbe.global";
+/**
+ * @brief Perfetto trace category of logic-thread scopes.
+ */
+inline constexpr const char* PROFILE_CATEGORY_LOGIC = "wbe.logic";
+/**
+ * @brief Perfetto trace category of rendering-thread scopes.
+ */
+inline constexpr const char* PROFILE_CATEGORY_RENDER = "wbe.render";
 
 } // namespace WhiteBirdEngine
+
+#if WBE_ENABLE_PROFILING
+
+#include <perfetto.h>
+
+PERFETTO_DEFINE_CATEGORIES_IN_NAMESPACE(
+    WhiteBirdEngine,
+    perfetto::Category(WhiteBirdEngine::PROFILE_CATEGORY_GLOBAL).SetDescription("Engine-wide scopes."),
+    perfetto::Category(WhiteBirdEngine::PROFILE_CATEGORY_LOGIC).SetDescription("Logic-thread scopes."),
+    perfetto::Category(WhiteBirdEngine::PROFILE_CATEGORY_RENDER).SetDescription("Rendering-thread scopes."));
+
+/**
+ * @brief Record a Perfetto trace slice covering the rest of the enclosing scope.
+ *
+ * The slice is recorded only while a ProfilingManager tracing session runs; otherwise the trace point costs a few
+ * nanoseconds. Thread-safe. Compiles to nothing when WBE_ENABLE_PROFILING is 0.
+ *
+ * @param CATEGORY One of the PROFILE_CATEGORY_* constants.
+ * @param NAME The slice name, a string literal.
+ */
+#define WBE_START_PROFILE(CATEGORY, NAME)                                                                                   \
+    PERFETTO_USE_CATEGORIES_FROM_NAMESPACE_SCOPED(::WhiteBirdEngine);                                                     \
+    TRACE_EVENT(CATEGORY, NAME)
+
+#else
+
+/**
+ * @brief Record a Perfetto trace slice covering the rest of the enclosing scope. Profiling is compiled out.
+ *
+ * @param CATEGORY One of the PROFILE_CATEGORY_* constants.
+ * @param NAME The slice name, a string literal.
+ */
+#define WBE_START_PROFILE(CATEGORY, NAME) static_cast<void>(0)
+
+#endif
 
 #endif

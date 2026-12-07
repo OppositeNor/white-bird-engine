@@ -71,7 +71,7 @@ int main(int p_argc, char* p_argv[]) {
     {
         ApplicationVulkanDrawPipelineTest game_application;
         {
-            WBE_START_PROFILE(WBE::WBE_CHANNEL_GLOBAL, "Main profiler");
+            WBE_START_PROFILE(WBE::PROFILE_CATEGORY_GLOBAL, "Main profiler");
             game_application.run();
             size_t renderer_alloc_max = game_application.get_renderer_alloc()->get_internal_fragmentation_tracker();
             auto global_alloc_max_by_arena = WBE::EngineCore::get_singleton()->pool_alloc->get_internal_fragmentation_tracker();
@@ -81,10 +81,6 @@ int main(int p_argc, char* p_argv[]) {
             }
             WBE::stdout_log(WBE::WBE_CHANNEL_DEBUG)->message(std::format("Renderer allocator max used: {}", renderer_alloc_max));
         }
-    }
-    const auto& global_profiles = global->engine_core->profiling_manager->get_profile_data(WBE::WBE_CHANNEL_GLOBAL);
-    for (const auto& profile : global_profiles) {
-        WBE::stdout_log(WBE::WBE_CHANNEL_GLOBAL)->message(std::format("{}: Delta: {} seconds", profile.message, profile.delta));
     }
     return EXIT_SUCCESS;
 }
