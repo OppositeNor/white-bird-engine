@@ -42,10 +42,8 @@
 #include "rend_test.hh"
 #include "resource/resource_chunk/resource_chunk_load_file.hh"
 #include "resource/resource_manager/resource_manager.hh"
-#include "resource/resource_unit/resource_unit.hh"
 #include "shadowed_mesh_recipe_context.hh"
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -67,7 +65,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 #include <vulkan/vulkan_core.h>
 

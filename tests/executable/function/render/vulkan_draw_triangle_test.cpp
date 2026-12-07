@@ -26,7 +26,6 @@
 #include "platform/file_system/path.hh"
 #include "rend_test.hh"
 #include "resource/resource_manager/resource_manager.hh"
-#include "resource/resource_unit/resource_unit.hh"
 #include <cstdlib>
 #include <format>
 #include <memory>
@@ -42,17 +41,6 @@ class ApplicationVulkanDrawPipelineTest : public WBE::ApplicationGame {
 public:
     ApplicationVulkanDrawPipelineTest()
         : WBE::ApplicationGame({}, WBE::make_ref<WBE::InputManagerMocked>(WBE::global_alloc(), WBE::global_alloc())) {
-    }
-
-    virtual void logic_update(double p_delta) override {
-    }
-
-    virtual void rend_update(double /*p_delta*/) override {
-        auto* renderer = WBE::RendererVK::get_singleton();
-        WBE::on_exec_test_rend(*renderer, renderer->get_rend_context()->current_frame);
-    }
-
-    void setup_graphics_pipeline() {
         auto triangle_mesh = WBE::ResourceManager::get_singleton()->get_resource<WBE::RUMesh3D>("triangle");
         if (triangle_mesh == nullptr || triangle_mesh->opaque_instances.submesh_count != 1 ||
             triangle_mesh->opaque_instances.submeshes == nullptr) {
@@ -64,8 +52,13 @@ public:
             WBE::make_ref<WBE::RendGraphBindingsFunctionVK>(WBE::global_alloc(), DRAW_TRIANGLE_REND_GRAPH));
     }
 
-    void release_graphics_pipeline() {
+    virtual void logic_update(double /* p_delta */) override {
         WBE::release_test_rend_graph(*WBE::RendererVK::get_singleton(), rend_graph);
+    }
+
+    virtual void rend_update(double /* p_delta */) override {
+        auto* renderer = WBE::RendererVK::get_singleton();
+        WBE::on_exec_test_rend(*renderer, renderer->get_rend_context()->current_frame);
     }
 
 private:
@@ -79,9 +72,7 @@ int main(int p_argc, char* p_argv[]) {
         ApplicationVulkanDrawPipelineTest game_application;
         {
             WBE_START_PROFILE(WBE::WBE_CHANNEL_GLOBAL, "Main profiler");
-            game_application.setup_graphics_pipeline();
             game_application.run();
-            game_application.release_graphics_pipeline();
             size_t renderer_alloc_max = game_application.get_renderer_alloc()->get_internal_fragmentation_tracker();
             auto global_alloc_max_by_arena = WBE::EngineCore::get_singleton()->pool_alloc->get_internal_fragmentation_tracker();
             for (size_t arena_index = 0; arena_index < global_alloc_max_by_arena.size(); ++arena_index) {
