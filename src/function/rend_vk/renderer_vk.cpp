@@ -20,6 +20,7 @@
 #include "core/logging/log.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
+#include "core/profiling/profiler.hh"
 #include "function/engine_function.hh"
 #include "function/function_utils.hh"
 #include "function/render/global_rend_cache.hh"
@@ -236,7 +237,10 @@ void RendererVK::execute_graph(Ref<RendGraphVK> p_graph, double p_delta) {
         capture_png_path.clear();
     }
     present(image_index, p_graph);
-    in_flight_fences[frame_slot]->wait();
+    {
+        WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendererVK: wait for frame completion");
+        in_flight_fences[frame_slot]->wait();
+    }
 
     ++rend_context.current_frame;
 }
@@ -249,6 +253,7 @@ Ref<ROCMultislots> RendererVK::acquire_swap_chain_image_view_container() const {
 }
 
 void RendererVK::init(RendererCapabilities& p_capabilities) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendererVK::init");
     stdout_log(WBE_CHANNEL_DEBUG)->message("Initializing Vulkan renderer.");
     rend_objects = make_unique<RendObjects>(alloc, alloc);
     register_requested_plugins(p_capabilities);
@@ -334,6 +339,7 @@ void RendererVK::init_vulkan(RendererCapabilities& p_capabilities) {
 }
 
 void RendererVK::recreate_swap_chain() {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendererVK::recreate_swap_chain");
     vkDeviceWaitIdle(logical_device);
     clean_up_swap_chain();
     create_swap_chain();
@@ -1420,6 +1426,7 @@ void RendererVK::drain_job_buffer_tasks() {
 }
 
 void RendererVK::run_stored_jobs() {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendererVK::run_stored_jobs");
     // Run some jobs stored in the job buffer.
     for (size_t i = 0; i < RUN_MAX_JOBS_PER_FRAME; ++i) {
         std::function<void()> job = job_buffer->retrieve_job();
@@ -1431,6 +1438,7 @@ void RendererVK::run_stored_jobs() {
 }
 
 std::optional<uint32_t> RendererVK::acquire_swapchain_next_image(VkSemaphore p_image_avialable_semaphore) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendererVK::acquire_swapchain_next_image");
     WBE_DEBUG_ASSERT(p_image_avialable_semaphore != VK_NULL_HANDLE);
     uint32_t image_index;
     auto* image_available_semaphore = p_image_avialable_semaphore;
@@ -1450,6 +1458,7 @@ std::optional<uint32_t> RendererVK::acquire_swapchain_next_image(VkSemaphore p_i
 }
 
 uint32_t RendererVK::advance_frame_slot() {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendererVK::advance_frame_slot");
     const uint32_t frame_slot = (rend_context.current_frame_slot + 1) % frames_in_flight;
     rend_context.in_flight_fence = in_flight_fences[frame_slot]->get_fense();
     rend_context.current_frame_slot = frame_slot;
@@ -1459,6 +1468,7 @@ uint32_t RendererVK::advance_frame_slot() {
 }
 
 void RendererVK::run_delayed_calls() {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendererVK::run_delayed_calls");
     for (auto& delayed_call : delayed_calls) {
         if (delayed_call.second < 0) {
             continue;
@@ -1491,6 +1501,7 @@ std::future<Ref<ROFenseVK>> RendererVK::register_gpu_job(GPUJobVK p_job) {
 }
 
 void RendererVK::run_gpu_jobs() {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendererVK::run_gpu_jobs");
     bool has_job = false;
     for (const auto& gpu_job : gpu_jobs) {
         if (gpu_job.record) {
@@ -1726,6 +1737,7 @@ void RendererVK::capture_swap_chain_image(uint32_t p_image_index) {
 }
 
 void RendererVK::present(uint32_t p_image_index, Ref<RendGraphVK> p_graph) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendererVK::present");
     VkPresentInfoKHR present_info{};
     present_info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
 

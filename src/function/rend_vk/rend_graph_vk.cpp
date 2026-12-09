@@ -1039,6 +1039,7 @@ void RendGraphVK::reset_build() {
 }
 
 void RendGraphVK::build_from_recipe(RendGraphRecipeSourceVK p_source) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::build_from_recipe");
     if (p_source.recipe == MEM_NULL) {
         throw std::runtime_error("RendGraphVK: the recipe of the recipe source is null.");
     }
@@ -1074,6 +1075,7 @@ void RendGraphVK::finish_first_build() {
 }
 
 RendGraphDescVK RendGraphVK::make_desc() {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::make_desc");
     if (rebuild_state->fixed_desc.has_value()) {
         return *rebuild_state->fixed_desc;
     }
@@ -1196,6 +1198,7 @@ Ref<IRendObjectContainer> RendGraphVK::create_container(
 }
 
 void RendGraphVK::apply_desc(const RendGraphDescVK& p_desc) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::apply_desc");
     Map<std::string, Ref<RendResVK>, RendAlloc> imports = index_resources(p_desc);
     validate_graph_resource_ids(p_desc, imports);
     RendGraphResourceDiffVK::Signatures next = evaluate_signatures(p_desc, imports, context, rend_data->alloc);
@@ -1301,6 +1304,7 @@ void RendGraphVK::update_context(const RendGraphContextVK& p_context) {
 }
 
 void RendGraphVK::rebuild() {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::rebuild");
     apply_desc(make_desc());
 }
 
@@ -1329,6 +1333,7 @@ Ref<IRendObjectContainer> RendGraphVK::acquire_resource(std::string_view p_expor
 
 void RendGraphVK::build_tasks(
     const Vector<RendTaskDescVK, RendAlloc>& p_tasks, const Vector<RendSubgraphVK, RendAlloc>& p_subgraphs) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::build_tasks");
     free_command_buffers();
     nodes.clear();
     resource_edges.clear();
@@ -1897,6 +1902,7 @@ std::tuple<size_t, size_t> RendGraphVK::find_graphics_range() const {
 
 void RendGraphVK::record_node(
     Ref<RGNode> p_node, VkCommandBuffer p_command_buffer, const RendResViewVK& p_resources, double p_delta, bool p_record_present_transition) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::record_node");
     // Record all barriers and task work for one node into its per-frame primary command buffer.
     VkCommandBufferBeginInfo begin_info{};
     begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -2074,6 +2080,7 @@ void RendGraphVK::submit_node(VkCommandBuffer p_command_buffer,
     const Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_waits,
     const Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_signals,
     VkFence p_fence) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::submit_node");
     VkCommandBufferSubmitInfo command_buffer_submit_info{};
     command_buffer_submit_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
     command_buffer_submit_info.commandBuffer = p_command_buffer;

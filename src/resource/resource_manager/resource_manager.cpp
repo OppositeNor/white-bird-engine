@@ -16,6 +16,7 @@
 #include "core/alloc/i_alloc.hh"
 #include "core/engine_core.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/profiling/profiler.hh"
 #include "resource/resource_chunk/i_resource_chunk.hh"
 #include "resource/resource_chunk/resource_chunk_load_file.hh"
 #include "resource/resource_unit/resource_unit.hh"
@@ -41,6 +42,7 @@ ResourceManager::ResourceManager(size_t p_alloc_size) : stack_alloc(p_alloc_size
 }
 
 void ResourceManager::load_global_resource(std::string_view p_global_res_path) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_GLOBAL, "ResourceManager::load_global_resource");
     global_res_chunk_id = register_chunk(make_ref<ResourceChunkLoadFile>(global_alloc(), p_global_res_path, stack_alloc));
 }
 

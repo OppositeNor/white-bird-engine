@@ -15,6 +15,7 @@
 #include "function/rend_vk/rr_graphics_pipeline_vk.hh"
 #include "core/memory/reference_raw.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/profiling/profiler.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/render/i_rend_object.hh"
 #include "function/rend_vk/renderer_vk.hh"
@@ -74,6 +75,7 @@ Unique<IResourceDescription> RRGraphicsPipelineVK::deserialize_description(const
 
 Ref<IRendObject> RRGraphicsPipelineVK::compile_typed(
     IRendGraph& /* p_graph */, std::string_view p_key, const RDParamsGraphicsPipelineVK& p_params) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RRGraphicsPipelineVK::compile_typed");
     RendererVK* renderer = acquire_renderer(p_key);
     RefRes<RUGraphicsPipeline> pipeline = load_source<RUGraphicsPipeline>(p_key, p_params.pipeline);
     const RendContextVK* rend_data = renderer->get_rend_context();

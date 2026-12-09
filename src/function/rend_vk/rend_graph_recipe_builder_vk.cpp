@@ -17,6 +17,7 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/profiling/profiler.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/render/i_rend_object.hh"
 #include "function/render/rend_defs.hh"
@@ -480,6 +481,7 @@ std::vector<std::string> RendGraphRecipeImportsVK::get_names() const {
 
 RendGraphDescVK RendGraphRecipeBuilderVK::build(
     const DataValue& p_recipe, const RendGraphRecipeImportsVK& p_imports, const RendContextVK* p_rend_data, IRendGraph* p_rend_graph) const {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphRecipeBuilderVK::build");
     if (p_rend_data == nullptr || p_rend_data->alloc == nullptr) {
         throw std::runtime_error("Failed to build render graph recipe: render data is unavailable.");
     }

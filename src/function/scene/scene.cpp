@@ -16,6 +16,7 @@
 #include "core/alloc/i_alloc.hh"
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/profiling/profiler.hh"
 #include "function/ecs/systems.hh"
 #include "function/render/global_rend_cache.hh"
 #include "function/render/i_rend_graph.hh"
@@ -148,6 +149,7 @@ void Scene::ready() {
 }
 
 void Scene::update(double p_delta) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_LOGIC, "Scene::update");
     if (lifecycle_state != LifecycleState::READY) {
         throw std::runtime_error("Scene update requires a ready scene.");
     }

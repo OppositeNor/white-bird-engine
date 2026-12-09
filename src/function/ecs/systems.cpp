@@ -14,6 +14,7 @@
 */
 #include "function/ecs/systems.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/profiling/profiler.hh"
 #include "function/ecs/components.hh"
 #include "function/function_utils.hh"
 #include "function/scene/scene_node.hh"
@@ -114,6 +115,7 @@ void system_driver_ready(World& p_world) {
 }
 
 void system_driver_update(World& p_world, double p_delta) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_LOGIC, "system_driver_update");
     auto driver_view = p_world.get_entities().view<ComponentDriver>();
     for (auto [entity, driver] : driver_view.each()) {
         if (driver.update != nullptr) {

@@ -15,6 +15,7 @@
 #include "function/rend_vk/rr_mesh_vk.hh"
 #include "core/memory/reference_raw.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/profiling/profiler.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/render/i_rend_object.hh"
 #include "function/rend_vk/renderer_vk.hh"
@@ -70,6 +71,7 @@ Unique<IResourceDescription> RRMeshVK::deserialize_description(const DataValue& 
 }
 
 Ref<IRendObject> RRMeshVK::compile_typed(IRendGraph& /* p_graph */, std::string_view p_key, const RDParamsMeshVK& p_params) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RRMeshVK::compile_typed");
     RendererVK* renderer = acquire_renderer(p_key);
     if (p_params.mesh.empty()) {
         throw std::runtime_error(std::format("Failed to register mesh '{}': the mesh resource key is empty.", p_key));

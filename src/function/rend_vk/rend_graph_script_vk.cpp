@@ -16,6 +16,7 @@
 #include "core/alloc/i_alloc.hh"
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/profiling/profiler.hh"
 #include "core/script/sb_lua.hh"
 #include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
@@ -72,6 +73,7 @@ DataValue RendGraphScriptVK::run(std::string_view p_script_key, const DataValue&
 }
 
 DataValue RendGraphScriptVK::run(const RUScript& p_script, const DataValue& p_context, const DataValue& p_parameters) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphScriptVK::run");
     if (p_script.resource_key == nullptr || p_script.resource_key[0] == '\0') {
         throw std::runtime_error("Failed to run a render graph script: the script has no resource key.");
     }

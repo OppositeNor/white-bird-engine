@@ -15,6 +15,7 @@
 #include "function/rend_vk/rr_image_vk.hh"
 #include "core/memory/reference_raw.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/profiling/profiler.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/render/i_rend_object.hh"
 #include "function/rend_vk/renderer_vk.hh"
@@ -69,6 +70,7 @@ Unique<IResourceDescription> RRImageVK::deserialize_description(const DataValue&
 }
 
 Ref<IRendObject> RRImageVK::compile_typed(IRendGraph& /* p_graph */, std::string_view p_key, const RDParamsImageVK& p_params) {
+    WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RRImageVK::compile_typed");
     RendererVK* renderer = acquire_renderer(p_key);
     RefRes<RUTexture> texture = load_source<RUTexture>(p_key, p_params.texture);
     return TextureCompilerVK(renderer->get_rend_context(), renderer->get_global_rend_cache().get())
