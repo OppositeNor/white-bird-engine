@@ -199,17 +199,11 @@ float3x3 make_svogi_subvoxel_radiance(float3 p_subvoxel_position, float3 p_flux)
 }
 
 /**
- * @brief The smallest biased float exponent a packed radiance row stores; rows whose largest magnitude has a smaller
- * exponent, below 2^-120, pack to zero, so that every scale the packing applies is a normal float.
- */
-static const uint SVOGI_PACKED_RADIANCE_MIN_EXPONENT = 7;
-
-/**
  * @struct SVOGIPackedRadiance
  * @brief One float3x3 radiance (rows ir, ig, ib) packed into three words, one per row, 12 bytes under std430.
- * @details Each row is packed with pack_svogi_radiance_row(): three 8-bit two's-complement mantissas sharing the row's
- * 8-bit exponent, so each component keeps a precision of 1/128 of the row's largest power-of-two bound. The words are
- * separate members rather than a uint3, which std430 would pad to 16 bytes.
+ * @details Each row is packed with pack_float3_rgbe(): three 8-bit two's-complement mantissas sharing the row's 8-bit
+ * exponent, so each component keeps a precision of 1/128 of the row's largest power-of-two bound. The words are separate
+ * members rather than a uint3, which std430 would pad to 16 bytes.
  */
 struct SVOGIPackedRadiance {
     /**
@@ -227,54 +221,15 @@ struct SVOGIPackedRadiance {
 };
 
 /**
- * @brief Pack one finite radiance row into a word.
- * @details Bits 0-7, 8-15, and 16-23 hold the mantissas m of x, y, and z, and bits 24-31 the biased exponent E; the
- * component is m * 2^(E - 133). E is the smallest exponent for which every component rounds, half away from zero, into
- * [-128, 127]. Scaling by powers of two is exact, so the result depends only on the row.
- * @param p_row The row to pack; every component must be finite.
- * @return The packed row; 0 when the row's largest magnitude is below 2^-120.
- */
-uint pack_svogi_radiance_row(float3 p_row) {
-    float max_magnitude = max(abs(p_row.x), max(abs(p_row.y), abs(p_row.z)));
-    // The magnitude is below 2^(E - 126), so the components scaled by 2^(133 - E) lie in (-128, 128).
-    uint exponent = (asuint(max_magnitude) >> 23) & 0xFF;
-    if (exponent < SVOGI_PACKED_RADIANCE_MIN_EXPONENT) {
-        return 0;
-    }
-    // Rounding the largest magnitude to 128 does not fit the mantissa, so it takes the next exponent.
-    if (floor(max_magnitude * asfloat((260 - exponent) << 23) + 0.5) > 127.0) {
-        exponent += 1;
-    }
-    int3 mantissa = int3(floor(abs(p_row) * asfloat((260 - exponent) << 23) + 0.5));
-    mantissa = select(p_row < 0.0, -mantissa, mantissa);
-    uint3 bits = uint3(mantissa) & 0xFF;
-    return bits.x | (bits.y << 8) | (bits.z << 16) | (exponent << 24);
-}
-
-/**
- * @brief Unpack one radiance row that pack_svogi_radiance_row() packed.
- * @param p_word The packed row.
- * @return The row, m * 2^(E - 133) per component.
- */
-float3 unpack_svogi_radiance_row(uint p_word) {
-    uint exponent = p_word >> 24;
-    if (exponent < SVOGI_PACKED_RADIANCE_MIN_EXPONENT) {
-        return float3(0.0);
-    }
-    int3 mantissa = asint(uint3(p_word << 24, p_word << 16, p_word << 8)) >> 24;
-    return float3(mantissa) * asfloat((exponent - 6) << 23);
-}
-
-/**
- * @brief Pack a finite radiance, row by row, with pack_svogi_radiance_row().
+ * @brief Pack a finite radiance, row by row, with pack_float3_rgbe().
  * @param p_radiance The rows (ir, ig, ib).
  * @return The packed radiance.
  */
 SVOGIPackedRadiance pack_svogi_radiance(float3x3 p_radiance) {
     SVOGIPackedRadiance result;
-    result.r = pack_svogi_radiance_row(p_radiance[0]);
-    result.g = pack_svogi_radiance_row(p_radiance[1]);
-    result.b = pack_svogi_radiance_row(p_radiance[2]);
+    result.r = pack_float3_rgbe(p_radiance[0]);
+    result.g = pack_float3_rgbe(p_radiance[1]);
+    result.b = pack_float3_rgbe(p_radiance[2]);
     return result;
 }
 
@@ -284,8 +239,8 @@ SVOGIPackedRadiance pack_svogi_radiance(float3x3 p_radiance) {
  * @return The rows (ir, ig, ib).
  */
 float3x3 unpack_svogi_radiance(SVOGIPackedRadiance p_packed) {
-    return float3x3(unpack_svogi_radiance_row(p_packed.r), unpack_svogi_radiance_row(p_packed.g),
-        unpack_svogi_radiance_row(p_packed.b));
+    return float3x3(unpack_float3_rgbe(p_packed.r), unpack_float3_rgbe(p_packed.g),
+        unpack_float3_rgbe(p_packed.b));
 }
 
 /**

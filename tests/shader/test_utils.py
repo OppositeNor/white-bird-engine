@@ -46,6 +46,38 @@ def random_unit_vectors(p_rng: np.random.Generator, p_count: int) -> np.ndarray:
     return (vectors / np.linalg.norm(vectors, axis=1, keepdims=True)).astype(np.float32)
 
 
+# WBE_FLOAT3_RGBE_MIN_EXPONENT in utils.slang.
+FLOAT3_RGBE_MIN_EXPONENT = 7
+
+
+def power_of_two(exponent: int) -> np.float32:
+    return np.float32(2.0) ** np.float32(exponent)
+
+
+def pack_float3_rgbe_reference(value: np.ndarray) -> int:
+    """Mirror pack_float3_rgbe() on a float32 value of three components."""
+    value = value.astype(np.float32)
+    max_magnitude = np.float32(np.max(np.abs(value)))
+    exponent = int((max_magnitude.view(np.uint32) >> 23) & 0xFF)
+    if exponent < FLOAT3_RGBE_MIN_EXPONENT:
+        return 0
+    if np.floor(max_magnitude * power_of_two(133 - exponent) + np.float32(0.5)) > 127.0:
+        exponent += 1
+    magnitudes = np.floor(np.abs(value) * power_of_two(133 - exponent) + np.float32(0.5)).astype(np.int32)
+    mantissas = np.where(value < 0.0, -magnitudes, magnitudes).astype(np.uint32) & 0xFF
+    return int(mantissas[0] | (mantissas[1] << 8) | (mantissas[2] << 16) | (exponent << 24))
+
+
+def unpack_float3_rgbe_reference(words: np.ndarray) -> np.ndarray:
+    """Mirror unpack_float3_rgbe() on an array of words; return an array of their float3 values, one axis longer."""
+    words = words.astype(np.uint32)
+    exponents = (words >> 24).astype(np.int32)
+    mantissas = np.stack([(words << shift).view(np.int32) >> 24 for shift in (24, 16, 8)], axis=-1)
+    scales = np.where(exponents < FLOAT3_RGBE_MIN_EXPONENT, np.float32(0.0),
+        np.float32(2.0) ** (exponents - 133).astype(np.float32))
+    return (mantissas.astype(np.float32) * scales[..., None]).astype(np.float32)
+
+
 def morton_spread_bits_3d_reference(p_value: int) -> int:
     result = 0
     for bit in range(10):
@@ -170,6 +202,27 @@ def test_r11g11b10_clamps_range(utils: spy.Module) -> None:
     assert np.all(np.isfinite(unpacked))
     # Every channel clamps to 64512, the largest value representable by the 10-bit blue channel.
     np.testing.assert_array_equal(unpacked[0, 1:], [64512.0, 64512.0])
+
+
+def test_float3_rgbe_matches_reference(utils: spy.Module, rng: np.random.Generator) -> None:
+    # Signed values over a wide range of magnitudes, zero values, values that round up to the next exponent, and values
+    # below the smallest packed magnitude.
+    values = (rng.standard_normal((4096, 3)) * np.exp2(rng.uniform(-20, 20, (4096, 1)))).astype(np.float32)
+    values[:8] = 0.0
+    values[8:16] = np.float32(127.75) * np.exp2(np.float32(rng.integers(-10, 10, (8, 1)))) * np.float32([1.0, -0.5, 0.25])
+    values[16:24] = np.float32(2.0 ** -121) * np.float32([1.0, -1.0, 0.5])
+    words = call(utils.pack_float3_rgbe, values).astype(np.uint32).reshape(-1)
+    np.testing.assert_array_equal(words, [pack_float3_rgbe_reference(value) for value in values])
+    unpacked = call(utils.unpack_float3_rgbe, words).reshape(-1, 3)
+    np.testing.assert_array_equal(unpacked, unpack_float3_rgbe_reference(words))
+    # Values below the smallest packed magnitude pack to zero, and every other component is off by at most half a mantissa
+    # step, which is at most 1/127 of the value's largest magnitude.
+    np.testing.assert_array_equal(unpacked[16:24], 0.0)
+    packed_values = np.delete(np.arange(len(values)), np.arange(16, 24))
+    bound = np.max(np.abs(values[packed_values]), axis=1, keepdims=True) / np.float32(127.0)
+    assert np.all(np.abs(unpacked[packed_values] - values[packed_values]) <= bound)
+    # Quantized values pack back to themselves.
+    np.testing.assert_array_equal(call(utils.pack_float3_rgbe, unpacked).astype(np.uint32).reshape(-1), words)
 
 
 def test_morton_spread_bits_3d(utils: spy.Module) -> None:

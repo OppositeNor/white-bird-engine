@@ -533,6 +533,52 @@ float3 unpack_r11g11b10(uint p_value) {
     return float3(r, g, b);
 }
 
+/**
+ * @brief The smallest biased float exponent pack_float3_rgbe() stores; values whose largest magnitude has a smaller exponent,
+ * below 2^-120, pack to zero, so that every scale the packing applies is a normal float.
+ */
+static const uint WBE_FLOAT3_RGBE_MIN_EXPONENT = 7;
+
+/**
+ * @brief Pack a finite signed float3 into a word of three 8-bit mantissas sharing one exponent.
+ * @details Bits 0-7, 8-15, and 16-23 hold the two's-complement mantissas m of x, y, and z, and bits 24-31 the biased
+ * exponent E; the component is m * 2^(E - 133). E is the smallest exponent for which every component rounds, half away
+ * from zero, into [-128, 127], so each component keeps a precision of 1/128 of the value's largest power-of-two bound.
+ * Scaling by powers of two is exact, so the result depends only on the value.
+ * @param p_value The value to pack; every component must be finite.
+ * @return The packed value; 0 when the value's largest magnitude is below 2^-120.
+ */
+uint pack_float3_rgbe(float3 p_value) {
+    float max_magnitude = max(abs(p_value.x), max(abs(p_value.y), abs(p_value.z)));
+    // The magnitude is below 2^(E - 126), so the components scaled by 2^(133 - E) lie in (-128, 128).
+    uint exponent = (asuint(max_magnitude) >> 23) & 0xFF;
+    if (exponent < WBE_FLOAT3_RGBE_MIN_EXPONENT) {
+        return 0;
+    }
+    // Rounding the largest magnitude to 128 does not fit the mantissa, so it takes the next exponent.
+    if (floor(max_magnitude * asfloat((260 - exponent) << 23) + 0.5) > 127.0) {
+        exponent += 1;
+    }
+    int3 mantissa = int3(floor(abs(p_value) * asfloat((260 - exponent) << 23) + 0.5));
+    mantissa = select(p_value < 0.0, -mantissa, mantissa);
+    uint3 bits = uint3(mantissa) & 0xFF;
+    return bits.x | (bits.y << 8) | (bits.z << 16) | (exponent << 24);
+}
+
+/**
+ * @brief Unpack a value that pack_float3_rgbe() packed.
+ * @param p_packed The packed value.
+ * @return The value, m * 2^(E - 133) per component.
+ */
+float3 unpack_float3_rgbe(uint p_packed) {
+    uint exponent = p_packed >> 24;
+    if (exponent < WBE_FLOAT3_RGBE_MIN_EXPONENT) {
+        return float3(0.0);
+    }
+    int3 mantissa = asint(uint3(p_packed << 24, p_packed << 16, p_packed << 8)) >> 24;
+    return float3(mantissa) * asfloat((exponent - 6) << 23);
+}
+
 uint2 z_order_swizzle_8x8(uint2 p_group_id, uint2 p_group_thread_id) {
     uint linear_index = p_group_thread_id.y * 8 + p_group_thread_id.x;
     uint swizzled_x = ((linear_index >> 0) & 0x1) | ((linear_index >> 1) & 0x2) | ((linear_index >> 2) & 0x4);
