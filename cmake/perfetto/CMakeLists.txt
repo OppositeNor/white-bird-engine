@@ -26,7 +26,13 @@ target_include_directories(wbe_perfetto_headers SYSTEM INTERFACE
 add_library(wbe_perfetto STATIC
     ${PROJECT_SOURCE_DIR}/dependencies/perfetto/perfetto.cc
 )
+if (MSVC)
+    target_compile_options(wbe_perfetto PRIVATE /bigobj)
+endif()
 target_link_libraries(wbe_perfetto PUBLIC
     wbe_perfetto_headers
     Threads::Threads
 )
+if (WIN32)
+    target_link_libraries(wbe_perfetto PUBLIC ws2_32)
+endif()

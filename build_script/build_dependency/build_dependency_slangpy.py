@@ -55,6 +55,24 @@ class BuildDependencySlangPy(BuildDependency):
         """Return the directory to add to the Python path to import slangpy."""
         return self._build_dir / "python"
 
+    def _windows_zlib_args(self) -> list[str]:
+        """Return CMake cache arguments pinning MSVC-compatible zlib from the build environment on Windows.
+
+        MSYS and MinGW installations on PATH provide Unix-style zlib archives and headers that MSVC cannot use.
+        """
+        if os.name != "nt":
+            return []
+        zlib_root = Path(sys.prefix) / "Library"
+        zlib_library = zlib_root / "lib" / "zlibstatic.lib"
+        zlib_include_dir = zlib_root / "include"
+        if not zlib_library.is_file() or not (zlib_include_dir / "zlib.h").is_file():
+            raise RuntimeError(f"Failed to find the MSVC zlib from the build environment: {zlib_root}.")
+        return [
+            f"-DZLIB_LIBRARY_RELEASE:FILEPATH={zlib_library.as_posix()}",
+            f"-DZLIB_LIBRARY_DEBUG:FILEPATH={zlib_library.as_posix()}",
+            f"-DZLIB_INCLUDE_DIR:PATH={zlib_include_dir.as_posix()}",
+        ]
+
     def _compile_libpng(self) -> tuple[Path, Path]:
         """
         Build and install the vendored libpng as a position-independent static library for libsgl to link.
@@ -82,6 +100,7 @@ class BuildDependencySlangPy(BuildDependency):
         ]
         if self._build_info.get("generator") is not None:
             configure_command.extend(["-G", self._build_info["generator"]])
+        configure_command.extend(self._windows_zlib_args())
         self._discard_cmake_cache_on_generator_change(cmake_build_dir, self._build_info.get("generator"))
         if subprocess.run(configure_command, check=False).returncode != 0:
             raise RuntimeError("Failed to configure libpng.")
@@ -93,7 +112,11 @@ class BuildDependencySlangPy(BuildDependency):
         install_command = ["cmake", "--install", cmake_build_dir.as_posix(), "--config", "Release"]
         if subprocess.run(install_command, check=False).returncode != 0:
             raise RuntimeError("Failed to install libpng.")
-        return install_dir / "lib" / "libpng16.a", install_dir / "include"
+        if os.name == "nt":
+            png_library = install_dir / "lib" / "libpng16_static.lib"
+        else:
+            png_library = install_dir / "lib" / "libpng16.a"
+        return png_library, install_dir / "include"
 
     def compile(self) -> None:
         png_library, png_include_dir = self._compile_libpng()
@@ -130,6 +153,7 @@ class BuildDependencySlangPy(BuildDependency):
         ]
         if self._build_info.get("generator") is not None:
             configure_command.extend(["-G", self._build_info["generator"]])
+        configure_command.extend(self._windows_zlib_args())
         self._discard_cmake_cache_on_generator_change(cmake_build_dir, self._build_info.get("generator"))
         if subprocess.run(configure_command, check=False).returncode != 0:
             raise RuntimeError("Failed to configure slangpy.")

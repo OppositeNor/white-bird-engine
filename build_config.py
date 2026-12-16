@@ -123,6 +123,15 @@ target_info = {
 
 default_target = "deploy"
 
+# Windows builds with MSVC and Ninja; ThreadSanitizer and the GCC targets are Linux-only. The engine is static there:
+# Perfetto's C++ SDK does not annotate its data symbols for a DLL boundary and automatic symbol export exceeds the
+# import-library limit.
+if os.name == "nt":
+    target_info = {
+        name: {**info, "c-compiler": "cl", "cpp-compiler": "cl", "generator": "Ninja", "build-shared": False}
+        for name, info in target_info.items()
+        if "gcc" not in name and not info.get("enable-tsan", False)
+    }
 header_extensions = set([".hh"])
 src_extensions = set([".cpp"])
 source_extensions = src_extensions.union(header_extensions)
@@ -158,8 +167,8 @@ test_dependency_include_dirs = [
     "imgui/backends",
 ]
 dependency_build_info = {
-    "c-compiler" : "clang",
-    "cpp-compiler" : "clang++",
+    "c-compiler" : "cl" if os.name == "nt" else "clang",
+    "cpp-compiler" : "cl" if os.name == "nt" else "clang++",
     "cmake-build-type" : "Release",
     "generator" : "Ninja",
 }
@@ -231,4 +240,3 @@ project_headers_exclude_tests = [path for path in project_sources_exclude_tests 
 gen_info_files = list_files(root_dir, ignore_dirs=[".cache", ".git",
                                                    ".github", "__pycache__", "build"])
 gen_info_files = [gen_info for gen_info in gen_info_files if os.path.basename(gen_info) == "generate.toml"]
-
