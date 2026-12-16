@@ -21,6 +21,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Export compile commands
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+if (WIN32)
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+endif()
+
 # Options
 option(WBE_MAKE_TEST "Export test for White Bird Engine" ON)
 set(WBE_BINARY_DIR ${CMAKE_BINARY_DIR}/bin CACHE STRING "The binary output directory.")
@@ -41,7 +45,9 @@ set(WBE_BUILD_PLATFORM ${CMAKE_SYSTEM_NAME} CACHE STRING "Build platform.")
 
 if(WBE_BUILD_SHARED)
     set(WBE_LIB_BUILD_TYPE SHARED)
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIC")
+    if (NOT WIN32)
+        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIC")
+    endif()
 else()
     set(WBE_LIB_BUILD_TYPE STATIC)
 endif()
@@ -84,7 +90,7 @@ configure_file(
 set_target_properties(ktx PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY ${WBE_BINARY_DIR}/libs
     LIBRARY_OUTPUT_DIRECTORY ${WBE_BINARY_DIR}/libs
-    RUNTIME_OUTPUT_DIRECTORY ${WBE_BINARY_DIR}/libs
+    RUNTIME_OUTPUT_DIRECTORY ${WBE_BINARY_DIR}
     # KTX exports all of external/dfdutils for khr_df.h, but that directory also
     # contains an older Vulkan header which would shadow the project's Vulkan SDK.
     INTERFACE_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/dependencies/KTX-Software/lib/include>;$<BUILD_INTERFACE:${KTX_PUBLIC_INCLUDE_DIR}>;$<INSTALL_INTERFACE:include>"
@@ -154,15 +160,22 @@ if (WBE_MAKE_TEST)
     # test discovery runs the executable before the project's deployed-library layout exists.
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     set(BENCHMARK_ENABLE_TESTING OFF)
-    add_compile_options(-Wno-c2y-extensions)
+    if (NOT MSVC)
+        add_compile_options(-Wno-c2y-extensions)
+    endif()
     add_subdirectory(dependencies/googletest)
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-unused-command-line-argument")
+    if (NOT MSVC)
+        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-unused-command-line-argument")
+    endif()
     add_subdirectory(dependencies/google-benchmark)
 endif()
 # Instrument everything built below: Lua, the engine, and the tests. The vendored CMake projects above stay uninstrumented,
 # because some (SDL2) link shared libraries with --no-undefined and cannot resolve the sanitizer runtime, which only
 # executables link. ThreadSanitizer still intercepts their pthread and libc calls.
 if (WBE_ENABLE_TSAN)
+    if (MSVC)
+        message(FATAL_ERROR "ThreadSanitizer is not supported with MSVC; use a Clang target on Linux.")
+    endif()
     message("Building with ThreadSanitizer.")
     add_compile_options(-fsanitize=thread -fno-omit-frame-pointer)
     add_link_options(-fsanitize=thread)
@@ -189,16 +202,32 @@ target_include_directories(WBE_MINIAUDIO_BUILD_LIB PRIVATE
 # Set C++ build flags
 if (NOT MSVC)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Werror -pedantic-errors")
-endif()
-if (CMAKE_BUILD_TYPE STREQUAL "Deploy")
-    # for optimization
-    add_compile_options(-O2 -DNDEBUG)
-elseif (CMAKE_BUILD_TYPE STREQUAL "Release")
-    # for optimization and testing
-    add_compile_options(-O2 -g -DNDEBUG)
 else()
-    # for gdb or valgrind
-    add_compile_options(-O0 -g -fno-inline -fno-omit-frame-pointer -D_DEBUG)
+    add_compile_options(/W3 /utf-8 /bigobj /Zc:preprocessor)
+endif()
+if (MSVC)
+    if (CMAKE_BUILD_TYPE STREQUAL "Deploy")
+        # for optimization
+        add_compile_options(/O2 /DNDEBUG)
+    elseif (CMAKE_BUILD_TYPE STREQUAL "Release")
+        # for optimization and testing
+        add_compile_options(/O2 /Z7 /DNDEBUG)
+        add_link_options(/DEBUG)
+    else()
+        # for debugging
+        add_compile_options(/Od /D_DEBUG)
+    endif()
+else()
+    if (CMAKE_BUILD_TYPE STREQUAL "Deploy")
+        # for optimization
+        add_compile_options(-O2 -DNDEBUG)
+    elseif (CMAKE_BUILD_TYPE STREQUAL "Release")
+        # for optimization and testing
+        add_compile_options(-O2 -g -DNDEBUG)
+    else()
+        # for gdb or valgrind
+        add_compile_options(-O0 -g -fno-inline -fno-omit-frame-pointer -D_DEBUG)
+    endif()
 endif()
 
 if (WBE_MAKE_TEST AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -234,7 +263,9 @@ if (WBE_MAKE_TEST)
 endif()
 
 # Use default aligned gentypes in glm
-add_definitions(-DGLM_FORCE_DEFAULT_ALIGNED_GENTYPES)
+if (NOT MSVC)
+    add_definitions(-DGLM_FORCE_DEFAULT_ALIGNED_GENTYPES)
+endif()
 
 # Report toml++ parse failures through toml::parse_result instead of exceptions.
 add_definitions(-DTOML_EXCEPTIONS=0)
@@ -282,6 +313,9 @@ add_library(WBE_ENGINE ${WBE_LIB_BUILD_TYPE}
     ${WBE_SOURCES}
 )
 add_library(WBE::Engine ALIAS WBE_ENGINE)
+if (WIN32 AND WBE_BUILD_SHARED)
+    set_target_properties(WBE_ENGINE PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+endif()
 
 # The engine's include directories are usage requirements: every target linking the engine gets them.
 target_include_directories(WBE_ENGINE PUBLIC
