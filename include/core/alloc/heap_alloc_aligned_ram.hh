@@ -23,6 +23,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#if defined(_WIN32)
+#include <malloc.h>
+#endif
 #include <set>
 #include <sstream>
 #include <string>
@@ -58,7 +61,7 @@ public:
             stdout_log(WBE_CHANNEL_GLOBAL)->warning("Non-empty allocator destructed.");
         }
         for (auto data : allocated) {
-            free(reinterpret_cast<void*>(data)); // NOLINT
+            free_memory(reinterpret_cast<void*>(data));
         }
     }
     HeapAllocAlignedRAM(const HeapAllocAlignedRAM&) = delete;
@@ -71,7 +74,11 @@ public:
             return MEM_NULL;
         }
         size_t align_size = get_align_size(p_size, p_alignment);
+#if defined(_WIN32)
+        void* mem = _aligned_malloc(align_size, p_alignment); // NOLINT
+#else
         void* mem = aligned_alloc(p_alignment, align_size); // NOLINT
+#endif
         MemID result = reinterpret_cast<MemID>(mem);
         allocated.insert(result);
         size_map[result] = align_size;
@@ -82,7 +89,7 @@ public:
         WBE_DEBUG_ASSERT(size_map.contains(p_mem));
         size_map.erase(p_mem);
         allocated.erase(p_mem);
-        free(reinterpret_cast<void*>(p_mem)); // NOLINT
+        free_memory(reinterpret_cast<void*>(p_mem));
     }
 
     virtual void* get(MemID p_id) const override {
@@ -132,6 +139,14 @@ public:
     }
 
 private:
+    static void free_memory(void* p_memory) {
+#if defined(_WIN32)
+        ::_aligned_free(p_memory); // NOLINT
+#else
+        ::free(p_memory); // NOLINT
+#endif
+    }
+
     std::set<MemID> allocated;
     std::unordered_map<MemID, size_t> size_map;
 };

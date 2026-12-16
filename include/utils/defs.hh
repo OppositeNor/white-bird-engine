@@ -39,6 +39,9 @@
 #elif defined(__GNUC__)
 // Disable optimization for a function.
 #define WBE_NO_OPTIMIZE __attribute__((optimize("O0")))
+#elif defined(_MSC_VER)
+// MSVC has no per-function optimization attribute; keep the function out of line.
+#define WBE_NO_OPTIMIZE __declspec(noinline)
 #else
 #pragma message("Please indicate the \"no optimization\" attribute here for your compiler.")
 #define WBE_NO_OPTIMIZE
@@ -48,7 +51,11 @@
 #define WBE_CONCAT(a, b) WBE_CONCAT_IMPL(a, b)
 #define WBE_CONCAT_IMPL(a, b) a##b
 
-#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#if defined(_WIN32)
+// Windows runs on little-endian architectures.
+#define WBE_PLATFORM_LITTLE_ENDIAN
+
+#elif __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
 // Platform is little endian.
 #define WBE_PLATFORM_LITTLE_ENDIAN
 

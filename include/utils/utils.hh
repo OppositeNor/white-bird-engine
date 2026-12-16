@@ -519,6 +519,15 @@ struct BufferBase {
     static constexpr size_t BUFFER_SIZE = Child::BUFFER_SIZE;
 };
 
+template <size_t SIZE>
+struct Buffer;
+
+template <size_t SIZE>
+struct BufferBase<Buffer<SIZE>> {
+    // The size of the buffer (in bytes).
+    static constexpr size_t BUFFER_SIZE = SIZE;
+};
+
 /**
  * @brief A buffer type.
  */
