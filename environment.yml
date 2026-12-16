@@ -29,7 +29,5 @@ dependencies:
   - scikit-image
   - scikit-learn
   - trimesh
-  - pip
-  - pip:
-    # pip-only; its dependencies above come from conda-forge.
-    - mesh-to-sdf==0.0.15
+  # Installs the pip-only requirements from requirements.txt; see the README.
+  - uv
