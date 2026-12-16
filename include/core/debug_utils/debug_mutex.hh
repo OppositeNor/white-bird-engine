@@ -19,7 +19,7 @@
 #include <thread>
 
 #include <boost/thread/mutex.hpp>
-#include <boost/thread/pthread/shared_mutex.hpp>
+#include <boost/thread/shared_mutex.hpp>
 
 namespace WhiteBirdEngine {
 

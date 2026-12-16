@@ -21,7 +21,7 @@
 #ifdef _DEBUG
 #include "core/debug_utils/debug_mutex.hh"
 #else
-#include <boost/thread/pthread/shared_mutex.hpp>
+#include <boost/thread/shared_mutex.hpp>
 #endif
 #include "utils/defs.hh"
 #include <boost/thread/lock_types.hpp>

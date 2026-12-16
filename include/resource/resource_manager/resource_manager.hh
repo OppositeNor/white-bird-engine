@@ -23,8 +23,8 @@
 #include "resource/resource_unit_loader/resource_unit_loader.hh"
 #include "utils/interface/i_singleton.hh"
 #include <cstddef>
-#include <flat_map>
 #include <format>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -192,7 +192,7 @@ public:
 private:
     ResourceChunkID global_res_chunk_id = RES_CHUNK_NULL;
     std::vector<Ref<IResourceChunk>> resource_chunks;
-    std::flat_map<std::string, Ref<IResourceUnitLoader>> resource_unit_loaders;
+    std::map<std::string, Ref<IResourceUnitLoader>> resource_unit_loaders;
     StackAlloc stack_alloc;
 
     Ref<IResourceChunk> find_resource_chunk_containing_resource(std::string_view p_id) const;
