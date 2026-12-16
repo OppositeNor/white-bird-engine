@@ -65,7 +65,7 @@ TEST_F(WBEAllocAlignedPoolTest, IsInPoolNullAndOutOfRange) {
     WBE::HeapAllocAlignedPool pool(128);
     ASSERT_FALSE(pool.is_in_pool(WBE::MEM_NULL));
     WBE::MemID mem = pool.allocate(16);
-    uintptr_t fake_id = reinterpret_cast<uintptr_t>(mem) + 1024;
+    uintptr_t fake_id = static_cast<uintptr_t>(mem) + 1024;
     ASSERT_FALSE(pool.is_in_pool(static_cast<WBE::MemID>(fake_id)));
     pool.deallocate(mem);
 }
