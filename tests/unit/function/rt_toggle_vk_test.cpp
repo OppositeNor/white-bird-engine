@@ -136,7 +136,7 @@ TEST(WBERTToggleVKTest, DisabledWrapperForwardsSetupAndOwnsChild) {
 }
 
 TEST(WBERTToggleVKTest, RejectsNullChild) {
-    EXPECT_THROW(RTToggleVK(Unique<IRendTaskVK>()), std::runtime_error);
+    EXPECT_THROW(RTToggleVK{Unique<IRendTaskVK>()}, std::runtime_error);
 }
 
 TEST_F(WBERTToggleVKEventTest, CommandsSwitchTheState) {

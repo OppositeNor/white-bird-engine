@@ -31,7 +31,6 @@
 #include <random>
 #include <set>
 #include <stdexcept>
-#include <sys/types.h>
 #include <thread>
 #include <vector>
 
@@ -79,7 +78,7 @@ TEST_F(WBEHeapAllocAtomicSharedMutexAlignedPoolImplicitListTest, IsInPoolNullAnd
     WBE::HeapAllocAtomicSharedMutexAlignedPoolImplicitList pool(128);
     ASSERT_FALSE(pool.is_in_pool(WBE::MEM_NULL));
     WBE::MemID mem = pool.allocate(16);
-    uintptr_t fake_id = reinterpret_cast<uintptr_t>(mem) + 1024;
+    uintptr_t fake_id = static_cast<uintptr_t>(mem) + 1024;
     ASSERT_FALSE(pool.is_in_pool(static_cast<WBE::MemID>(fake_id)));
     pool.deallocate(mem);
 }
@@ -332,7 +331,7 @@ TEST_F(WBEHeapAllocAtomicSharedMutexAlignedPoolImplicitListTest, StressAllocateW
             std::uniform_int_distribution<size_t> idx_dist(0, mems.size() - 1);
             size_t idx = idx_dist(rng);
             pool.deallocate(mems[idx]);
-            mems.erase(mems.begin() + static_cast<ssize_t>(idx));
+            mems.erase(mems.begin() + static_cast<std::ptrdiff_t>(idx));
         }
     }
 
@@ -486,7 +485,7 @@ TEST_F(WBEHeapAllocAtomicSharedMutexAlignedPoolImplicitListTest, ConcurrentMixed
                         size_t idx = idx_dist(rng);
                         WBE::MemID mem = active_mems[i][idx];
                         pool.deallocate(mem);
-                        active_mems[i].erase(active_mems[i].begin() + static_cast<ssize_t>(idx));
+                        active_mems[i].erase(active_mems[i].begin() + static_cast<std::ptrdiff_t>(idx));
                     }
                 }
                 total_operations.fetch_add(1);
@@ -565,7 +564,7 @@ TEST_F(WBEHeapAllocAtomicSharedMutexAlignedPoolImplicitListTest, ConcurrentStres
                     std::uniform_int_distribution<size_t> idx_dist(0, mems.size() - 1);
                     size_t idx = idx_dist(rng);
                     pool.deallocate(mems[idx]);
-                    mems.erase(mems.begin() + static_cast<ssize_t>(idx));
+                    mems.erase(mems.begin() + static_cast<std::ptrdiff_t>(idx));
                 }
             }
 
