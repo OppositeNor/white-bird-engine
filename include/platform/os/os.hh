@@ -17,7 +17,9 @@
 
 namespace WhiteBirdEngine {
 
-#ifdef __unix__
+#if defined(_WIN32)
+using PIDType = unsigned long;
+#elif defined(__unix__)
 #include <unistd.h>
 using PIDType = pid_t;
 #else

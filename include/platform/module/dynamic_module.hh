@@ -34,7 +34,7 @@ public:
     }
 
 private:
-#ifdef __unix__
+#if defined(_WIN32) || defined(__unix__)
     using ModuleHandle = void*;
     static constexpr ModuleHandle MODULE_HANDLE_INVALID = nullptr;
 #else
