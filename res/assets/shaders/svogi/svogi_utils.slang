@@ -323,24 +323,143 @@ void propagate_svo_radiance(SVOWriteBuffer<SVOGIPackedRadiance> p_svo_radiance, 
         pack_svogi_radiance(radiance_sum / float(max(child_count, 1))), p_frame_slot);
 }
 
+/**
+ * @brief Opacity at which cone_tracing() stops, since what lies behind contributes at most the remaining 1 - opacity.
+ */
+static const float SVOGI_CONE_TRACE_OPAQUE = 0.99f;
+
+/**
+ * @struct Cone
+ * @brief A cone that cone_tracing() marches through an SVO.
+ */
 struct Cone {
+    /**
+     * @brief World-space apex of the cone. Offset it from the surface it starts on, as the march begins one leaf away.
+     */
     float3 start_pos;
+    /**
+     * @brief Normalized world-space direction of the cone's axis.
+     */
     float3 dir;
+    /**
+     * @brief Tangent of half the cone's aperture; the diameter at distance t is 2 * t * cone_angle_tanhalf.
+     */
     float cone_angle_tanhalf;
+    /**
+     * @brief World-space distance from start_pos past which the march stops.
+     */
     float max_distance;
 };
 
-float cone_tracing<T>(SVOReadBuffer<float> p_occupancy, StructuredBuffer<T> p_data, Cone p_cone, float p_beta = 0.5) {
-    float3 svo_position = p_occupancy.svo.get_svo_position(p_cone.start_pos);
-    float t = 0.0;
-    T accumulated = T();
-    for (uint i = 0; i < WBE_SVO_CONE_TRACE_MAX_STEPS; ++i) {
-        // TODO(7): Implement the march: choose the depth whose voxel size matches the cone diameter at t
-        // (2 * t * cone_angle_tanhalf), sample occupancy and radiance at that depth (interpolating between depths), and
-        // composite front to back (accumulated += (1 - alpha) * occupancy * radiance; alpha += (1 - alpha) * occupancy).
-        // Stop when alpha saturates, t exceeds max_distance, or the position leaves the SVO. Return the accumulated
-        // value (the function currently returns nothing, and its float return type should probably be T).
+/**
+ * @struct SVOGIConeTraceResult
+ * @brief What cone_tracing() accumulates along a cone.
+ */
+struct SVOGIConeTraceResult {
+    /**
+     * @brief The radiance (rows ir, ig, ib) composited front to back, weighted by the opacity in front of each sample.
+     */
+    float3x3 radiance;
+    /**
+     * @brief The accumulated opacity along the cone, in [0, 1].
+     */
+    float opacity;
+};
+
+/**
+ * @brief Sample the occupancy and radiance of the node or leaf at a depth containing a position.
+ * @details A position whose trace ends above p_depth, at an empty node or an unoccupied leaf, and a node at p_depth
+ * without children, whose elements the SVOGI injection and propagation do not write, are empty: their occupancy and
+ * radiance are zero.
+ * @param p_occupancy The SVO with its occupancy buffer, indexed by data index.
+ * @param p_radiance The packed radiance buffer of the same SVO, indexed by data index.
+ * @param p_world_position Position in world space, inside the SVO.
+ * @param p_depth Depth to sample, in [1, svo.info.max_depth].
+ * @param p_frame_slot Renderer frame slot receiving shader-debug errors.
+ * @param p_sample_radiance Receives the radiance (rows ir, ig, ib); zero when empty.
+ * @return The occupancy; zero when empty.
+ */
+float sample_svogi_cone_trace_depth(SVOReadBuffer<float> p_occupancy, StructuredBuffer<SVOGIPackedRadiance> p_radiance,
+    float3 p_world_position, uint p_depth, uint p_frame_slot, out float3x3 p_sample_radiance) {
+    p_sample_radiance = float3x3(0.0);
+    SVO svo = p_occupancy.svo;
+    SVONodeTraceInfo trace_info;
+    uint data_index = svo.trace_data(p_world_position, p_depth, trace_info);
+    if (trace_info.curr_depth != p_depth ||
+        (trace_info.is_node() && !svo_node_has_children(svo.get_node(trace_info.node_index)))) {
+        return 0.0f;
     }
+    WBE_SHADER_DEBUG_ASSERT(data_index < p_occupancy.atlas_element_count,
+        ShaderDebugError::SVO_VOXEL_DATA_INDEX_OVERFLOW, p_frame_slot);
+    p_sample_radiance = unpack_svogi_radiance(p_radiance[data_index]);
+    return p_occupancy.atlas[data_index];
+}
+
+/**
+ * @brief March a cone through the SVO, compositing the occupancy and radiance it passes front to back.
+ * @details The march starts one leaf width from the apex and stops when the opacity reaches SVOGI_CONE_TRACE_OPAQUE, the
+ * distance exceeds max_distance, the position leaves the SVO, or after WBE_SVO_CONE_TRACE_MAX_STEPS samples. Each sample
+ * reads the depth whose voxel width matches the cone's diameter, no finer than a leaf and no coarser than a root sector,
+ * interpolating between the two depths around a fractional one: the occupancy linearly, and the radiance weighted by
+ * each depth's share of that occupancy, so an empty depth lowers the opacity without darkening the radiance. The next
+ * sample lies p_step_ratio diameters (at least p_step_ratio leaf widths) further, and each sample's occupancy is corrected
+ * for that step relative to the sampled voxel width, so that a cone crossing a voxel accumulates the voxel's occupancy
+ * whatever the step. The radiance is
+ * composited as it is stored, without moving its positions between nodes. The occupancy and radiance buffers must hold the
+ * injected and propagated values of every node and leaf with data, and must not change during the calling pass.
+ * @param p_occupancy The SVO with its occupancy buffer, indexed by data index.
+ * @param p_radiance The packed reduced and propagated radiance buffer of the same SVO, indexed by data index.
+ * @param p_cone The cone.
+ * @param p_frame_slot Renderer frame slot receiving shader-debug errors.
+ * @param p_step_ratio Step length as a fraction of the cone's diameter, in (0, 1].
+ * @return The composited radiance and the accumulated opacity.
+ */
+SVOGIConeTraceResult cone_tracing(SVOReadBuffer<float> p_occupancy, StructuredBuffer<SVOGIPackedRadiance> p_radiance,
+    Cone p_cone, uint p_frame_slot, float p_step_ratio = 0.5f) {
+    SVOInfo info = p_occupancy.svo.info;
+    float leaf_width = info.width / float(1u << info.max_depth);
+    SVOGIConeTraceResult result;
+    result.radiance = float3x3(0.0);
+    result.opacity = 0.0f;
+    float t = leaf_width;
+    for (uint i = 0; i < WBE_SVO_CONE_TRACE_MAX_STEPS && t <= p_cone.max_distance; ++i) {
+        float3 world_position = p_cone.start_pos + p_cone.dir * t;
+        float3 svo_position = p_occupancy.svo.get_svo_position(world_position);
+        if (any(svo_position < 0.0) || any(svo_position >= 1.0)) {
+            break;
+        }
+        float diameter = max(2.0f * t * p_cone.cone_angle_tanhalf, leaf_width);
+        // The depth whose voxel width is the diameter, measured from the leaves so a leaf-wide cone selects them exactly.
+        float depth = max(float(info.max_depth) - log2(diameter / leaf_width), 1.0f);
+        uint coarse_depth = uint(depth);
+        float fine_weight = depth - float(coarse_depth);
+        float3x3 sample_radiance;
+        float occupancy = sample_svogi_cone_trace_depth(
+            p_occupancy, p_radiance, world_position, coarse_depth, p_frame_slot, sample_radiance);
+        if (fine_weight > 0.0f) {
+            float3x3 fine_radiance;
+            float fine_occupancy = sample_svogi_cone_trace_depth(
+                p_occupancy, p_radiance, world_position, coarse_depth + 1, p_frame_slot, fine_radiance);
+            // The radiance is that of the occupied matter, so it is interpolated weighted by occupancy: an empty depth
+            // lowers the opacity without darkening the other's radiance.
+            float coarse_weight = occupancy * (1.0f - fine_weight);
+            float weighted_fine = fine_occupancy * fine_weight;
+            occupancy = coarse_weight + weighted_fine;
+            sample_radiance = occupancy > 0.0f
+                ? (sample_radiance * coarse_weight + fine_radiance * weighted_fine) / occupancy
+                : float3x3(0.0);
+        }
+        float step = p_step_ratio * diameter;
+        float voxel_width = info.width / exp2(depth);
+        float alpha = 1.0f - pow(saturate(1.0f - occupancy), step / voxel_width);
+        result.radiance += sample_radiance * ((1.0f - result.opacity) * alpha);
+        result.opacity += (1.0f - result.opacity) * alpha;
+        if (result.opacity >= SVOGI_CONE_TRACE_OPAQUE) {
+            break;
+        }
+        t += step;
+    }
+    return result;
 }
 
 #endif

@@ -440,3 +440,133 @@ def pack_radiance(matrices: np.ndarray) -> np.ndarray:
 def unpack_radiance(words: np.ndarray) -> np.ndarray:
     """Mirror unpack_svogi_radiance() on (count, 3) words; return their (count, 3, 3) matrices."""
     return unpack_float3_rgbe_reference(words)
+
+
+# The cone tracing tests use a depth-four SVO, whose leaves are SVO_WIDTH / 16 wide.
+CONE_TRACE_MAX_DEPTH = 4
+CONE_TRACE_LEAF_WIDTH = SVO_WIDTH / float(1 << CONE_TRACE_MAX_DEPTH)
+# Distinct radiance matrices, (3, 3) rows (ir, ig, ib), that pack exactly.
+CONE_TRACE_RADIANCE_A = np.array([[0.5, 0.25, 0.125], [0.25, 0.5, 0.75], [1.0, 0.0, 0.5]], dtype=np.float32)
+CONE_TRACE_RADIANCE_B = np.array([[0.0, 2.0, 1.0], [4.0, 1.0, 0.5], [0.5, 0.5, 0.5]], dtype=np.float32)
+CONE_TRACE_RADIANCE_GARBAGE = np.full((3, 3), 64.0, dtype=np.float32)
+
+
+def cone_trace_world_position(p_voxel_coordinates: tuple[float, float, float]) -> np.ndarray:
+    """The world position of a point given in leaf coordinates of the depth-four SVO."""
+    return (SVO_ORIGIN + np.array(p_voxel_coordinates, dtype=np.float32) * np.float32(CONE_TRACE_LEAF_WIDTH)).astype(
+        np.float32)
+
+
+def run_cone_trace(p_device: spy.Device, p_load_kernel: KernelLoader, p_tree: StaticSVO, p_occupancy: np.ndarray,
+        p_radiance: np.ndarray, p_cones: list[tuple[np.ndarray, float, np.ndarray, float]]) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Trace each (start_pos, cone_angle_tanhalf, dir, max_distance) cone through p_tree, whose data indices index the
+    occupancy and the (count, 3, 3) radiance; return the (count, 3, 3) composited radiances and the opacities.
+    """
+    tree_info = make_static_tree_info(p_tree)
+    tree_info["origin"] = SVO_ORIGIN
+    tree_info["width"] = SVO_WIDTH
+    cones = np.zeros((len(p_cones) * 2, 4), dtype=np.float32)
+    for index, (start, tanhalf, direction, max_distance) in enumerate(p_cones):
+        cones[index * 2] = (*start, tanhalf)
+        cones[index * 2 + 1] = (*(direction / np.linalg.norm(direction)), max_distance)
+    results = make_buffer(p_device, np.full((len(p_cones) * 4, 4), UNWRITTEN, dtype=np.float32))
+    p_load_kernel("svogi_cone_trace.slang", {}).dispatch(thread_count=[len(p_cones), 1, 1], vars={
+        "nodes": make_buffer(p_device, p_tree.node_array()), "leaves": make_buffer(p_device, p_tree.leaf_array()),
+        "tree_info": make_buffer(p_device, tree_info), "occupancy": make_occupancy_buffer(p_device, p_occupancy),
+        "radiance": make_buffer(p_device, pack_radiance(p_radiance)), "cones": make_buffer(p_device, cones),
+        "results": results})
+    output = read_buffer(results, np.float32).reshape(-1, 4, 4)[:len(p_cones)]
+    return output[:, :3, :3], output[:, 3, 0]
+
+
+def cone_trace_data(p_tree: StaticSVO) -> tuple[np.ndarray, np.ndarray]:
+    """Occupancy and radiance buffers covering every data index of p_tree, holding UNWRITTEN and garbage."""
+    count = max(len(p_tree.nodes), max(data_index for data_index, _ in p_tree.leaves) + 1)
+    return (np.full(count, UNWRITTEN, dtype=np.float32),
+        np.broadcast_to(CONE_TRACE_RADIANCE_GARBAGE, (count, 3, 3)).copy())
+
+
+def test_cone_tracing_composites_leaves_front_to_back(device: spy.Device, load_kernel: KernelLoader) -> None:
+    first_voxel = (5, 7, 7)
+    second_voxel = (6, 7, 7)
+    tree = build_static_svo([first_voxel, second_voxel], CONE_TRACE_MAX_DEPTH)
+    occupancy, radiance = cone_trace_data(tree)
+    first_occupancy = 0.5
+    second_occupancy = 0.75
+    for voxel, voxel_occupancy, voxel_radiance in [(first_voxel, first_occupancy, CONE_TRACE_RADIANCE_A),
+            (second_voxel, second_occupancy, CONE_TRACE_RADIANCE_B)]:
+        data_index = tree.leaves[tree.leaf_of_voxel[voxel]][0]
+        occupancy[data_index] = voxel_occupancy
+        radiance[data_index] = voxel_radiance
+    # A cone narrower than a leaf samples only leaves, half a leaf apart; starting a quarter into the voxel before the first,
+    # it samples each voxel twice, so each attenuates by exactly its occupancy.
+    start = cone_trace_world_position((4.25, 7.5, 7.5))
+    direction = np.array([1.0, 0.0, 0.0], dtype=np.float32)
+    first_alpha = 1.0 - np.sqrt(1.0 - first_occupancy)
+    traced_radiance, opacity = run_cone_trace(device, load_kernel, tree, occupancy, radiance, [
+        (start, 0.0, direction, 100.0),
+        # Only the first sample, one leaf from the apex, lies within the maximum distance.
+        (start, 0.0, direction, 0.6 * CONE_TRACE_LEAF_WIDTH * 2.0),
+        # Nothing does.
+        (start, 0.0, direction, 0.9 * CONE_TRACE_LEAF_WIDTH),
+    ])
+    np.testing.assert_allclose(traced_radiance[0], first_occupancy * CONE_TRACE_RADIANCE_A +
+        (1.0 - first_occupancy) * second_occupancy * CONE_TRACE_RADIANCE_B, atol=1e-5)
+    assert opacity[0] == pytest.approx(1.0 - (1.0 - first_occupancy) * (1.0 - second_occupancy), abs=1e-6)
+    np.testing.assert_allclose(traced_radiance[1], first_alpha * CONE_TRACE_RADIANCE_A, atol=1e-5)
+    assert opacity[1] == pytest.approx(first_alpha, abs=1e-6)
+    np.testing.assert_array_equal(traced_radiance[2], np.zeros((3, 3)))
+    assert opacity[2] == 0.0
+
+
+def test_cone_tracing_stops_at_opaque_leaves_and_outside_the_svo(device: spy.Device, load_kernel: KernelLoader) -> None:
+    voxel = (5, 7, 7)
+    hidden_voxel = (6, 7, 7)
+    tree = build_static_svo([voxel, hidden_voxel], CONE_TRACE_MAX_DEPTH)
+    occupancy, radiance = cone_trace_data(tree)
+    for occupied, occupied_radiance in [(voxel, CONE_TRACE_RADIANCE_A), (hidden_voxel, CONE_TRACE_RADIANCE_B)]:
+        data_index = tree.leaves[tree.leaf_of_voxel[occupied]][0]
+        occupancy[data_index] = 1.0
+        radiance[data_index] = occupied_radiance
+    start = cone_trace_world_position((4.25, 7.5, 7.5))
+    traced_radiance, opacity = run_cone_trace(device, load_kernel, tree, occupancy, radiance, [
+        # An opaque leaf hides the one behind it.
+        (start, 0.0, np.array([1.0, 0.0, 0.0], dtype=np.float32), 100.0),
+        # Away from the voxels, the cone crosses only empty space until it leaves the SVO.
+        (start, 0.0, np.array([-1.0, 0.0, 0.0], dtype=np.float32), 100.0),
+        # A cone starting outside the SVO samples nothing.
+        (SVO_ORIGIN - np.float32(1.0), 0.0, np.array([1.0, 1.0, 1.0], dtype=np.float32), 100.0),
+    ])
+    np.testing.assert_allclose(traced_radiance[0], CONE_TRACE_RADIANCE_A, atol=1e-6)
+    assert opacity[0] == pytest.approx(1.0, abs=1e-6)
+    np.testing.assert_array_equal(traced_radiance[1:], np.zeros((2, 3, 3)))
+    np.testing.assert_array_equal(opacity[1:], np.zeros(2))
+
+
+@pytest.mark.parametrize("p_cone_angle_tanhalf", [0.1, 0.3, 1.0])
+def test_cone_tracing_samples_coarser_nodes_with_children_only(device: spy.Device, load_kernel: KernelLoader,
+        p_cone_angle_tanhalf: float) -> None:
+    voxel = (5, 5, 5)
+    tree = build_static_svo([voxel], CONE_TRACE_MAX_DEPTH)
+    occupancy, radiance = cone_trace_data(tree)
+    # The occupied leaf and its ancestors hold the same radiance; the nodes without children hold garbage the march must
+    # not read, so the composited radiance is that radiance scaled by the opacity.
+    leaf_data_index = tree.leaves[tree.leaf_of_voxel[voxel]][0]
+    occupancy[leaf_data_index] = 1.0
+    radiance[leaf_data_index] = CONE_TRACE_RADIANCE_A
+    node_occupancy = expected_occupancy(tree, [voxel])
+    for node_index, (children_data, data_index, _) in enumerate(tree.nodes):
+        if children_data >> STATE_BIT_OFFSET == STATE_EMPTY:
+            occupancy[data_index] = 1.0
+        else:
+            occupancy[data_index] = node_occupancy[node_index]
+            radiance[data_index] = CONE_TRACE_RADIANCE_A
+    target = cone_trace_world_position((5.5, 5.5, 5.5))
+    starts = [cone_trace_world_position(coordinates) for coordinates in [(5.5, 5.5, 13.5), (14.5, 2.5, 5.5),
+        (1.5, 12.5, 15.5)]]
+    cones = [(start, p_cone_angle_tanhalf, target - start, 100.0) for start in starts]
+    traced_radiance, opacity = run_cone_trace(device, load_kernel, tree, occupancy, radiance, cones)
+    assert np.all(opacity > 0.0)
+    assert np.all(opacity <= 1.0)
+    np.testing.assert_allclose(traced_radiance, CONE_TRACE_RADIANCE_A[None] * opacity[:, None, None], atol=1e-5)
