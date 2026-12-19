@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import hashlib
+import os
 from pathlib import Path
+import shutil
 
 def to_uint32(x: int) -> int:
     """Convert a uint64 integer to uint32 to match the usage in the C++ file.
@@ -85,3 +87,22 @@ def list_files(dir: str | Path, ignore_dirs: list[str] | None = None) -> list[st
         if not path.is_dir():
             result.append(str(path))
     return result
+
+def copy_extension_dependency(dependency: Path, destination_dir: Path) -> None:
+    """Copy a runtime dependency beside the Python extension module that imports it on Windows.
+
+    Windows Python no longer searches PATH for extension-module dependencies, so a DLL that a built extension imports
+    must sit beside the extension module. Does nothing on other platforms.
+
+    Args:
+        dependency: The runtime dependency to copy.
+        destination_dir: The directory containing the extension module.
+
+    Raises:
+        RuntimeError: If the dependency does not exist.
+    """
+    if os.name != "nt":
+        return
+    if not dependency.is_file():
+        raise RuntimeError(f"Failed to locate '{dependency}'.")
+    shutil.copy2(dependency, destination_dir / dependency.name)

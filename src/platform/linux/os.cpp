@@ -14,12 +14,21 @@
 */
 
 #include "platform/os/os.hh"
+#include <cstdlib>
 #include <unistd.h>
 
 namespace WhiteBirdEngine {
 
 PIDType OS::get_pid() {
     return getpid();
+}
+
+void* OS::aligned_alloc(size_t p_size, size_t p_alignment) {
+    return std::aligned_alloc(p_alignment, p_size);
+}
+
+void OS::aligned_free(void* p_memory) {
+    std::free(p_memory);
 }
 
 } // namespace WhiteBirdEngine

@@ -123,14 +123,14 @@ target_info = {
 
 default_target = "deploy"
 
-# Windows builds with MSVC and Ninja; ThreadSanitizer and the GCC targets are Linux-only. The engine is static there:
-# Perfetto's C++ SDK does not annotate its data symbols for a DLL boundary and automatic symbol export exceeds the
-# import-library limit.
+# Windows builds use MSVC through CMake's default Visual Studio generator; ThreadSanitizer, Ninja, and the GCC targets are
+# Linux-only. The engine is static there: Perfetto's C++ SDK does not annotate its data symbols for a DLL boundary and
+# automatic symbol export exceeds the import-library limit.
 if os.name == "nt":
     target_info = {
-        name: {**info, "c-compiler": "cl", "cpp-compiler": "cl", "generator": "Ninja", "build-shared": False}
+        name: {**info, "c-compiler": "cl", "cpp-compiler": "cl", "generator": None, "build-shared": False}
         for name, info in target_info.items()
-        if "gcc" not in name and not info.get("enable-tsan", False)
+        if "gcc" not in name and "ninja" not in name and not info.get("enable-tsan", False)
     }
 header_extensions = set([".hh"])
 src_extensions = set([".cpp"])
@@ -170,7 +170,8 @@ dependency_build_info = {
     "c-compiler" : "cl" if os.name == "nt" else "clang",
     "cpp-compiler" : "cl" if os.name == "nt" else "clang++",
     "cmake-build-type" : "Release",
-    "generator" : "Ninja",
+    # None selects CMake's default generator, which is Visual Studio on Windows.
+    "generator" : None if os.name == "nt" else "Ninja",
 }
 
 gen_info = {

@@ -25,39 +25,6 @@ import build_setup
 
 windows_bash_executable: str | None = None
 
-def _load_msvc_environment() -> None:
-    """Load the Visual Studio x64 developer environment into this process on Windows.
-
-    The CMake build uses MSVC with the Ninja generator, which needs cl.exe and the Windows SDK on PATH. Loading vcvars64
-    from the latest Visual Studio installation makes `python build.py` work from an ordinary shell.
-
-    :raises RuntimeError: If Visual Studio or its C++ toolchain cannot be found.
-    """
-    if os.name != "nt":
-        return
-    program_files = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
-    vswhere = Path(program_files) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
-    if not vswhere.is_file():
-        raise RuntimeError("Failed to find vswhere.exe: install Visual Studio 2022 with the C++ workload.")
-    result = subprocess.run(
-        [str(vswhere), "-latest", "-prerelease", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-         "-property", "installationPath"],
-        capture_output=True, text=True, check=False)
-    installation_path = result.stdout.strip()
-    if result.returncode != 0 or not installation_path:
-        raise RuntimeError("Failed to locate a Visual Studio C++ toolchain.")
-    vcvars_path = Path(installation_path) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
-    if not vcvars_path.is_file():
-        raise RuntimeError(f"Failed to find the Visual Studio developer environment: {vcvars_path}.")
-    command = f'cmd.exe /d /s /c "chcp 65001>nul && call "{vcvars_path}" >nul && set"'
-    environment = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
-    if environment.returncode != 0 or "PATH=" not in environment.stdout:
-        raise RuntimeError("Failed to load the Visual Studio developer environment.")
-    for line in environment.stdout.splitlines():
-        name, separator, value = line.partition("=")
-        if name and separator:
-            os.environ[name] = value
-
 def _find_windows_bash() -> str:
     """Return a bash interpreter for Windows dependencies that generate files with a shell script.
 
@@ -214,10 +181,12 @@ def _configure_cmake(build_info: dict[str, Any]) -> None:
     if result.returncode != 0:
         raise RuntimeError("Failed to setup cmake build.")
 
-def _build_cmake_target(target: str | None = None) -> None:
+def _build_cmake_target(target: str | None = None, config: str | None = None) -> None:
     build_command = ["cmake", "--build", _as_cmake_path(build_setup.build_dir)]
     if target is not None:
         build_command.extend(["--target", target])
+    if config is not None:
+        build_command.extend(["--config", config])
     if os.cpu_count() is not None:
         build_command.extend(["-j", str(os.cpu_count())])
     result = subprocess.run(build_command, check=False)
@@ -283,7 +252,6 @@ def _gather_gen_infos() -> list[GenFileInfo]:
 if __name__ == "__main__":
     # Gather sources for reflection
     try:
-        _load_msvc_environment()
         if os.name == "nt":
             windows_bash_executable = _find_windows_bash()
             os.environ["PATH"] = str(Path(windows_bash_executable).parent) + os.pathsep + os.environ["PATH"]
@@ -320,12 +288,13 @@ if __name__ == "__main__":
         # Build project with CMake
         print("WBEBuilder: Running cmake...")
         _configure_cmake(build_setup.build_target)
-        _build_cmake_target()
+        _build_cmake_target(config=build_setup.build_target["cmake-build-type"])
 
         # Keep compile database available in both conventional locations used by tooling.
         compile_commands_path = os.path.join(build_setup.build_dir, "compile_commands.json")
-        shutil.copy(compile_commands_path, build_setup.build_root_dir)
-        shutil.copy(compile_commands_path, os.path.join(build_setup.project_dir, "compile_commands.json"))
+        if os.path.isfile(compile_commands_path):
+            shutil.copy(compile_commands_path, build_setup.build_root_dir)
+            shutil.copy(compile_commands_path, os.path.join(build_setup.project_dir, "compile_commands.json"))
         print("WBEBuilder: Finished!")
 
     except Exception as e:

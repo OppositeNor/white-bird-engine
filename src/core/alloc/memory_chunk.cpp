@@ -13,14 +13,11 @@
    limitations under the License.
 */
 #include "core/alloc/memory_chunk.hh"
+#include "platform/os/os.hh"
 #include "utils/utils.hh"
 #include <atomic>
-#include <cstdlib>
 #include <stdexcept>
 #include <utility>
-#if defined(_WIN32)
-#include <malloc.h>
-#endif
 
 namespace WhiteBirdEngine {
 
@@ -29,22 +26,14 @@ MemoryChunk::MemoryChunk(size_t p_size, size_t p_alignment) : memory_size(p_size
         throw std::runtime_error("Memory chunk alignment must not be 0.");
     }
     size_t allocation_size = get_align_size(p_size, p_alignment);
-#if defined(_WIN32)
-    memory = static_cast<char*>(::_aligned_malloc(allocation_size, p_alignment)); // NOLINT
-#else
-    memory = static_cast<char*>(::aligned_alloc(p_alignment, allocation_size)); // NOLINT
-#endif
+    memory = static_cast<char*>(OS::aligned_alloc(allocation_size, p_alignment));
     if (memory == nullptr) {
         throw std::runtime_error("Failed to create memory chunk: allocation failed.");
     }
     try {
         reference_counter = new std::atomic_size_t(1);
     } catch (...) {
-#if defined(_WIN32)
-        ::_aligned_free(memory); // NOLINT
-#else
-        ::free(memory); // NOLINT
-#endif
+        OS::aligned_free(memory);
         memory = nullptr;
         memory_size = 0;
         throw;
@@ -107,11 +96,7 @@ void MemoryChunk::release() {
         return;
     }
     if (reference_counter->fetch_sub(1, std::memory_order_acq_rel) == 1) {
-#if defined(_WIN32)
-        ::_aligned_free(memory); // NOLINT
-#else
-        ::free(memory); // NOLINT
-#endif
+        OS::aligned_free(memory);
         delete reference_counter;
     }
     memory = nullptr;

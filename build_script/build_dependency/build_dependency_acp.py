@@ -22,6 +22,7 @@ from typing import Any
 
 from build_script.build_dependency.build_dependency import BuildDependency
 from build_script.build_dependency.build_dependency_slang import get_slang_dir
+from build_script.utils import copy_extension_dependency
 
 
 class BuildDependencyACP(BuildDependency):
@@ -98,23 +99,11 @@ class BuildDependencyACP(BuildDependency):
             shader_package_build_dir,
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("_native*.so", "_native*.pyd", "__pycache__"))
-        if os.name == "nt":
-            # Python no longer searches PATH for extension-module dependencies, so keep Slang's DLL beside _native.pyd.
-            slang_dir = os.environ.get("SLANG_DIR")
-            slangc_program = shutil.which("slangc")
-            if slang_dir:
-                slang_bin_dir = Path(slang_dir) / "bin"
-            elif slangc_program is not None:
-                slang_bin_dir = Path(slangc_program).resolve().parent
-            else:
-                raise RuntimeError("Failed to locate the Slang installation for the shader compiler.")
-            slang_compiler_dll = slang_bin_dir / "slang-compiler.dll"
-            if not slang_compiler_dll.is_file():
-                raise RuntimeError(f"Failed to locate '{slang_compiler_dll}'.")
-            shutil.copy2(slang_compiler_dll, shader_package_build_dir / slang_compiler_dll.name)
+        # Python no longer searches PATH for extension-module dependencies, so keep Slang's DLL beside _native.pyd.
+        copy_extension_dependency(self._slang_dir / "bin" / "slang-compiler.dll", shader_package_build_dir)
 
-        build_command = ["cmake", "--build", self._build_dir.as_posix(), "--target", "ktx", "_native",
-            "wbe_utils_shader_compiler_native"]
+        build_command = ["cmake", "--build", self._build_dir.as_posix(), "--config", self._build_info["cmake-build-type"],
+            "--target", "ktx", "_native", "wbe_utils_shader_compiler_native"]
         if os.cpu_count() is not None:
             build_command.extend(["-j", str(os.cpu_count())])
         if subprocess.run(build_command, check=False, env=environment).returncode != 0:

@@ -14,12 +14,21 @@
 */
 
 #include "platform/os/os.hh"
+#include <malloc.h>
 #include <windows.h>
 
 namespace WhiteBirdEngine {
 
 PIDType OS::get_pid() {
     return GetCurrentProcessId();
+}
+
+void* OS::aligned_alloc(size_t p_size, size_t p_alignment) {
+    return ::_aligned_malloc(p_size, p_alignment); // NOLINT
+}
+
+void OS::aligned_free(void* p_memory) {
+    ::_aligned_free(p_memory); // NOLINT
 }
 
 } // namespace WhiteBirdEngine

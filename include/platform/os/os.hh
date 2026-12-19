@@ -15,6 +15,8 @@
 #ifndef WBE_FILE_OS_HH
 #define WBE_FILE_OS_HH
 
+#include <cstddef>
+
 namespace WhiteBirdEngine {
 
 #if defined(_WIN32)
@@ -35,6 +37,22 @@ public:
     OS() = delete;
 
     static PIDType get_pid();
+
+    /**
+     * @brief Allocate memory with the requested alignment.
+     *
+     * @param p_size The allocation size in bytes.
+     * @param p_alignment The alignment, a power of two.
+     * @return The allocated memory, or nullptr if the allocation failed.
+     */
+    static void* aligned_alloc(size_t p_size, size_t p_alignment);
+
+    /**
+     * @brief Free memory allocated by aligned_alloc().
+     *
+     * @param p_memory The memory to free.
+     */
+    static void aligned_free(void* p_memory);
 };
 
 } // namespace WhiteBirdEngine

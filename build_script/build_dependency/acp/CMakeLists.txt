@@ -49,9 +49,34 @@ set_target_properties(ktx PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/lib>"
     RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/lib>"
 )
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        string(TOUPPER "${config}" config_upper)
+        set_target_properties(ktx PROPERTIES
+            ARCHIVE_OUTPUT_DIRECTORY_${config_upper} "${CMAKE_BINARY_DIR}/lib"
+            LIBRARY_OUTPUT_DIRECTORY_${config_upper} "${CMAKE_BINARY_DIR}/lib"
+            RUNTIME_OUTPUT_DIRECTORY_${config_upper} "${CMAKE_BINARY_DIR}/lib")
+    endforeach()
+endif()
 
 set(PYTHON_EXTENSION_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python/wbe_utils_model_compiler")
 add_subdirectory(${WBE_MODEL_COMPILER_DIR} ${CMAKE_BINARY_DIR}/model_compiler)
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        string(TOUPPER "${config}" config_upper)
+        set_target_properties(_native PROPERTIES
+            LIBRARY_OUTPUT_DIRECTORY_${config_upper} "${PYTHON_EXTENSION_OUTPUT_DIRECTORY}"
+            RUNTIME_OUTPUT_DIRECTORY_${config_upper} "${PYTHON_EXTENSION_OUTPUT_DIRECTORY}")
+    endforeach()
+endif()
 
 set(PYTHON_EXTENSION_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python/wbe_utils_shader_compiler")
 add_subdirectory(${WBE_SHADER_COMPILER_DIR} ${CMAKE_BINARY_DIR}/shader_compiler)
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        string(TOUPPER "${config}" config_upper)
+        set_target_properties(wbe_utils_shader_compiler_native PROPERTIES
+            LIBRARY_OUTPUT_DIRECTORY_${config_upper} "${PYTHON_EXTENSION_OUTPUT_DIRECTORY}"
+            RUNTIME_OUTPUT_DIRECTORY_${config_upper} "${PYTHON_EXTENSION_OUTPUT_DIRECTORY}")
+    endforeach()
+endif()

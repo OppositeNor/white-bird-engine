@@ -29,7 +29,7 @@ Install build dependencies:
 sudo pacman -S cmake clang ninja spirv-tools
 ```
 
-On Windows, install Visual Studio 2022 with the "Desktop development with C++" workload, CMake, Ninja, the Vulkan SDK
+On Windows, install Visual Studio 2022 or newer with the "Desktop development with C++" workload, CMake, the Vulkan SDK
 1.4.340 or newer (required for `VK_EXT_descriptor_heap`), LLVM (clang is used only for the reflection metaparser; the
 engine itself is built with MSVC), and Git for Windows (its Git Bash runs KTX's version script). Also install
 [Slang](https://github.com/shader-slang/slang) from [PR #13027](https://github.com/shader-slang/slang/pull/13027), which
@@ -111,9 +111,10 @@ python ./build.py -t release-gcc    # Release target with GCC compiler
 python ./build.py -t deploy         # Deploy target with GCC compiler
 ```
 
-On Windows, the build targets use MSVC (`cl`) with the Ninja generator and build the engine statically (Perfetto's SDK
-does not support DLL data imports); the GCC targets are Linux-only. The reflection metaparser still uses clang/libclang
-from the environment.
+On Windows, the build targets use MSVC (`cl`) through CMake's default Visual Studio generator and build the engine
+statically (Perfetto's SDK does not support DLL data imports); the GCC and Ninja targets are Linux-only. The reflection
+metaparser still uses clang/libclang from the environment. Remove existing build directories created with another CMake
+generator before building.
 
 ### Using the engine from another repository
 

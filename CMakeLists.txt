@@ -15,6 +15,11 @@ cmake_minimum_required(VERSION 3.23)
 
 project(WhiteBirdEngine LANGUAGES C CXX)
 
+# Multi-configuration generators (Visual Studio) need the deploy configuration explicitly.
+if(CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_CONFIGURATION_TYPES "Debug;Release;Deploy" CACHE STRING "" FORCE)
+endif()
+
 # Use C++ 23 standard
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,6 +45,14 @@ option(WBE_ENABLE_PROFILING "Compile Perfetto trace points" ${WBE_ENABLE_PROFILI
 # Output pathes
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${WBE_BINARY_DIR})
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${WBE_BINARY_DIR}/libs)
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        string(TOUPPER "${config}" config_upper)
+        set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${config_upper} ${WBE_BINARY_DIR})
+        set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_${config_upper} ${WBE_BINARY_DIR}/libs)
+        set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY_${config_upper} ${WBE_BINARY_DIR}/libs)
+    endforeach()
+endif()
 
 set(WBE_BUILD_PLATFORM ${CMAKE_SYSTEM_NAME} CACHE STRING "Build platform.")
 
@@ -95,6 +108,15 @@ set_target_properties(ktx PROPERTIES
     # contains an older Vulkan header which would shadow the project's Vulkan SDK.
     INTERFACE_INCLUDE_DIRECTORIES "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/dependencies/KTX-Software/lib/include>;$<BUILD_INTERFACE:${KTX_PUBLIC_INCLUDE_DIR}>;$<INSTALL_INTERFACE:include>"
 )
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        string(TOUPPER "${config}" config_upper)
+        set_target_properties(ktx PROPERTIES
+            ARCHIVE_OUTPUT_DIRECTORY_${config_upper} ${WBE_BINARY_DIR}/libs
+            LIBRARY_OUTPUT_DIRECTORY_${config_upper} ${WBE_BINARY_DIR}/libs
+            RUNTIME_OUTPUT_DIRECTORY_${config_upper} ${WBE_BINARY_DIR})
+    endforeach()
+endif()
 
 set(BUILD_TESTING OFF)
 set(BOOST_SUPERPROJECT_VERSION 1.89.0)
