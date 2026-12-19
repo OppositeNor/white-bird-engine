@@ -40,7 +40,7 @@ def _load_msvc_environment() -> None:
     if not vswhere.is_file():
         raise RuntimeError("Failed to find vswhere.exe: install Visual Studio 2022 with the C++ workload.")
     result = subprocess.run(
-        [str(vswhere), "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+        [str(vswhere), "-latest", "-prerelease", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
          "-property", "installationPath"],
         capture_output=True, text=True, check=False)
     installation_path = result.stdout.strip()

@@ -57,9 +57,7 @@ void ApplicationGame::run() {
         std::jthread rend_thread([this] {
             run_rend();
         });
-        std::jthread logic_thread([this] {
-            run_logic();
-        });
+        run_logic();
     }
     // Run the render jobs queued after the last frame while the application objects they capture are alive.
     renderer->drain_job_buffer_tasks();
