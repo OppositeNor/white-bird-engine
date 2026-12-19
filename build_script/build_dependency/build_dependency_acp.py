@@ -65,6 +65,7 @@ class BuildDependencyACP(BuildDependency):
             f"-DWBE_MODEL_COMPILER_DIR={(self._dependencies_dir / 'wbe-utils-model-compiler').as_posix()}",
             f"-DWBE_SHADER_COMPILER_DIR={(self._dependencies_dir / 'wbe-utils-shader-compiler').as_posix()}",
             f"-DWBE_DEPENDENCIES_ROOT={self._dependencies_dir.as_posix()}",
+            f"-DPython3_EXECUTABLE={Path(sys.executable).as_posix()}",
         ]
         if self._build_info.get("generator") is not None:
             configure_command.extend(["-G", self._build_info["generator"]])
@@ -72,6 +73,11 @@ class BuildDependencyACP(BuildDependency):
             configure_command.append(f"-DCMAKE_CXX_COMPILER={self._build_info['cpp-compiler']}")
         if self._build_info.get("c-compiler") is not None:
             configure_command.append(f"-DCMAKE_C_COMPILER={self._build_info['c-compiler']}")
+        if os.name == "nt":
+            bash_executable = shutil.which("bash")
+            if bash_executable is None:
+                raise RuntimeError("Failed to find bash for KTX on Windows.")
+            configure_command.append(f"-DBASH_EXECUTABLE={Path(bash_executable).as_posix()}")
         if subprocess.run(configure_command, check=False, env=environment).returncode != 0:
             raise RuntimeError("Failed to configure ACP dependencies.")
 
@@ -87,6 +93,20 @@ class BuildDependencyACP(BuildDependency):
             shader_package_build_dir,
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("_native*.so", "_native*.pyd", "__pycache__"))
+        if os.name == "nt":
+            # Python no longer searches PATH for extension-module dependencies, so keep Slang's DLL beside _native.pyd.
+            slang_dir = os.environ.get("SLANG_DIR")
+            slangc_program = shutil.which("slangc")
+            if slang_dir:
+                slang_bin_dir = Path(slang_dir) / "bin"
+            elif slangc_program is not None:
+                slang_bin_dir = Path(slangc_program).resolve().parent
+            else:
+                raise RuntimeError("Failed to locate the Slang installation for the shader compiler.")
+            slang_compiler_dll = slang_bin_dir / "slang-compiler.dll"
+            if not slang_compiler_dll.is_file():
+                raise RuntimeError(f"Failed to locate '{slang_compiler_dll}'.")
+            shutil.copy2(slang_compiler_dll, shader_package_build_dir / slang_compiler_dll.name)
 
         build_command = ["cmake", "--build", self._build_dir.as_posix(), "--target", "ktx", "_native",
             "wbe_utils_shader_compiler_native"]
@@ -98,12 +118,15 @@ class BuildDependencyACP(BuildDependency):
         version_path = self._build_dir / "ktx" / "ktx.version"
         if not version_path.is_file():
             raise RuntimeError(f"Failed to locate the built libktx version file: {version_path}.")
-        environment.update({
+        ktx_environment = {
             "LIBKTX_VERSION": version_path.read_text(encoding="utf-8").strip(),
             "LIBKTX_INCLUDE_DIR": (self._dependencies_dir / "KTX-Software" / "lib" / "include").as_posix(),
             "DFDUTILS_INCLUDE_DIR": (self._dependencies_dir / "KTX-Software" / "external" / "dfdutils").as_posix(),
             "LIBKTX_LIB_DIR": self.get_ktx_library_dir().as_posix(),
-        })
+        }
+        environment.update(ktx_environment)
+        # pyktx imports in the build process itself need these variables to locate ktx.dll on Windows.
+        os.environ.update(ktx_environment)
         binding_source_dir = self._dependencies_dir / "KTX-Software" / "interface" / "python_binding"
         binding_build_dir = self.get_python_package_dir()
         shutil.copytree(binding_source_dir, binding_build_dir, dirs_exist_ok=True)

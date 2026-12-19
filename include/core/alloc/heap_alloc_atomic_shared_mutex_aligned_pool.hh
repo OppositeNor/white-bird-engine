@@ -15,7 +15,7 @@
 #ifndef WBE_FILE_HEAP_ALLOC_ATOMIC_SHARED_MUTEX_ALIGNED_POOL_HH
 #define WBE_FILE_HEAP_ALLOC_ATOMIC_SHARED_MUTEX_ALIGNED_POOL_HH
 
-#include "boost/thread/pthread/shared_mutex.hpp"
+#include "boost/thread/shared_mutex.hpp"
 #include "core/alloc/heap_alloc_aligned.hh"
 #include "core/alloc/i_alloc.hh"
 #include "memory_chunk.hh"

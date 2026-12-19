@@ -198,7 +198,7 @@ TEST_F(WBEHeapAllocAtomicSizeClassifiedTest, RejectsInvalidSizeClasses) {
     }
     too_many.back().max_allocation_size = MAX_SIZE;
 
-    EXPECT_THROW(WBE::HeapAllocAtomicSizeClassified(std::span<const SizeClass>()), std::runtime_error);
+    EXPECT_THROW(WBE::HeapAllocAtomicSizeClassified{std::span<const SizeClass>()}, std::runtime_error);
     EXPECT_THROW(WBE::HeapAllocAtomicSizeClassified{unordered}, std::runtime_error);
     EXPECT_THROW(WBE::HeapAllocAtomicSizeClassified{bounded_last}, std::runtime_error);
     EXPECT_THROW(WBE::HeapAllocAtomicSizeClassified{zero_capacity}, std::runtime_error);

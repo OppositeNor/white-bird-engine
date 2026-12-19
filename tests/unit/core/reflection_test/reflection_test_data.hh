@@ -56,7 +56,7 @@ struct WBE_META(WBE_SERIALIZABLE) TestSerializable final : public Serializable {
     WBE_META(WBE_REFLECT)
     std::optional<std::string> optional_str_test;
     WBE_META(WBE_REFLECT)
-    Buffer<16> buffer_test;
+    Buffer<16> buffer_test{};
 };
 
 struct WBE_META(WBE_SERIALIZABLE) TestPartialStruct final : public Serializable {
@@ -92,7 +92,7 @@ struct WBE_META(WBE_SERIALIZABLE) TestSerializableNesting final : public Seriali
     WBE_META(WBE_REFLECT)
     std::string name;
     WBE_META(WBE_REFLECT)
-    Buffer<8> small_buffer;
+    Buffer<8> small_buffer{};
 };
 
 // A simple container struct that holds vectors to test vector serialization
@@ -363,7 +363,7 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC) TestStaticComplex {
     WBE_META(WBE_REFLECT)
     std::vector<std::string> static_strings;
     WBE_META(WBE_REFLECT, WBE_REFLECT_REQUIRED)
-    Buffer<32> required_static_buffer;
+    Buffer<32> required_static_buffer{};
     WBE_META(WBE_REFLECT)
     TestStaticSerializable nested_static;
 };

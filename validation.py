@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from argparse import ArgumentParser
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -67,7 +68,8 @@ def _run_function_step(name: str, function: Callable[[TextIO | None], int], log_
 
 def _get_unit_test_path(target: str) -> Path:
     export_directory = build_config.target_info[target]["export-directory"]
-    return ROOT_DIR / "build" / export_directory / "bin" / "wbe_unit_test"
+    executable_name = "wbe_unit_test.exe" if os.name == "nt" else "wbe_unit_test"
+    return ROOT_DIR / "build" / export_directory / "bin" / executable_name
 
 
 def main() -> int:

@@ -368,7 +368,7 @@ inline std::string load_text_file(const char* p_path, EncodeType p_encode_type =
         return ""; // TODO
     }
     std::string content;
-    std::ifstream file_stream(p_path, std::ios::in);
+    std::ifstream file_stream(p_path, std::ios::in | std::ios::binary);
     if (!file_stream.is_open()) {
         throw std::runtime_error("Failed to open text file at path: " + std::string(p_path));
     }
@@ -517,6 +517,15 @@ template <typename Child>
 struct BufferBase {
     // The size of the buffer (in bytes).
     static constexpr size_t BUFFER_SIZE = Child::BUFFER_SIZE;
+};
+
+template <size_t SIZE>
+struct Buffer;
+
+template <size_t SIZE>
+struct BufferBase<Buffer<SIZE>> {
+    // The size of the buffer (in bytes).
+    static constexpr size_t BUFFER_SIZE = SIZE;
 };
 
 /**

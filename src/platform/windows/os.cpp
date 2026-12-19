@@ -14,7 +14,12 @@
 */
 
 #include "platform/os/os.hh"
+#include <windows.h>
 
 namespace WhiteBirdEngine {
-// TODO
+
+PIDType OS::get_pid() {
+    return GetCurrentProcessId();
 }
+
+} // namespace WhiteBirdEngine

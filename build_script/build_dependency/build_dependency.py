@@ -14,10 +14,14 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-import fcntl
+import os
 from pathlib import Path
 import shutil
 
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 class BuildDependency(ABC):
     """A dependency that build.py compiles before running the resource pipeline and CMake."""
@@ -86,7 +90,10 @@ class BuildDependencies:
         """
         self._build_dir.mkdir(parents=True, exist_ok=True)
         with open(self._build_dir / ".build.lock", "w", encoding="utf-8") as lock_file:
-            fcntl.flock(lock_file, fcntl.LOCK_EX)
+            if os.name == "nt":
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                fcntl.flock(lock_file, fcntl.LOCK_EX)
             for dependency in self._dependencies:
                 print(f"WBEBuilder: Building dependency: {dependency.get_name()}...")
                 dependency.compile()

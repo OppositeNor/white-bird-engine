@@ -128,7 +128,7 @@ void RTCPUInFlightBufferAcquireVK::record(VkCommandBuffer p_command_buffer, doub
             buffer_size,
             acquired_buffer = std::move(acquired_buffer),
             event_manager = event_manager,
-            event_id = event_id] mutable {
+            event_id = event_id]() mutable {
             std::memcpy(acquired_buffer.content.data(), mapped_memory, buffer_size);
             event_manager->emit(event_id, acquired_buffer);
         },

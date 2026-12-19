@@ -123,7 +123,7 @@ void RTCPUInFlightAcquireVK::record(VkCommandBuffer /*p_command_buffer*/, double
     Worker* worker = Worker::get_singleton();
     WBE_DEBUG_ASSERT(worker != nullptr);
     pending_acquisitions.push_back(worker->submit_task(
-        [acquire_future = std::move(acquire_future), acquired_image = std::move(acquired_image), event_manager = event_manager, event_id = event_id] mutable {
+        [acquire_future = std::move(acquire_future), acquired_image = std::move(acquired_image), event_manager = event_manager, event_id = event_id]() mutable {
             acquire_future.get();
             event_manager->emit(event_id, acquired_image);
         }));
