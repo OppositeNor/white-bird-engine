@@ -11,10 +11,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Slang release used for shader compilation and wbe-utils-shader-compiler reflection.
-  SLANG_VERSION: "2026.22.1"
-
 jobs:
   validate:
     name: Validate (${{ matrix.target }})
@@ -42,23 +38,13 @@ jobs:
           pacman -Syu --noconfirm --needed \
             git git-lfs clang llvm lld gcc cmake ninja ccache pkgconf \
             curl wget zip unzip tar \
-            vulkan-headers vulkan-icd-loader vulkan-swrast mesa libglvnd \
+            spirv-tools vulkan-headers vulkan-icd-loader vulkan-swrast mesa libglvnd \
             libx11 libxrandr libxinerama libxcursor libxi libxext wayland wayland-protocols libxkbcommon
           git config --global --add safe.directory '*'
 
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-
-      - name: Install Slang
-        shell: bash
-        run: |
-          slang_dir="$RUNNER_TEMP/slang"
-          mkdir -p "$slang_dir"
-          curl -fsSL "https://github.com/shader-slang/slang/releases/download/v${SLANG_VERSION}/slang-${SLANG_VERSION}-linux-x86_64.tar.gz" \
-            | tar xz -C "$slang_dir"
-          echo "$slang_dir/bin" >> "$GITHUB_PATH"
-          echo "LD_LIBRARY_PATH=$slang_dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
       - name: Setup conda environment
         uses: conda-incubator/setup-miniconda@v3
@@ -73,7 +59,6 @@ jobs:
           clang --version | head -n 1
           gcc --version | head -n 1
           cmake --version | head -n 1
-          slangc -v
           python --version
 
       - name: Compute dependency cache key
@@ -83,7 +68,6 @@ jobs:
             git submodule status --recursive
             clang --version | head -n 1
             gcc --version | head -n 1
-            echo "slang ${SLANG_VERSION}"
           } > "$RUNNER_TEMP/dependency-key.txt"
           echo "hash=$(sha256sum "$RUNNER_TEMP/dependency-key.txt" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 

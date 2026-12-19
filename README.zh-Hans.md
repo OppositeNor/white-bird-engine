@@ -26,7 +26,7 @@ git submodule update --init --recursive
 安装构建依赖：
 
 ```sh
-sudo pacman -S cmake clang ninja directx-shader-compiler
+sudo pacman -S cmake clang ninja spirv-tools
 ```
 
 安装 [Miniforge](https://github.com/conda-forge/miniforge)，使用 Conda 管理构建环境。
@@ -53,6 +53,10 @@ conda activate white-bird-engine
 
 构建脚本会自动构建本地的 `wbe-utils-model-compiler` 和 pyktx 绑定，无需单独通过 pip 安装。
 运行 `build.py`、`./build-debug` 或 `validation.py` 时，请保持此环境处于激活状态。
+
+首次构建会下载 Slang 及其子模块，并编译 `build_script/build_dependency/build_dependency_slang.py` 中指定的版本。
+所有构建目标的着色器编译、反射和 slangpy 测试共用 `build/dependencies/slang` 下的编译器。
+着色器验证需要在 `PATH` 中找到 `spirv-tools` 提供的 `spirv-val`。
 
 C++ 运行库采用 GPLv3 **附加 GCC Runtime Library Exception 3.1** 许可。对于普通的 GCC/Clang 构建，
 此例外允许链接运行库，同时保留本项目的 Apache-2.0 许可。若分发运行库本身，仍须遵守其许可，

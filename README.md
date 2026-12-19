@@ -26,7 +26,7 @@ git submodule update --init --recursive
 Install build dependencies:
 
 ```sh
-sudo pacman -S cmake clang ninja
+sudo pacman -S cmake clang ninja spirv-tools
 ```
 
 Install [Miniforge](https://github.com/conda-forge/miniforge) to manage the build environment with Conda.
@@ -53,6 +53,11 @@ Updating the environment resolves the older Conda `libstdc++.so.6` mismatch with
 
 The build script builds the local `wbe-utils-model-compiler` and pyktx bindings automatically; no separate pip installation is
 needed. Keep the environment activated when running `build.py`, `./build-debug`, or `validation.py`.
+
+The first build fetches Slang and its submodules and builds the revision pinned in
+`build_script/build_dependency/build_dependency_slang.py`. All targets share the compiler under
+`build/dependencies/slang` for shader compilation, reflection, and slangpy. You only need `spirv-val` from
+`spirv-tools` on your path for shader validation.
 
 The C++ runtime is licensed under GPLv3 **with the GCC Runtime Library Exception 3.1**. For ordinary GCC/Clang builds,
 this exception permits linking the runtime while keeping this project's Apache-2.0 license. Redistributing the runtime

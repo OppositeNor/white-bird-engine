@@ -97,12 +97,19 @@ def test_metric_selects_function(pixel_sort: spy.Module, rng: np.random.Generato
         np.testing.assert_array_equal(result, call(function, colors), err_msg=f"metric {metric}")
 
 
+def in_contrast(pixel_sort: spy.Module, color: spy.float3, contrast: dict[str, float | int]) -> bool:
+    # The pinned Slang build returns false for scalar bool readback through slangpy. Read the full result word.
+    result = np.empty(1, dtype=np.uint32)
+    pixel_sort.pixel_sort_in_contrast(color, contrast, _result=result)
+    return bool(result[0])
+
+
 def test_in_contrast_uses_inclusive_range(pixel_sort: spy.Module) -> None:
     # Gray levels have a luminance equal to their channel value.
     colors = np.array([[0.2, 0.2, 0.2], [0.25, 0.25, 0.25], [0.5, 0.5, 0.5], [0.75, 0.75, 0.75], [0.8, 0.8, 0.8]],
         dtype=np.float32)
     contrast = {"min_metric": 0.25, "max_metric": 0.75, "sort_metric": METRIC_LUMINANCE, "sort_scope": 0}
-    result = [bool(pixel_sort.pixel_sort_in_contrast(spy.float3(*color), contrast)) for color in colors]
+    result = [in_contrast(pixel_sort, spy.float3(*color), contrast) for color in colors]
     assert result == [False, True, True, True, False]
 
 
@@ -110,8 +117,8 @@ def test_in_contrast_follows_sort_metric(pixel_sort: spy.Module) -> None:
     # Pure blue is dark but fully saturated.
     blue = spy.float3(0.0, 0.0, 1.0)
     bright_range = {"min_metric": 0.5, "max_metric": 1.0, "sort_scope": 0}
-    assert not pixel_sort.pixel_sort_in_contrast(blue, {**bright_range, "sort_metric": METRIC_LUMINANCE})
-    assert pixel_sort.pixel_sort_in_contrast(blue, {**bright_range, "sort_metric": METRIC_SATURATION})
+    assert not in_contrast(pixel_sort, blue, {**bright_range, "sort_metric": METRIC_LUMINANCE})
+    assert in_contrast(pixel_sort, blue, {**bright_range, "sort_metric": METRIC_SATURATION})
 
 
 @pytest.mark.parametrize("p_extent", [(1, 1), (16, 12), (640, 480), (1920, 1080)])

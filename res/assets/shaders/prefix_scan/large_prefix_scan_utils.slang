@@ -84,7 +84,7 @@ void large_prefix_scan_blocks<T, O: IOperator<T>>(GPUVector<T> p_data, RWStructu
     uint block_start = p_block * WBE_LARGE_PREFIX_SCAN_BLOCK_SIZE;
     [unroll] for (uint i = 0; i < 4; ++i) {
         uint element = block_start + thread_data_start + i;
-        p_scratch[thread_data_start + i] = select(element < element_count, p_data.get(element), O::identity());
+        p_scratch[thread_data_start + i] = element < element_count ? p_data.get(element) : O::identity();
     }
     GroupMemoryBarrierWithGroupSync();
     workgroup_inclusive_prefix_scan_64_256<T, O>(p_scratch, thread_data_start);

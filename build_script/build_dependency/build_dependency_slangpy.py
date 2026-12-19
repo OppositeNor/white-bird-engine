@@ -21,6 +21,7 @@ import sys
 from typing import Any
 
 from build_script.build_dependency.build_dependency import BuildDependency
+from build_script.build_dependency.build_dependency_slang import get_slang_dir, get_slang_source_dir
 
 
 class BuildDependencySlangPy(BuildDependency):
@@ -44,6 +45,8 @@ class BuildDependencySlangPy(BuildDependency):
         self._libpng_source_dir = p_dependencies_dir / "libpng"
         self._build_dir = p_build_root_dir / "slangpy"
         self._build_info = p_build_info
+        self._slang_source_dir = get_slang_source_dir(p_build_root_dir)
+        self._slang_build_dir = os.path.relpath(get_slang_dir(p_build_root_dir), self._slang_source_dir)
 
     def get_name(self) -> str:
         return "slangpy"
@@ -112,6 +115,9 @@ class BuildDependencySlangPy(BuildDependency):
             "-DCMAKE_INSTALL_BINDIR=.",
             "-DCMAKE_INSTALL_INCLUDEDIR=include",
             "-DCMAKE_INSTALL_DATAROOTDIR=.",
+            "-DSGL_LOCAL_SLANG=ON",
+            f"-DSGL_LOCAL_SLANG_DIR={self._slang_source_dir.as_posix()}",
+            f"-DSGL_LOCAL_SLANG_BUILD_DIR={self._slang_build_dir}",
             "-DSGL_BUILD_EXAMPLES=OFF",
             "-DSGL_BUILD_TESTS=OFF",
             # Passed explicitly so that FindPNG neither searches the system nor keeps a library found by an earlier

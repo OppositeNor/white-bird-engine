@@ -21,6 +21,7 @@ import sys
 from typing import Any
 
 from build_script.build_dependency.build_dependency import BuildDependency
+from build_script.build_dependency.build_dependency_slang import get_slang_dir
 
 
 class BuildDependencyACP(BuildDependency):
@@ -35,6 +36,7 @@ class BuildDependencyACP(BuildDependency):
         self._build_dir = p_build_root_dir / "acp"
         self._dependencies_dir = p_dependencies_dir
         self._build_info = p_build_info
+        self._slang_dir = get_slang_dir(p_build_root_dir)
 
     def get_name(self) -> str:
         return "ACP dependencies"
@@ -63,6 +65,9 @@ class BuildDependencyACP(BuildDependency):
             f"-DCMAKE_BUILD_TYPE={self._build_info['cmake-build-type']}",
             f"-DKTX_SOFTWARE_DIR={(self._dependencies_dir / 'KTX-Software').as_posix()}",
             f"-DWBE_MODEL_COMPILER_DIR={(self._dependencies_dir / 'wbe-utils-model-compiler').as_posix()}",
+            f"-DWBE_SLANG_ROOT_DIR:PATH={self._slang_dir.as_posix()}",
+            # find_library caches its result independently of the SDK root.
+            "-UWBE_SLANG_COMPILER_LIBRARY",
             f"-DWBE_SHADER_COMPILER_DIR={(self._dependencies_dir / 'wbe-utils-shader-compiler').as_posix()}",
             f"-DWBE_DEPENDENCIES_ROOT={self._dependencies_dir.as_posix()}",
         ]

@@ -22,6 +22,7 @@ from build_script.project.project import load_project
 from build_script.resource.acp.acp import ACP
 from build_script.build_dependency.build_dependency import BuildDependencies
 from build_script.build_dependency.build_dependency_acp import BuildDependencyACP
+from build_script.build_dependency.build_dependency_slang import BuildDependencySlang
 from build_script.build_dependency.build_dependency_slangpy import BuildDependencySlangPy
 
 # SETUP
@@ -121,6 +122,7 @@ acp_compilers_configured = False
 
 # Setup build dependencies
 build_dependencies = BuildDependencies(Path(dependency_build_dir))
+build_dependencies.add(BuildDependencySlang(Path(dependency_build_dir), build_config.dependency_build_info))
 build_dependencies.add(acp_dependencies_compiler)
 if build_target["generate-tests"]:
     build_dependencies.add(BuildDependencySlangPy(
