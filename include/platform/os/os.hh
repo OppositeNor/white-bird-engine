@@ -41,11 +41,11 @@ public:
     /**
      * @brief Allocate memory with the requested alignment.
      *
-     * @param p_size The allocation size in bytes.
      * @param p_alignment The alignment, a power of two.
+     * @param p_size The allocation size in bytes.
      * @return The allocated memory, or nullptr if the allocation failed.
      */
-    static void* aligned_alloc(size_t p_size, size_t p_alignment);
+    static void* aligned_alloc(size_t p_alignment, size_t p_size);
 
     /**
      * @brief Free memory allocated by aligned_alloc().

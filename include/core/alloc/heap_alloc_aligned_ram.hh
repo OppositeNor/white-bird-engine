@@ -71,7 +71,7 @@ public:
             return MEM_NULL;
         }
         size_t align_size = get_align_size(p_size, p_alignment);
-        void* mem = OS::aligned_alloc(align_size, p_alignment);
+        void* mem = OS::aligned_alloc(p_alignment, align_size);
         MemID result = reinterpret_cast<MemID>(mem);
         allocated.insert(result);
         size_map[result] = align_size;

@@ -26,7 +26,7 @@ MemoryChunk::MemoryChunk(size_t p_size, size_t p_alignment) : memory_size(p_size
         throw std::runtime_error("Memory chunk alignment must not be 0.");
     }
     size_t allocation_size = get_align_size(p_size, p_alignment);
-    memory = static_cast<char*>(OS::aligned_alloc(allocation_size, p_alignment));
+    memory = static_cast<char*>(OS::aligned_alloc(p_alignment, allocation_size));
     if (memory == nullptr) {
         throw std::runtime_error("Failed to create memory chunk: allocation failed.");
     }

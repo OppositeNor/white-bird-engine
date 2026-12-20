@@ -23,7 +23,7 @@ PIDType OS::get_pid() {
     return getpid();
 }
 
-void* OS::aligned_alloc(size_t p_size, size_t p_alignment) {
+void* OS::aligned_alloc(size_t p_alignment, size_t p_size) {
     return std::aligned_alloc(p_alignment, p_size);
 }
 

@@ -1,2 +1,2 @@
-# pip-only; its dependencies come from the conda environment (environment.yml or environment-windows.yml).
+# pip-only; its dependencies come from the conda environment (environment.yml).
 mesh-to-sdf==0.0.15

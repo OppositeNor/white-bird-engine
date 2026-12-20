@@ -18,6 +18,7 @@ import tomllib
 import traceback
 from typing import Any
 from build_script import on_build
+from build_script.utils import as_posix_path
 import shutil
 import build_config
 from build_script.reflection.code_gen import GenFileInfo
@@ -26,38 +27,30 @@ import build_setup
 windows_bash_executable: str | None = None
 
 def _find_windows_bash() -> str:
-    """Return a bash interpreter for Windows dependencies that generate files with a shell script.
+    """Return Git for Windows's GNU bash for KTX's version script.
 
-    KTX runs its version script with bash. Windows ships a WSL launcher named bash that cannot run scripts without a
-    distribution, so prefer a real Git Bash, MSYS2, or Cygwin installation.
+    Windows lists a WSL bash launcher on PATH, so KTX's own bash lookup can pick an unusable interpreter. Git ships the
+    bash that the other build steps already require; derive its location from Git's exec path.
 
     :raises RuntimeError: If no bash interpreter that reports a GNU bash version was found.
     """
-    candidates: list[Path] = []
-    for root in (os.environ.get("ProgramFiles", r"C:\Program Files"),
-                 os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
-        candidates.extend([Path(root) / "Git" / "bin" / "bash.exe", Path(root) / "Git" / "usr" / "bin" / "bash.exe"])
-    local_app_data = os.environ.get("LOCALAPPDATA")
-    if local_app_data:
-        candidates.append(Path(local_app_data) / "Programs" / "Git" / "bin" / "bash.exe")
-    candidates.extend([
-        Path.home() / "scoop" / "apps" / "git" / "current" / "bin" / "bash.exe",
-        Path.home() / "scoop" / "apps" / "git" / "current" / "usr" / "bin" / "bash.exe",
-        Path.home() / "scoop" / "shims" / "bash.exe",
-        Path(r"C:\msys64\usr\bin\bash.exe"),
-        Path(r"C:\cygwin64\bin\bash.exe"),
-    ])
-    for path_entry in os.environ.get("PATH", "").split(os.pathsep):
-        if path_entry and not path_entry.rstrip("\\/").lower().endswith(("system32", "windowsapps")):
-            candidates.append(Path(path_entry) / "bash.exe")
-    for candidate in candidates:
-        if not candidate.is_file():
-            continue
-        result = subprocess.run([str(candidate), "--version"], capture_output=True, text=True, errors="replace",
+    git_program = shutil.which("git")
+    if git_program is not None:
+        result = subprocess.run([git_program, "--exec-path"], capture_output=True, text=True, errors="replace",
                                 check=False)
-        if result.returncode == 0 and "GNU bash" in result.stdout:
-            return str(candidate)
-    raise RuntimeError("Failed to find bash for KTX: install Git for Windows with Git Bash or put bash on PATH.")
+        if result.returncode == 0:
+            exec_path = Path(result.stdout.strip()).resolve()
+            if len(exec_path.parents) > 2:
+                git_root = exec_path.parents[2]
+                for relative_path in ("bin/bash.exe", "usr/bin/bash.exe"):
+                    candidate = git_root / relative_path
+                    if not candidate.is_file():
+                        continue
+                    version = subprocess.run([str(candidate), "--version"], capture_output=True, text=True,
+                                             errors="replace", check=False)
+                    if version.returncode == 0 and "GNU bash" in version.stdout:
+                        return str(candidate)
+    raise RuntimeError("Failed to find Git Bash for KTX: install Git for Windows with Git Bash.")
 
 def _get_clang_resource_dir() -> str:
     """Return the resource directory of the system clang.
@@ -75,10 +68,6 @@ def _get_clang_resource_dir() -> str:
 def _get_dependency_include_dirs(p_relative_dirs: list[str]) -> list[str]:
     """Resolve dependency include directories declared in build_config relative to the dependencies directory."""
     return [os.path.join(build_setup.dependencies_dir, relative_dir) for relative_dir in p_relative_dirs]
-
-def _as_cmake_path(p_path: str) -> str:
-    """Return a path in the forward-slash form CMake expects, since CMake strings interpret backslashes as escapes."""
-    return Path(p_path).as_posix()
 
 def _get_vulkan_include_dir() -> str | None:
     """Return the Vulkan SDK include directory, which is outside the vendored dependencies on Windows."""
@@ -140,21 +129,21 @@ def _get_cmake_command_from_info(build_info: dict[str, Any]) -> list[str]:
     """Helper function which converts the build info to cmake command"""
     result: list[str] = ["cmake"]
     result.append("-B")
-    result.append(_as_cmake_path(build_setup.build_dir))
-    result.append(f"-DWBE_BINARY_DIR={_as_cmake_path(build_setup.binary_dir)}")
+    result.append(as_posix_path(build_setup.build_dir))
+    result.append(f"-DWBE_BINARY_DIR={as_posix_path(build_setup.binary_dir)}")
     result.append(f"-DWBE_BUILD_SHARED={"ON" if build_info["build-shared"] else "OFF"}")
     if build_info.get("generator") is not None:
         result.append("-G")
         result.append(build_info["generator"])
     result.append(f"-DCMAKE_BUILD_TYPE={build_info["cmake-build-type"]}")
     result.append(f"-DWBE_BUILD_TARGET={build_setup.args.target}")
-    result.append(f"-DWBE_INCLUDE_DIR={_as_cmake_path(build_setup.include_dir)}")
-    result.append(f"-DWBE_PER_TARGET_INCLUDE_DIR={_as_cmake_path(build_setup.per_target_include_dir)}")
-    result.append(f"-DWBE_GENERATED_SOURCE_DIR={_as_cmake_path(build_setup.generated_source_dir)}")
+    result.append(f"-DWBE_INCLUDE_DIR={as_posix_path(build_setup.include_dir)}")
+    result.append(f"-DWBE_PER_TARGET_INCLUDE_DIR={as_posix_path(build_setup.per_target_include_dir)}")
+    result.append(f"-DWBE_GENERATED_SOURCE_DIR={as_posix_path(build_setup.generated_source_dir)}")
     if build_setup.project is not None:
-        result.append(f"-DWBE_PROJECT_DIR={_as_cmake_path(build_setup.project.root_dir)}")
+        result.append(f"-DWBE_PROJECT_DIR={as_posix_path(build_setup.project.root_dir)}")
         result.append(f"-DWBE_PROJECT_NAME={build_setup.project.name}")
-        result.append(f"-DWBE_PROJECT_INCLUDE_DIRS={';'.join(_as_cmake_path(d) for d in build_setup.project.include_dirs)}")
+        result.append(f"-DWBE_PROJECT_INCLUDE_DIRS={';'.join(as_posix_path(d) for d in build_setup.project.include_dirs)}")
     if build_info.get("cpp-compiler") is not None:
         result.append(f"-DCMAKE_CXX_COMPILER={build_info["cpp-compiler"]}")
     if build_info.get("c-compiler") is not None:
@@ -166,23 +155,23 @@ def _get_cmake_command_from_info(build_info: dict[str, Any]) -> list[str]:
     result.append(f"-DWBE_ENABLE_TSAN={"ON" if build_info.get("enable-tsan", False) else "OFF"}")
     # CMake lists are semicolon-separated; the arguments are passed without a shell, so no quoting is needed.
     result.append(
-        f"-DWBE_DEPENDENCY_INCLUDE_DIRS={';'.join(_as_cmake_path(d) for d in _get_dependency_include_dirs(build_config.dependency_include_dirs))}")
+        f"-DWBE_DEPENDENCY_INCLUDE_DIRS={';'.join(as_posix_path(d) for d in _get_dependency_include_dirs(build_config.dependency_include_dirs))}")
     result.append(
-        f"-DWBE_TEST_DEPENDENCY_INCLUDE_DIRS={';'.join(_as_cmake_path(d) for d in _get_dependency_include_dirs(build_config.test_dependency_include_dirs))}")
+        f"-DWBE_TEST_DEPENDENCY_INCLUDE_DIRS={';'.join(as_posix_path(d) for d in _get_dependency_include_dirs(build_config.test_dependency_include_dirs))}")
     if build_info.get("additional-cmake-args") is not None:
         result.append(build_info["additional-cmake-args"])
     if windows_bash_executable is not None:
-        result.append(f"-DBASH_EXECUTABLE={Path(windows_bash_executable).as_posix()}")
+        result.append(f"-DBASH_EXECUTABLE={as_posix_path(windows_bash_executable)}")
     return result
 
 def _configure_cmake(build_info: dict[str, Any]) -> None:
     # Configure from the engine's source tree regardless of the working directory; projects are added from it.
-    result = subprocess.run(_get_cmake_command_from_info(build_info) + ["-S", _as_cmake_path(build_setup.root_dir)], check=False)
+    result = subprocess.run(_get_cmake_command_from_info(build_info) + ["-S", as_posix_path(build_setup.root_dir)], check=False)
     if result.returncode != 0:
         raise RuntimeError("Failed to setup cmake build.")
 
 def _build_cmake_target(target: str | None = None, config: str | None = None) -> None:
-    build_command = ["cmake", "--build", _as_cmake_path(build_setup.build_dir)]
+    build_command = ["cmake", "--build", as_posix_path(build_setup.build_dir)]
     if target is not None:
         build_command.extend(["--target", target])
     if config is not None:

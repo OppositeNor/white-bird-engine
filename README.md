@@ -23,35 +23,17 @@ cd white-bird-engine
 git submodule update --init --recursive
 ```
 
+Install [Miniforge](https://github.com/conda-forge/miniforge) to manage the build environment with Conda.
+
+### Linux
+
 Install build dependencies:
 
 ```sh
 sudo pacman -S cmake clang ninja spirv-tools
 ```
 
-On Windows, install Visual Studio 2022 or newer with the "Desktop development with C++" workload, CMake, the Vulkan SDK
-1.4.340 or newer (required for `VK_EXT_descriptor_heap`), LLVM (clang is used only for the reflection metaparser; the
-engine itself is built with MSVC), and Git for Windows (its Git Bash runs KTX's version script). Also install
-[Slang](https://github.com/shader-slang/slang) from [PR #13027](https://github.com/shader-slang/slang/pull/13027), which
-fixes [issue #13022](https://github.com/shader-slang/slang/issues/13022): release 2026.22.1 emits invalid SPIR-V for
-descriptor-heap `ConstantBuffer` loads. From an x64 Visual Studio Developer Command Prompt, build it and set `SLANG_DIR` to
-the install directory and add `%SLANG_DIR%\bin` to `PATH`:
-
-```sh
-git clone --branch fix/issue-13022 --recurse-submodules --shallow-submodules https://github.com/shader-slang/slang.git
-cd slang
-cmake --preset default -DCMAKE_C_FLAGS="/utf-8" -DCMAKE_CXX_FLAGS="/utf-8" -DCMAKE_INSTALL_PREFIX=<install-dir> -DSLANG_ENABLE_TESTS=OFF -DSLANG_ENABLE_EXAMPLES=OFF -DSLANG_ENABLE_SLANG_RHI=OFF -DSLANG_ENABLE_GFX=OFF -DSLANG_ENABLE_SLANGD=OFF -DSLANG_ENABLE_SLANGI=OFF -DSLANG_ENABLE_REPLAYER=OFF -DSLANG_ENABLE_RECORD_REPLAY=OFF -DSLANG_ENABLE_DXIL=OFF -DSLANG_INSTALL_USER_SKILLS=OFF
-cmake --build --preset release --target copy-slang-llvm
-cmake --build --preset release --target install
-cmake --build --preset release --target spirv-val
-copy external\spirv-tools\tools\Release\spirv-val.exe <install-dir>\bin\
-```
-
-Install [Miniforge](https://github.com/conda-forge/miniforge) to manage the build environment with Conda.
-
-### Setting up build environment
-
-From the repository root, create and activate the build environment. On Linux:
+From the repository root, create and activate the build environment:
 
 ```sh
 conda env create -f environment.yml
@@ -59,15 +41,21 @@ conda activate white-bird-engine
 uv pip install --python python -r requirements.txt
 ```
 
-On Windows:
+### Windows
+
+Install Visual Studio 2022 or newer with the "Desktop development with C++" workload, CMake, the Vulkan SDK 1.4.340 or
+newer (required for `VK_EXT_descriptor_heap`), LLVM (clang is used only for the reflection metaparser; the engine itself
+is built with MSVC), and Git for Windows (its Git Bash runs KTX's version script).
+
+From the repository root, create and activate the build environment:
 
 ```powershell
-conda env create -f environment-windows.yml
+conda env create -f environment.yml
 conda activate white-bird-engine
 uv pip install --python python -r requirements.txt
 ```
 
-To update an existing environment:
+### Updating the build environment
 
 ```sh
 conda env update -n white-bird-engine -f environment.yml
@@ -75,9 +63,9 @@ conda activate white-bird-engine
 uv pip install --python python -r requirements.txt
 ```
 
-Use `environment-windows.yml` instead of `environment.yml` on Windows. The environment files install the conda-forge
-Python dependencies and `uv`; `uv` installs the pip-only `mesh-to-sdf` package from `requirements.txt`.
-`environment.yml` also requests `libstdcxx-ng>=16` from conda-forge on Linux.
+`environment.yml` uses Conda's platform selectors, so the same file works on Linux and Windows. It installs the
+conda-forge Python dependencies and `uv`; `uv` installs the pip-only `mesh-to-sdf` package from `requirements.txt`.
+On Linux it also requests `libstdcxx-ng>=16` from conda-forge.
 The runtime provides `GLIBCXX_3.4.35`, required by the native model compiler when built with the current system toolchain.
 Updating the environment resolves the older Conda `libstdc++.so.6` mismatch without an `LD_PRELOAD` workaround.
 

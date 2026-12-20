@@ -5,8 +5,8 @@ channels:
 dependencies:
   - python=3.14
   # The system toolchain's native ACP modules require GLIBCXX_3.4.35.
-  - libstdcxx-ng>=16
-  - libgcc>=16
+  - libstdcxx-ng>=16  # [linux]
+  - libgcc>=16        # [linux]
   - python-clang
   - gitpython
   - jinja2

@@ -23,7 +23,7 @@ PIDType OS::get_pid() {
     return GetCurrentProcessId();
 }
 
-void* OS::aligned_alloc(size_t p_size, size_t p_alignment) {
+void* OS::aligned_alloc(size_t p_alignment, size_t p_size) {
     return ::_aligned_malloc(p_size, p_alignment); // NOLINT
 }
 

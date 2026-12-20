@@ -28,6 +28,7 @@ target_info = {
         "enable_shader_debug" : True,
         "build-shared" : True,
         "generate-tests" : True,
+        "platforms" : ["linux", "windows"],
     },
     "release" : {
         "c-compiler" : "clang",
@@ -36,6 +37,7 @@ target_info = {
         "cmake-build-type" : "Release",
         "build-shared" : True,
         "generate-tests" : True,
+        "platforms" : ["linux", "windows"],
     },
     "debug-ninja" : {
         "c-compiler" : "clang",
@@ -46,6 +48,7 @@ target_info = {
         "build-shared" : True,
         "generator" : "Ninja",
         "generate-tests" : True,
+        "platforms" : ["linux"],
     },
     "release-ninja" : {
         "c-compiler" : "clang",
@@ -55,6 +58,7 @@ target_info = {
         "build-shared" : True,
         "generator" : "Ninja",
         "generate-tests" : True,
+        "platforms" : ["linux"],
     },
     "debug-tsan" : {
         "c-compiler" : "clang",
@@ -64,6 +68,7 @@ target_info = {
         "build-shared" : True,
         "generate-tests" : True,
         "enable-tsan" : True,
+        "platforms" : ["linux"],
     },
     "deploy" : {
         "c-compiler" : "clang",
@@ -73,6 +78,7 @@ target_info = {
         "build-shared" : True,
         "generator" : "Ninja",
         "generate-tests" : False,
+        "platforms" : ["linux", "windows"],
     },
     "debug-gcc" : {
         "c-compiler" : "gcc",
@@ -82,6 +88,7 @@ target_info = {
         "cmake-build-type" : "Debug",
         "enable_shader_debug" : True,
         "generate-tests" : True,
+        "platforms" : ["linux"],
     },
     "release-gcc" : {
         "c-compiler" : "gcc",
@@ -90,6 +97,7 @@ target_info = {
         "cmake-build-type" : "Release",
         "build-shared" : True,
         "generate-tests" : True,
+        "platforms" : ["linux"],
     },
     "debug-gcc-ninja" : {
         "c-compiler" : "gcc",
@@ -100,6 +108,7 @@ target_info = {
         "build-shared" : True,
         "generator" : "Ninja",
         "generate-tests" : True,
+        "platforms" : ["linux"],
     },
     "release-gcc-ninja" : {
         "c-compiler" : "gcc",
@@ -109,6 +118,7 @@ target_info = {
         "build-shared" : True,
         "generator" : "Ninja",
         "generate-tests" : True,
+        "platforms" : ["linux"],
     },
     "deploy-gcc" : {
         "c-compiler" : "gcc",
@@ -118,20 +128,24 @@ target_info = {
         "build-shared" : True,
         "generator" : "Ninja",
         "generate-tests" : False,
+        "platforms" : ["linux"],
     },
 }
 
 default_target = "deploy"
 
-# Windows builds use MSVC through CMake's default Visual Studio generator; ThreadSanitizer, Ninja, and the GCC targets are
-# Linux-only. The engine is static there: Perfetto's C++ SDK does not annotate its data symbols for a DLL boundary and
-# automatic symbol export exceeds the import-library limit.
-if os.name == "nt":
-    target_info = {
-        name: {**info, "c-compiler": "cl", "cpp-compiler": "cl", "generator": None, "build-shared": False}
-        for name, info in target_info.items()
-        if "gcc" not in name and "ninja" not in name and not info.get("enable-tsan", False)
-    }
+# Windows builds use MSVC through CMake's default Visual Studio generator. The engine is static there: Perfetto's C++ SDK
+# does not annotate its data symbols for a DLL boundary and automatic symbol export exceeds the import-library limit.
+current_platform = "windows" if os.name == "nt" else "linux"
+windows_overrides = (
+    {"c-compiler": "cl", "cpp-compiler": "cl", "generator": None, "build-shared": False}
+    if current_platform == "windows" else {}
+)
+target_info = {
+    name: {**info, **windows_overrides}
+    for name, info in target_info.items()
+    if current_platform in info["platforms"]
+}
 header_extensions = set([".hh"])
 src_extensions = set([".cpp"])
 source_extensions = src_extensions.union(header_extensions)

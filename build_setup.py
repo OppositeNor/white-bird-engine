@@ -18,6 +18,7 @@ from pathlib import Path
 import sys
 import shutil
 import build_config
+from build_script.utils import as_posix_path
 from build_script.project.project import load_project
 from build_script.resource.acp.acp import ACP
 from build_script.build_dependency.build_dependency import BuildDependencies
@@ -138,8 +139,8 @@ def setup_acp_compilers() -> None:
     if os.name == "nt" and _slang_dll_directory is None:
         # Python 3.8+ does not search PATH for extension-module dependencies.
         slang_bin_dir = (get_slang_dir(Path(dependency_build_dir)) / "bin").resolve()
-        _slang_dll_directory = os.add_dll_directory(slang_bin_dir.as_posix())
-    python_package_path = acp_dependencies_compiler.get_python_package_dir().resolve().as_posix()
+        _slang_dll_directory = os.add_dll_directory(as_posix_path(slang_bin_dir))
+    python_package_path = as_posix_path(acp_dependencies_compiler.get_python_package_dir().resolve())
     if python_package_path not in sys.path:
         sys.path.insert(0, python_package_path)
 

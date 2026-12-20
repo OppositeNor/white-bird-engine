@@ -20,12 +20,13 @@ import slangpy as spy
 
 import build_config
 from build_script.build_dependency.build_dependency_slang import get_slang_dir
+from build_script.utils import as_posix_path
 
 
 if os.name == "nt":
     # Python 3.8+ does not search PATH for extension-module dependencies.
     _slang_dll_directory = os.add_dll_directory(
-        (get_slang_dir(Path(build_config.root_dir) / "build" / build_config.dependency_build_dir) / "bin").resolve().as_posix())
+        as_posix_path((get_slang_dir(Path(build_config.root_dir) / "build" / build_config.dependency_build_dir) / "bin").resolve()))
 
 from wbe_utils_shader_compiler import WBEUtilsShaderCompiler
 

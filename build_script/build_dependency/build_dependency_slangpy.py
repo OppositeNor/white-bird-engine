@@ -22,6 +22,7 @@ from typing import Any
 
 from build_script.build_dependency.build_dependency import BuildDependency
 from build_script.build_dependency.build_dependency_slang import get_slang_dir, get_slang_source_dir
+from build_script.utils import as_posix_path
 
 
 class BuildDependencySlangPy(BuildDependency):
@@ -46,7 +47,7 @@ class BuildDependencySlangPy(BuildDependency):
         self._build_dir = p_build_root_dir / "slangpy"
         self._build_info = p_build_info
         self._slang_source_dir = get_slang_source_dir(p_build_root_dir)
-        self._slang_build_dir = os.path.relpath(get_slang_dir(p_build_root_dir), self._slang_source_dir).replace("\\", "/")
+        self._slang_build_dir = as_posix_path(os.path.relpath(get_slang_dir(p_build_root_dir), self._slang_source_dir))
 
     def get_name(self) -> str:
         return "slangpy"
@@ -68,9 +69,9 @@ class BuildDependencySlangPy(BuildDependency):
         if not zlib_library.is_file() or not (zlib_include_dir / "zlib.h").is_file():
             raise RuntimeError(f"Failed to find the MSVC zlib from the build environment: {zlib_root}.")
         return [
-            f"-DZLIB_LIBRARY_RELEASE:FILEPATH={zlib_library.as_posix()}",
-            f"-DZLIB_LIBRARY_DEBUG:FILEPATH={zlib_library.as_posix()}",
-            f"-DZLIB_INCLUDE_DIR:PATH={zlib_include_dir.as_posix()}",
+            f"-DZLIB_LIBRARY_RELEASE:FILEPATH={as_posix_path(zlib_library)}",
+            f"-DZLIB_LIBRARY_DEBUG:FILEPATH={as_posix_path(zlib_library)}",
+            f"-DZLIB_INCLUDE_DIR:PATH={as_posix_path(zlib_include_dir)}",
         ]
 
     def _compile_libpng(self) -> tuple[Path, Path]:
@@ -86,11 +87,11 @@ class BuildDependencySlangPy(BuildDependency):
         install_dir = self._build_dir / "libpng" / "install"
         configure_command = [
             "cmake",
-            "-S", self._libpng_source_dir.as_posix(),
-            "-B", cmake_build_dir.as_posix(),
+            "-S", as_posix_path(self._libpng_source_dir),
+            "-B", as_posix_path(cmake_build_dir),
             "-DCMAKE_BUILD_TYPE=Release",
             f"-DCMAKE_C_COMPILER={self._build_info['c-compiler']}",
-            f"-DCMAKE_INSTALL_PREFIX={install_dir.as_posix()}",
+            f"-DCMAKE_INSTALL_PREFIX={as_posix_path(install_dir)}",
             "-DCMAKE_INSTALL_LIBDIR=lib",
             "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
             "-DPNG_SHARED=OFF",
@@ -104,12 +105,12 @@ class BuildDependencySlangPy(BuildDependency):
         self._discard_cmake_cache_on_generator_change(cmake_build_dir, self._build_info.get("generator"))
         if subprocess.run(configure_command, check=False).returncode != 0:
             raise RuntimeError("Failed to configure libpng.")
-        build_command = ["cmake", "--build", cmake_build_dir.as_posix(), "--config", "Release"]
+        build_command = ["cmake", "--build", as_posix_path(cmake_build_dir), "--config", "Release"]
         if os.cpu_count() is not None:
             build_command.extend(["-j", str(os.cpu_count())])
         if subprocess.run(build_command, check=False).returncode != 0:
             raise RuntimeError("Failed to build libpng.")
-        install_command = ["cmake", "--install", cmake_build_dir.as_posix(), "--config", "Release"]
+        install_command = ["cmake", "--install", as_posix_path(cmake_build_dir), "--config", "Release"]
         if subprocess.run(install_command, check=False).returncode != 0:
             raise RuntimeError("Failed to install libpng.")
         if os.name == "nt":
@@ -126,27 +127,27 @@ class BuildDependencySlangPy(BuildDependency):
             ignore=shutil.ignore_patterns("__pycache__", "*.so", "*.pyd"))
         configure_command = [
             "cmake",
-            "-S", self._source_dir.as_posix(),
-            "-B", cmake_build_dir.as_posix(),
+            "-S", as_posix_path(self._source_dir),
+            "-B", as_posix_path(cmake_build_dir),
             f"-DCMAKE_BUILD_TYPE={self._build_info['cmake-build-type']}",
             f"-DCMAKE_C_COMPILER={self._build_info['c-compiler']}",
             f"-DCMAKE_CXX_COMPILER={self._build_info['cpp-compiler']}",
             f"-DPython_ROOT_DIR:PATH={sys.prefix}",
             f"-DPython_EXECUTABLE:FILEPATH={sys.executable}",
-            f"-DCMAKE_INSTALL_PREFIX={package_dir.as_posix()}",
+            f"-DCMAKE_INSTALL_PREFIX={as_posix_path(package_dir)}",
             "-DCMAKE_INSTALL_LIBDIR=.",
             "-DCMAKE_INSTALL_BINDIR=.",
             "-DCMAKE_INSTALL_INCLUDEDIR=include",
             "-DCMAKE_INSTALL_DATAROOTDIR=.",
             "-DSGL_LOCAL_SLANG=ON",
-            f"-DSGL_LOCAL_SLANG_DIR={self._slang_source_dir.as_posix()}",
+            f"-DSGL_LOCAL_SLANG_DIR={as_posix_path(self._slang_source_dir)}",
             f"-DSGL_LOCAL_SLANG_BUILD_DIR={self._slang_build_dir}",
             "-DSGL_BUILD_EXAMPLES=OFF",
             "-DSGL_BUILD_TESTS=OFF",
             # Passed explicitly so that FindPNG neither searches the system nor keeps a library found by an earlier
             # configure.
-            f"-DPNG_LIBRARY_RELEASE:FILEPATH={png_library.as_posix()}",
-            f"-DPNG_PNG_INCLUDE_DIR:PATH={png_include_dir.as_posix()}",
+            f"-DPNG_LIBRARY_RELEASE:FILEPATH={as_posix_path(png_library)}",
+            f"-DPNG_PNG_INCLUDE_DIR:PATH={as_posix_path(png_include_dir)}",
             # Third-party warnings, such as clang's macro redefinitions from the conda Python headers, must not fail
             # the engine build.
             "-DSGL_WARNINGS_AS_ERRORS=OFF",
@@ -158,11 +159,11 @@ class BuildDependencySlangPy(BuildDependency):
         if subprocess.run(configure_command, check=False).returncode != 0:
             raise RuntimeError("Failed to configure slangpy.")
         build_type = self._build_info["cmake-build-type"]
-        build_command = ["cmake", "--build", cmake_build_dir.as_posix(), "--config", build_type]
+        build_command = ["cmake", "--build", as_posix_path(cmake_build_dir), "--config", build_type]
         if os.cpu_count() is not None:
             build_command.extend(["-j", str(os.cpu_count())])
         if subprocess.run(build_command, check=False).returncode != 0:
             raise RuntimeError("Failed to build slangpy.")
-        install_command = ["cmake", "--install", cmake_build_dir.as_posix(), "--config", build_type]
+        install_command = ["cmake", "--install", as_posix_path(cmake_build_dir), "--config", build_type]
         if subprocess.run(install_command, check=False).returncode != 0:
             raise RuntimeError("Failed to install slangpy.")
