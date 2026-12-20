@@ -22,7 +22,6 @@ from typing import Any
 
 from build_script.build_dependency.build_dependency import BuildDependency
 from build_script.build_dependency.build_dependency_slang import get_slang_dir
-from build_script.utils import copy_extension_dependency
 
 
 class BuildDependencyACP(BuildDependency):
@@ -99,8 +98,6 @@ class BuildDependencyACP(BuildDependency):
             shader_package_build_dir,
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("_native*.so", "_native*.pyd", "__pycache__"))
-        # Python no longer searches PATH for extension-module dependencies, so keep Slang's DLL beside _native.pyd.
-        copy_extension_dependency(self._slang_dir / "bin" / "slang-compiler.dll", shader_package_build_dir)
 
         build_command = ["cmake", "--build", self._build_dir.as_posix(), "--config", self._build_info["cmake-build-type"],
             "--target", "ktx", "_native", "wbe_utils_shader_compiler_native"]

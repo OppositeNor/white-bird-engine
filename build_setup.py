@@ -22,7 +22,7 @@ from build_script.project.project import load_project
 from build_script.resource.acp.acp import ACP
 from build_script.build_dependency.build_dependency import BuildDependencies
 from build_script.build_dependency.build_dependency_acp import BuildDependencyACP
-from build_script.build_dependency.build_dependency_slang import BuildDependencySlang
+from build_script.build_dependency.build_dependency_slang import BuildDependencySlang, get_slang_dir
 from build_script.build_dependency.build_dependency_slangpy import BuildDependencySlangPy
 
 # SETUP
@@ -119,6 +119,7 @@ project_acp = (ACP(Path(project_resource_dir), Path(resource_output_dir), enable
                    helper_roots=[Path(project_resource_dir), Path(resource_dir)])
                if project_resource_dir is not None else None)
 acp_compilers_configured = False
+_slang_dll_directory = None
 
 # Setup build dependencies
 build_dependencies = BuildDependencies(Path(dependency_build_dir))
@@ -131,8 +132,13 @@ if build_target["generate-tests"]:
 
 def setup_acp_compilers() -> None:
     global acp_compilers_configured
+    global _slang_dll_directory
     if acp_compilers_configured:
         return
+    if os.name == "nt" and _slang_dll_directory is None:
+        # Python 3.8+ does not search PATH for extension-module dependencies.
+        slang_bin_dir = (get_slang_dir(Path(dependency_build_dir)) / "bin").resolve()
+        _slang_dll_directory = os.add_dll_directory(slang_bin_dir.as_posix())
     python_package_path = acp_dependencies_compiler.get_python_package_dir().resolve().as_posix()
     if python_package_path not in sys.path:
         sys.path.insert(0, python_package_path)
