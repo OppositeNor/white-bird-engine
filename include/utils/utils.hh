@@ -26,6 +26,7 @@
 #include <format>
 #include <fstream>
 #include <ios>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -367,16 +368,12 @@ inline std::string load_text_file(const char* p_path, EncodeType p_encode_type =
     if (p_encode_type != EncodeType::UTF8) {
         return ""; // TODO
     }
-    std::string content;
-    std::ifstream file_stream(p_path, std::ios::in | std::ios::binary);
+    std::ifstream file_stream(p_path, std::ios::in);
     if (!file_stream.is_open()) {
         throw std::runtime_error("Failed to open text file at path: " + std::string(p_path));
     }
-    file_stream.seekg(0, std::ios::end);
-    size_t size = file_stream.tellg();
-    file_stream.seekg(0, std::ios::beg);
-    content.resize(size);
-    if (!file_stream.read(content.data(), static_cast<std::streamsize>(size))) {
+    std::string content{std::istreambuf_iterator<char>(file_stream), std::istreambuf_iterator<char>()};
+    if (file_stream.bad()) {
         throw std::runtime_error("Failed to read text file at path: " + std::string(p_path));
     }
     return content;
