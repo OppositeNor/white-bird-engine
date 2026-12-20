@@ -43,31 +43,29 @@ return {
             roles = { normal = { target_format = "bc5", generate_mipmap = true } },
         },
     },
-    -- The Intel Sponza sources are not checked in (see .gitignore), so these test-only
-    -- resources are disabled to keep a fresh checkout buildable.
-    -- {
-    --     id = "intel_sponza",
-    --     source_type = "static_geometry",
-    --     source_files = { "assets/models/IntelSponza/NewSponza_Main_glTF_003.gltf" },
-    --     texture_output_dir = "assets/textures",
-    --     texture_config = {
-    --         default = { target_format = "bc7", generate_mipmap = true },
-    --         roles = { normal = { target_format = "bc5", generate_mipmap = true } },
-    --     },
-    -- },
-    -- {
-    --     id = "intel_sponza_with_curtains",
-    --     source_type = "static_geometry",
-    --     source_files = {
-    --         "assets/models/IntelSponza/NewSponza_Main_glTF_003.gltf",
-    --         "assets/models/IntelSponzaCurtains/NewSponza_Curtains_glTF.gltf",
-    --     },
-    --     texture_output_dir = "assets/textures",
-    --     texture_config = {
-    --         default = { target_format = "bc7", generate_mipmap = true },
-    --         roles = { normal = { target_format = "bc5", generate_mipmap = true } },
-    --     },
-    -- },
+    {
+        id = "intel_sponza",
+        source_type = "static_geometry",
+        source_files = { "assets/models/IntelSponza/NewSponza_Main_glTF_003.gltf" },
+        texture_output_dir = "assets/textures",
+        texture_config = {
+            default = { target_format = "bc7", generate_mipmap = true },
+            roles = { normal = { target_format = "bc5", generate_mipmap = true } },
+        },
+    },
+    {
+        id = "intel_sponza_with_curtains",
+        source_type = "static_geometry",
+        source_files = {
+            "assets/models/IntelSponza/NewSponza_Main_glTF_003.gltf",
+            "assets/models/IntelSponzaCurtains/NewSponza_Curtains_glTF.gltf",
+        },
+        texture_output_dir = "assets/textures",
+        texture_config = {
+            default = { target_format = "bc7", generate_mipmap = true },
+            roles = { normal = { target_format = "bc5", generate_mipmap = true } },
+        },
+    },
     {
         id = "model_simple_skin",
         source_type = "model",
