@@ -46,7 +46,7 @@ class BuildDependencySlangPy(BuildDependency):
         self._build_dir = p_build_root_dir / "slangpy"
         self._build_info = p_build_info
         self._slang_source_dir = get_slang_source_dir(p_build_root_dir)
-        self._slang_build_dir = os.path.relpath(get_slang_dir(p_build_root_dir), self._slang_source_dir)
+        self._slang_build_dir = os.path.relpath(get_slang_dir(p_build_root_dir), self._slang_source_dir).replace("\\", "/")
 
     def get_name(self) -> str:
         return "slangpy"

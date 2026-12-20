@@ -70,6 +70,25 @@ if(CMAKE_CONFIGURATION_TYPES)
     endforeach()
 endif()
 
+if(WIN32 AND DEFINED ENV{VULKAN_SDK})
+    # The Vulkan SDK's SPIRV-Tools config is nested and computes the wrong import prefix.
+    set(_wbe_vulkan_sdk "$ENV{VULKAN_SDK}")
+    set(SPIRV-Tools_DIR "${_wbe_vulkan_sdk}/Lib/cmake/SPIRV-Tools/cmake" CACHE PATH "" FORCE)
+    if(NOT TARGET SPIRV-Tools-static)
+        add_library(SPIRV-Tools-static STATIC IMPORTED)
+        set_target_properties(SPIRV-Tools-static PROPERTIES
+            IMPORTED_LOCATION "${_wbe_vulkan_sdk}/Lib/SPIRV-Tools.lib"
+            INTERFACE_INCLUDE_DIRECTORIES "${_wbe_vulkan_sdk}/Include")
+    endif()
+    if(NOT TARGET SPIRV-Tools-shared)
+        add_library(SPIRV-Tools-shared SHARED IMPORTED)
+        set_target_properties(SPIRV-Tools-shared PROPERTIES
+            IMPORTED_IMPLIB "${_wbe_vulkan_sdk}/Lib/SPIRV-Tools-shared.lib"
+            IMPORTED_LOCATION "${_wbe_vulkan_sdk}/Bin/SPIRV-Tools-shared.dll"
+            INTERFACE_INCLUDE_DIRECTORIES "${_wbe_vulkan_sdk}/Include")
+    endif()
+endif()
+
 set(PYTHON_EXTENSION_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python/wbe_utils_shader_compiler")
 add_subdirectory(${WBE_SHADER_COMPILER_DIR} ${CMAKE_BINARY_DIR}/shader_compiler)
 if(CMAKE_CONFIGURATION_TYPES)
