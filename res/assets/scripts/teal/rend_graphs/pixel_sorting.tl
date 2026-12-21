@@ -121,19 +121,13 @@ local function make_resources(image_layout: Layout): Resources
     }
 end
 
-local record KeyRegistrationTasks
-    count_mask: task.Task
-    prefix_sum: task.Task
-    register_keys: task.Task
-end
-
 -- Count the masked pixels of every line, sum them into the column offsets, and register their sort keys.
-local function add_key_registration(image_layout: Layout, resource_handles: Resources): KeyRegistrationTasks
+local function add_key_registration(g: graph.Builder, image_layout: Layout, resource_handles: Resources)
     local orientation = image_layout.orientation
     local count_mask_pipeline = res.compute_pipeline_of("count_pixel_sort_mask_" .. orientation .. "_shader")
     local prefix_sum_pipeline = res.compute_pipeline_of("prefix_sum_pixel_sort_columns_shader")
     local register_keys_pipeline = res.compute_pipeline_of("register_pixel_sort_keys_" .. orientation .. "_shader")
-    local count_mask = task.compute({
+    g:add_task(task.compute({
         pipeline = count_mask_pipeline,
         group_count_x = image_layout.column_group_count,
         group_count_y = 1,
@@ -141,12 +135,12 @@ local function add_key_registration(image_layout: Layout, resource_handles: Reso
         pixel_sort_source = resource_handles.source,
         pixel_sort_contrast = resource_handles.contrast,
         pixel_sort_column_offsets = resource_handles.column_offsets,
-    } })
+    } }))
     -- The prefix sum runs in a single workgroup.
-    local prefix_sum = task.compute({
+    g:add_task(task.compute({
         pipeline = prefix_sum_pipeline, group_count_x = 1, group_count_y = 1,
-    }, { name = "prefix_sum_pixel_sort_columns", bindings = { pixel_sort_column_offsets = resource_handles.column_offsets } })
-    local register_keys = task.compute({
+    }, { name = "prefix_sum_pixel_sort_columns", bindings = { pixel_sort_column_offsets = resource_handles.column_offsets } }))
+    g:add_task(task.compute({
         pipeline = register_keys_pipeline,
         group_count_x = image_layout.column_group_count,
         group_count_y = 1,
@@ -156,19 +150,11 @@ local function add_key_registration(image_layout: Layout, resource_handles: Reso
         pixel_sort_column_offsets = resource_handles.column_offsets,
         pixel_sort_keys = resource_handles.sort_buffers.keys,
         pixel_sort_mask = resource_handles.mask,
-    } })
-    return { count_mask = count_mask, prefix_sum = prefix_sum, register_keys = register_keys }
-end
-
-local record OutputTasks
-    write_pixels: task.Task
-    post_processing: task.Task
-    present: task.Task
-    draw_imgui: task.Task
+    } }))
 end
 
 -- Write the sorted pixels, post-process them, and present the result under the application's ImGui overlay.
-local function add_output(image_layout: Layout, resource_handles: Resources, swap_chain_format: wbe.ImageFormatVK): OutputTasks
+local function add_output(g: graph.Builder, image_layout: Layout, resource_handles: Resources, swap_chain_format: wbe.ImageFormatVK)
     local tile_group_count_x = image_layout.tile_group_count_x
     local tile_group_count_y = image_layout.tile_group_count_y
     local write_pixels_pipeline = res.compute_pipeline_of("write_sorted_pixels_" .. image_layout.orientation .. "_shader")
@@ -177,7 +163,7 @@ local function add_output(image_layout: Layout, resource_handles: Resources, swa
         pipeline = "present_pixel_sort_pipeline",
         color_formats = { swap_chain_format },
     })
-    local write_pixels = task.compute({
+    g:add_task(task.compute({
         pipeline = write_pixels_pipeline,
         group_count_x = tile_group_count_x,
         group_count_y = tile_group_count_y,
@@ -188,8 +174,8 @@ local function add_output(image_layout: Layout, resource_handles: Resources, swa
         pixel_sort_contrast = resource_handles.contrast,
         pixel_sort_column_offsets = resource_handles.column_offsets,
         pixel_sort_destination = resource_handles.destination,
-    } })
-    local post_processing = task.compute({
+    } }))
+    g:add_task(task.compute({
         pipeline = post_processing_pipeline,
         group_count_x = tile_group_count_x,
         group_count_y = tile_group_count_y,
@@ -198,18 +184,16 @@ local function add_output(image_layout: Layout, resource_handles: Resources, swa
         pixel_sort_sampler = resource_handles.sampler,
         pixel_sorting_post_processing_params = resource_handles.post_processing_params,
         pixel_sorting_post_processing_output = resource_handles.post_processing_output,
-    } })
-    local present = task.draw({
+    } }))
+    g:add_task(task.draw({
         pipeline = present_pipeline,
         clear_values = { { color = { 0.0, 0.0, 0.0, 1.0 } } },
         draw_vertex_count = 3,
     }, { name = "present_sorted_pixels", bindings = {
         pixel_sorting_post_processing_output = resource_handles.post_processing_output,
         pixel_sort_sampler = resource_handles.sampler,
-    } })
-    present:color_target(0, resource_handles.swap_chain)
-    local draw_imgui = task.import("draw_imgui")
-    return { write_pixels = write_pixels, post_processing = post_processing, present = present, draw_imgui = draw_imgui }
+    } }):color_target(0, resource_handles.swap_chain))
+    g:add_task(task.import("draw_imgui"))
 end
 
 local exports = {}
@@ -217,18 +201,10 @@ local exports = {}
 function exports.build(context: wbe.PixelSortingRecipeContext, _parameters: {string:any}): wbe.RendGraphRecipeVK
     local layout = make_layout(context)
     local resources = make_resources(layout)
-    local registration = add_key_registration(layout, resources)
-    local radix_sort = sort.radix_sort_task(resources.sort_buffers, { name = "radix_sort" })
-    local output = add_output(layout, resources, context.swap_chain_format)
     local g = graph.new()
-    g:add_task(registration.count_mask)
-    g:add_task(registration.prefix_sum)
-    g:add_task(registration.register_keys)
-    g:add_task(radix_sort)
-    g:add_task(output.write_pixels)
-    g:add_task(output.post_processing)
-    g:add_task(output.present)
-    g:add_task(output.draw_imgui)
+    add_key_registration(g, layout, resources)
+    g:add_task(sort.radix_sort_task(resources.sort_buffers, { name = "radix_sort" }))
+    add_output(g, layout, resources, context.swap_chain_format)
     g:add_export("post_processing_output_image", resources.post_processing_output_image)
     return g:build()
 end

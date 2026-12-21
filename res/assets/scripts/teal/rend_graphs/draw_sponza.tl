@@ -67,13 +67,15 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
             depth_load_op = load_op,
         }, { name = name, bindings = bindings })
     end
+
+    local g = graph.new()
     local shadow_bindings = { shadow_light_info = res.import("shadow_light_info") }
-    local shadow_opaque = draw("draw_shadow_map_opaque", pipeline("forward_sponza_shadow_opaque", "shadowmap_spot",
+    g:add_task(draw("draw_shadow_map_opaque", pipeline("forward_sponza_shadow_opaque", "shadowmap_spot",
         context.shadow_color_format, context.shadow_depth_format), "opaque", false, shadow_extent, shadow_bindings)
-        :color_target(0, shadow_color):depth_target(shadow_depth)
-    local shadow_masked = draw("draw_shadow_map_masked", pipeline("forward_sponza_shadow_masked", "shadowmap_spot_masked",
+        :color_target(0, shadow_color):depth_target(shadow_depth))
+    g:add_task(draw("draw_shadow_map_masked", pipeline("forward_sponza_shadow_masked", "shadowmap_spot_masked",
         context.shadow_color_format, context.shadow_depth_format), "masked", true, shadow_extent, shadow_bindings)
-        :color_target(0, shadow_color):depth_target(shadow_depth)
+        :color_target(0, shadow_color):depth_target(shadow_depth))
     local main_bindings = {
         shadowmap = shadow_depth,
         shadow_sampler = res.clamp_to_edge_sampler({ name = "shadow_sampler" }),
@@ -81,18 +83,18 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
         spot_light_info = res.import("spot_light_info"),
         spot_light_count = res.import("spot_light_count"),
     }
-    local main_opaque = draw("draw_main_opaque", pipeline("forward_sponza_main_opaque", "forward_cook_torrance_pbr",
+    g:add_task(draw("draw_main_opaque", pipeline("forward_sponza_main_opaque", "forward_cook_torrance_pbr",
         context.swap_chain_format, context.depth_format), "opaque", false, nil, main_bindings)
-        :color_target(0, swap_chain):depth_target(depth)
-    local main_masked = draw("draw_main_masked", pipeline("forward_sponza_main_masked", "forward_cook_torrance_pbr_masked",
+        :color_target(0, swap_chain):depth_target(depth))
+    g:add_task(draw("draw_main_masked", pipeline("forward_sponza_main_masked", "forward_cook_torrance_pbr_masked",
         context.swap_chain_format, context.depth_format), "masked", true, nil, main_bindings)
-        :color_target(0, swap_chain):depth_target(depth)
+        :color_target(0, swap_chain):depth_target(depth))
     local light_billboard_params: task.RTParamsRunGraphicsPipelineVK = {
         pipeline = pipeline("light_billboard_pipeline", "billboard_face_camera_pipeline", context.swap_chain_format),
         color_load_op = "load",
         draw_vertex_count = 6,
     }
-    local light_billboard = task.draw(light_billboard_params, {
+    g:add_task(task.draw(light_billboard_params, {
         name = "draw_light_billboard",
         bindings = {
             gbuffer_camera_info = res.import("gbuffer_camera_info"),
@@ -101,14 +103,8 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
             light_billboard_texture = res.registered_image("light_billboard_texture", { texture = "spot_light_billboard" }),
             light_billboard_sampler = res.clamp_to_edge_sampler({ name = "light_billboard_sampler" }),
         },
-    }):color_target(0, swap_chain)
+    }):color_target(0, swap_chain))
 
-    local g = graph.new()
-    g:add_task(shadow_opaque)
-    g:add_task(shadow_masked)
-    g:add_task(main_opaque)
-    g:add_task(main_masked)
-    g:add_task(light_billboard)
     return g:build()
 end
 
