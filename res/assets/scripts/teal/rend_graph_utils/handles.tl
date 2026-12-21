@@ -115,24 +115,6 @@ function handles.validate_list<T>(input_values: {T}, name: string, allow_empty: 
     end
 end
 
--- Teal cannot discriminate a record/array union; the public functions expose typed overloads instead.
-function handles.connection_resources(resources: any): {Resource}
-    if handles.is_resource(resources) then
-        local resource = resources as Resource
-        handles.validate_graph_resource(resource)
-        return { resource }
-    end
-    if type(resources) ~= "table" then
-        error("rend_graph: expected a resource handle or a non-empty resource list.", 3)
-    end
-    local list = resources as {Resource}
-    handles.validate_list(list, "resource", false)
-    for _, resource in ipairs(list) do
-        handles.validate_graph_resource(resource)
-    end
-    return list
-end
-
 -- Copy plain data, keeping the handles it holds.
 function handles.snapshot(input_value: any): any
     if type(input_value) ~= "table" or handles.is_resource(input_value) or handles.is_task(input_value) then
@@ -168,10 +150,6 @@ function handles.copy_bindings(resource_bindings: {string:Resource}): {string:Re
         result[local_name] = resource
     end
     return result
-end
-
-function handles.append_edge(producer: Task, consumer: Task, resource_handle: Resource)
-    producer.edges[#producer.edges + 1] = { to = consumer, resource = resource_handle }
 end
 
 return handles

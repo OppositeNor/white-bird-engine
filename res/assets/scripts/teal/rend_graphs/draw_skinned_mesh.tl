@@ -44,8 +44,10 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
         },
     }):color_target(0, swap_chain)
     local imgui = task.import("draw_skinned_mesh_imgui")
-    graph.chain(swap_chain, { draw, imgui })
-    return graph.build({ tasks = { draw, imgui } })
+    local g = graph.new()
+    g:add_task(draw)
+    g:add_task(imgui)
+    return g:build()
 end
 
 return exports

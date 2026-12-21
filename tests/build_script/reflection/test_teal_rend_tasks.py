@@ -106,7 +106,7 @@ class TealRendTasksTest(unittest.TestCase):
         for method in ['"compute"', "end", "two words", ""]:
             with self.subTest(method=method), self.assertRaisesRegex(ValueError, "one identifier"):
                 _describe([params, _task("RTComputeVK", method, params.name)])
-        for method in ["indirect_dispatch", "custom", "import", "multiplex", "subgraph"]:
+        for method in ["indirect_dispatch", "custom", "import", "multiplex"]:
             with self.subTest(method=method), self.assertRaisesRegex(ValueError, "shadows"):
                 _describe([params, _task("RTComputeVK", method, params.name)])
         with self.assertRaisesRegex(ValueError, "more than one"):

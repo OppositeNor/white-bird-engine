@@ -115,32 +115,30 @@ TEST(WBERendGraphDescVKTest, TaskFactoryConstructorRejectsNullFactory) {
     EXPECT_THROW(RendTaskDescVK(&alloc, "null_task", nullptr), std::runtime_error);
 }
 
-TEST(WBERendGraphDescVKTest, FluentAliasesAndConnectionsAreStored) {
+TEST(WBERendGraphDescVKTest, FluentAliasesAreStored) {
     RendAlloc alloc(WBE_KI_B(64));
     RendTaskDescVK desc(&alloc);
     desc.task_id = "run_lighting";
-    desc.alias("rend_target_colors[0]", "lighting_output").connect("run_bloom", "lighting_output");
+    desc.alias("rend_target_colors[0]", "lighting_output");
 
-    ASSERT_EQ(desc.next.size(), 1U);
-    EXPECT_EQ(desc.next.front().next_task_id, "run_bloom");
-    EXPECT_EQ(desc.next.front().res_id, "lighting_output");
     EXPECT_EQ(desc.resource_map.resolve("rend_target_colors[0]"), "lighting_output");
     EXPECT_EQ(desc.resource_map.resolve("gbuffer_albedo"), "gbuffer_albedo");
     EXPECT_THROW(desc.alias("rend_target_colors[0]", "other"), std::runtime_error);
 }
 
-TEST(WBERendGraphDescVKTest, GetTaskReturnsStoredDescForLaterConnections) {
+TEST(WBERendGraphDescVKTest, AddTaskPreservesInsertionOrder) {
     RendAlloc alloc(WBE_KI_B(64));
     RendGraphDescVK desc(&alloc);
     RendTaskDescVK task(&alloc);
     task.task_id = "producer";
     desc.add_task(std::move(task));
 
-    desc.get_task("producer").connect("consumer", "buffer");
-
-    ASSERT_EQ(desc.tasks.front().next.size(), 1U);
-    EXPECT_EQ(desc.tasks.front().next.front().next_task_id, "consumer");
-    EXPECT_EQ(desc.tasks.front().next.front().res_id, "buffer");
+    RendTaskDescVK consumer(&alloc);
+    consumer.task_id = "consumer";
+    desc.add_task(std::move(consumer));
+    ASSERT_EQ(desc.tasks.size(), 2U);
+    EXPECT_EQ(&desc.get_task("producer"), &desc.tasks.front());
+    EXPECT_EQ(desc.tasks.back().task_id, "consumer");
     EXPECT_THROW(desc.get_task("missing"), std::runtime_error);
 }
 
@@ -269,63 +267,6 @@ TEST(WBERendGraphDescVKTest, NullContainerRefusesToBind) {
     EXPECT_TRUE(desc.resources.empty());
 }
 
-namespace {
-
-RendTaskDescVK make_empty_task(RendAlloc* p_alloc, std::string_view p_task_id) {
-    return RendTaskDescVK(p_alloc, p_task_id, [p_alloc](const RendGraphContextVK& /*p_context*/) {
-        static bool destroyed = false;
-        return make_unique<RTDirectDescVK>(p_alloc, &destroyed);
-    });
-}
-
-Ref<ROCSingle> make_import_container(RendAlloc* p_alloc) {
-    return make_ref<ROCSingle>(p_alloc, [p_alloc](uint32_t /*p_slot*/) {
-        return make_ref<TestContainerResourceVK>(p_alloc).dynamic_cast_ref<IRendObject>();
-    });
-}
-
-// A subgraph with a port, an owned buffer, an image and its view, and two connected tasks using all three.
-RendSubgraphDescVK make_sort_subgraph(RendAlloc* p_alloc) {
-    RendSubgraphDescVK subgraph(p_alloc);
-    subgraph.add_port("color");
-    subgraph.graph.add_buffer("keys", [](const RendGraphContextVK& /*p_context*/) {
-        return RendBufferDescVK{};
-    });
-    subgraph.graph.add_image("mask_image", [](const RendGraphContextVK& /*p_context*/) {
-        return RendImageDescVK{};
-    });
-    subgraph.graph.add_image_view("mask", "mask_image");
-    subgraph.graph.add_image_view("color_copy", "color");
-    subgraph.graph.add_task(make_empty_task(p_alloc, "register"));
-    subgraph.graph.add_task(make_empty_task(p_alloc, "write"));
-    subgraph.graph.get_task("register").alias("input", "color").connect("write", "keys").connect("write", "color");
-    return subgraph;
-}
-
-} // namespace
-
-TEST(WBERendGraphDescVKTest, ResourceMapScopesApplyAfterTheTaskBindingsWithoutBeingValidated) {
-    RendAlloc alloc(WBE_KI_B(64));
-    RendTaskResourceMap map(&alloc);
-    map.bind("rend_target_colors[0]", "color");
-    const std::array<RendTaskResourceMap::ScopeBinding, 2> inner{
-        {{.source = "color", .target = "result_image"}, {.source = "keys", .target = "sort.keys"}}};
-    map.enclose(inner);
-    // An enclosing scope sees the inner scope's results: the inner `sort.keys` becomes `deferred.sort.keys`.
-    const std::array<RendTaskResourceMap::ScopeBinding, 2> outer{
-        {{.source = "sort.keys", .target = "deferred.sort.keys"}, {.source = "result_image", .target = "deferred.result"}}};
-    map.enclose(outer);
-
-    EXPECT_EQ(map.resolve("rend_target_colors[0]"), "deferred.result");
-    EXPECT_EQ(map.resolve("keys"), "deferred.sort.keys");
-    EXPECT_EQ(map.resolve("result_image"), "deferred.result");
-    EXPECT_EQ(map.resolve("swap_chain"), "swap_chain");
-    // Only the task's own binding has to be used.
-    EXPECT_NO_THROW(map.validate_all_used("task"));
-    const std::array<RendTaskResourceMap::ScopeBinding, 2> repeated{{{.source = "a", .target = "b"}, {.source = "a", .target = "c"}}};
-    EXPECT_THROW(map.enclose(repeated), std::runtime_error);
-}
-
 TEST(WBERendGraphDescVKTest, ResourceMapMergeKeepsSharedBindingsAndRejectsConflicts) {
     RendAlloc alloc(WBE_KI_B(64));
     RendTaskResourceMap map(&alloc);
@@ -341,46 +282,6 @@ TEST(WBERendGraphDescVKTest, ResourceMapMergeKeepsSharedBindingsAndRejectsConfli
     RendTaskResourceMap conflicting(&alloc);
     conflicting.bind("input", "buffer_c");
     EXPECT_THROW(map.merge(conflicting), std::runtime_error);
-    RendTaskResourceMap scoped(&alloc);
-    const std::array<RendTaskResourceMap::ScopeBinding, 1> scope{{{.source = "x", .target = "y"}}};
-    scoped.enclose(scope);
-    EXPECT_THROW(map.merge(scoped), std::runtime_error);
-}
-
-TEST(WBERendGraphDescVKTest, SubgraphsArePrefixedAndResolveTheirPortsAndResources) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendGraphDescVK desc(&alloc);
-    const std::array<RendSubgraphPortBindingVK, 1> ports{{{.port = "color", .resource = "result_image"}}};
-    RendSubgraphVK& subgraph = desc.add_subgraph("sort", make_sort_subgraph(&alloc), ports);
-    subgraph.connect("present", "result_image");
-
-    ASSERT_EQ(desc.tasks.size(), 2U);
-    EXPECT_EQ(desc.tasks[0].task_id, "sort.register");
-    EXPECT_EQ(desc.tasks[1].task_id, "sort.write");
-    const RendTaskDescVK& registering = desc.tasks[0];
-    ASSERT_EQ(registering.next.size(), 2U);
-    EXPECT_EQ(registering.next[0].next_task_id, "sort.write");
-    EXPECT_EQ(registering.next[0].res_id, "sort.keys");
-    EXPECT_EQ(registering.next[1].res_id, "result_image");
-    // Ports, then declared resources, then the enclosing graph's resources.
-    EXPECT_EQ(registering.resource_map.resolve("input"), "result_image");
-    EXPECT_EQ(registering.resource_map.resolve("color"), "result_image");
-    EXPECT_EQ(registering.resource_map.resolve("keys"), "sort.keys");
-    EXPECT_EQ(registering.resource_map.resolve("mask"), "sort.mask");
-    EXPECT_EQ(registering.resource_map.resolve("swap_chain"), "swap_chain");
-    ASSERT_EQ(desc.buffers.size(), 1U);
-    EXPECT_EQ(desc.buffers[0].res_id, "sort.keys");
-    ASSERT_EQ(desc.image_views.size(), 2U);
-    EXPECT_EQ(desc.image_views[0].res_id, "sort.mask");
-    EXPECT_EQ(desc.image_views[0].image_id, "sort.mask_image");
-    EXPECT_EQ(desc.image_views[1].image_id, "result_image");
-    ASSERT_EQ(desc.subgraphs.size(), 1U);
-    const RendSubgraphVK& record = desc.get_subgraph("sort");
-    ASSERT_EQ(record.members.size(), 2U);
-    EXPECT_EQ(record.members[1], "sort.write");
-    ASSERT_EQ(record.next.size(), 1U);
-    EXPECT_EQ(record.next[0].next_task_id, "present");
-    EXPECT_THROW(desc.get_subgraph("missing"), std::runtime_error);
 }
 
 TEST(WBERendGraphDescVKTest, StrictResourceMapsRejectUnboundIdentifiersAndExemptIdentityBindings) {
@@ -405,7 +306,7 @@ TEST(WBERendGraphDescVKTest, StrictResourceMapsRejectUnboundIdentifiersAndExempt
     EXPECT_THROW(map.require_bindings(""), std::runtime_error);
 }
 
-TEST(WBERendGraphDescVKTest, DebugNamesAndExportsAreStoredAndSubgraphsPrefixTheirNames) {
+TEST(WBERendGraphDescVKTest, DebugNamesAndExportsAreStored) {
     RendAlloc alloc(WBE_KI_B(128));
     RendGraphDescVK desc(&alloc);
     desc.add_sampler("sampler-0000abcd").set_debug_name("sampler-0000abcd", "linear").add_export("linear_sampler", "sampler-0000abcd");
@@ -417,100 +318,6 @@ TEST(WBERendGraphDescVKTest, DebugNamesAndExportsAreStoredAndSubgraphsPrefixThei
     EXPECT_THROW(desc.add_export("linear_sampler", "sampler-0000abcd"), std::runtime_error);
     EXPECT_THROW(desc.add_export("", "sampler-0000abcd"), std::runtime_error);
     EXPECT_THROW(desc.add_export("other", ""), std::runtime_error);
-
-    RendSubgraphDescVK subgraph(&alloc);
-    subgraph.graph.add_sampler("sampler-0000beef").set_debug_name("sampler-0000beef", "nearest");
-    desc.add_subgraph("post", subgraph, std::span<const RendSubgraphPortBindingVK>{});
-    EXPECT_EQ(desc.debug_names.find("post.sampler-0000beef")->second, "post.nearest");
-    // Subgraphs cannot export.
-    RendSubgraphDescVK exporting(&alloc);
-    exporting.graph.add_sampler("sampler-0000cafe").add_export("exported", "sampler-0000cafe");
-    EXPECT_THROW(desc.add_subgraph("exporting", exporting, std::span<const RendSubgraphPortBindingVK>{}), std::runtime_error);
-}
-
-TEST(WBERendGraphDescVKTest, NestedSubgraphsArePrefixedAgain) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendSubgraphDescVK outer(&alloc);
-    outer.add_port("target");
-    outer.graph.add_task(make_empty_task(&alloc, "begin"));
-    const std::array<RendSubgraphPortBindingVK, 1> inner_ports{{{.port = "color", .resource = "target"}}};
-    outer.graph.add_subgraph("sort", make_sort_subgraph(&alloc), inner_ports).connect("begin", "target");
-    RendGraphDescVK desc(&alloc);
-    const std::array<RendSubgraphPortBindingVK, 1> outer_ports{{{.port = "target", .resource = "result_image"}}};
-    desc.add_subgraph("post", outer, outer_ports);
-
-    ASSERT_EQ(desc.subgraphs.size(), 2U);
-    const RendSubgraphVK& inner = desc.get_subgraph("post.sort");
-    EXPECT_EQ(inner.members[0], "post.sort.register");
-    ASSERT_EQ(inner.next.size(), 1U);
-    EXPECT_EQ(inner.next[0].next_task_id, "post.begin");
-    EXPECT_EQ(inner.next[0].res_id, "result_image");
-    EXPECT_EQ(desc.get_subgraph("post").members.size(), 3U);
-    const RendTaskDescVK& registering = desc.get_task("post.sort.register");
-    EXPECT_EQ(registering.resource_map.resolve("input"), "result_image");
-    EXPECT_EQ(registering.resource_map.resolve("keys"), "post.sort.keys");
-    EXPECT_EQ(desc.buffers[0].res_id, "post.sort.keys");
-}
-
-TEST(WBERendGraphDescVKTest, SubgraphImportsMergeIntoTheGraph) {
-    RendAlloc alloc(WBE_KI_B(128));
-    Ref<ROCSingle> mesh = make_import_container(&alloc);
-    RendGraphDescVK desc(&alloc);
-    desc.add_resource(RendResVK{.res_id = "mesh", .container = mesh});
-    RendSubgraphDescVK subgraph(&alloc);
-    subgraph.graph.add_resource(RendResVK{.res_id = "mesh", .container = mesh});
-    subgraph.graph.add_resource(RendResVK{.res_id = "camera", .container = make_import_container(&alloc)});
-    subgraph.graph.add_task(make_empty_task(&alloc, "draw"));
-    desc.add_subgraph("first", subgraph, {});
-
-    ASSERT_EQ(desc.resources.size(), 2U);
-    EXPECT_EQ(desc.resources[1].res_id, "camera");
-    // Each import of a render object wraps it in a container of its own; the same object still merges.
-    const Ref<IRendObject> camera = desc.resources[1].container->get().dynamic_cast_ref<IRendObject>();
-    RendSubgraphDescVK rewrapping(&alloc);
-    rewrapping.graph.add_resource(RendResVK{.res_id = "camera", .container = make_ref<ROCSingle>(&alloc, [camera](uint32_t /*p_slot*/) {
-                                                return camera;
-                                            })});
-    desc.add_subgraph("rewrapping", rewrapping, {});
-    EXPECT_EQ(desc.resources.size(), 2U);
-    // A second subgraph importing another resource under an imported id conflicts.
-    RendSubgraphDescVK conflicting(&alloc);
-    conflicting.graph.add_resource(RendResVK{.res_id = "mesh", .container = make_import_container(&alloc)});
-    EXPECT_THROW(desc.add_subgraph("second", conflicting, {}), std::runtime_error);
-}
-
-TEST(WBERendGraphDescVKTest, SubgraphsRejectInvalidPortsIdsAndEdges) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendGraphDescVK desc(&alloc);
-    desc.add_task(make_empty_task(&alloc, "present"));
-    const RendSubgraphDescVK subgraph = make_sort_subgraph(&alloc);
-    const std::array<RendSubgraphPortBindingVK, 1> ports{{{.port = "color", .resource = "result_image"}}};
-    const std::array<RendSubgraphPortBindingVK, 2> twice{{{.port = "color", .resource = "a"}, {.port = "color", .resource = "b"}}};
-    const std::array<RendSubgraphPortBindingVK, 2> unknown{{{.port = "color", .resource = "a"}, {.port = "depth", .resource = "b"}}};
-    const std::array<RendSubgraphPortBindingVK, 1> empty{{{.port = "color", .resource = ""}}};
-
-    EXPECT_THROW(desc.add_subgraph("sort", subgraph, {}), std::runtime_error);
-    EXPECT_THROW(desc.add_subgraph("sort", subgraph, twice), std::runtime_error);
-    EXPECT_THROW(desc.add_subgraph("sort", subgraph, unknown), std::runtime_error);
-    EXPECT_THROW(desc.add_subgraph("sort", subgraph, empty), std::runtime_error);
-    EXPECT_THROW(desc.add_subgraph("", subgraph, ports), std::runtime_error);
-    EXPECT_THROW(desc.add_subgraph("present", subgraph, ports), std::runtime_error);
-    desc.add_subgraph("sort", subgraph, ports);
-    EXPECT_THROW(desc.add_subgraph("sort", subgraph, ports), std::runtime_error);
-
-    RendSubgraphDescVK shadowing(&alloc);
-    shadowing.add_port("keys");
-    shadowing.graph.add_buffer("keys", [](const RendGraphContextVK& /*p_context*/) {
-        return RendBufferDescVK{};
-    });
-    const std::array<RendSubgraphPortBindingVK, 1> keys{{{.port = "keys", .resource = "result_image"}}};
-    EXPECT_THROW(desc.add_subgraph("shadowing", shadowing, keys), std::runtime_error);
-
-    RendSubgraphDescVK leaving(&alloc);
-    leaving.graph.add_task(make_empty_task(&alloc, "inside"));
-    leaving.graph.get_task("inside").connect("present", "result_image");
-    EXPECT_THROW(desc.add_subgraph("leaving", leaving, {}), std::runtime_error);
-    EXPECT_THROW(RendSubgraphDescVK(&alloc).add_port("a").add_port("a"), std::runtime_error);
 }
 
 } // namespace WhiteBirdEngine

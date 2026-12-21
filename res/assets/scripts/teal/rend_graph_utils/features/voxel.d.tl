@@ -19,8 +19,7 @@ local type wbe = require("wbe")
 local type res = require("rend_graph_utils.res_types")
 
 local record voxel
-    -- What the including recipe supplies to a voxel structure's subgraph, whose ports `color` and `depth` the overlays draw
-    -- through.
+    -- Resources and settings the recipe passes directly to the voxel overlay tasks.
     record Target
         -- The whole-mesh transforms of the two dynamic mesh entities, members of their imports.
         dynamic_mesh_transforms: {res.Resource}

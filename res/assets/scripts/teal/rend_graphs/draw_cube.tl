@@ -72,8 +72,10 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
             spot_light_count = res.import("spot_light_count"),
         },
     }):color_target(0, res.import("swap_chain"))
-    shadow:connect(main, shadow_depth)
-    return graph.build({ tasks = { shadow, main } })
+    local g = graph.new()
+    g:add_task(shadow)
+    g:add_task(main)
+    return g:build()
 end
 
 return exports

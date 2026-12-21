@@ -40,7 +40,9 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
         name = "draw_material_variants",
         bindings = { camera_info = res.import("camera_info") },
     }):color_target(0, res.import("swap_chain"))
-    return graph.build({ tasks = { draw } })
+    local g = graph.new()
+    g:add_task(draw)
+    return g:build()
 end
 
 return exports

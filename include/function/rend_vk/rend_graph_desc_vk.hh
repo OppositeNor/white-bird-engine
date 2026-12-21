@@ -260,17 +260,6 @@ struct RendSamplerDeclVK {
 };
 
 /**
- * @class RendResEdgeDescVK
- * @brief A resource dependency declared from one task descriptor to a later task.
- */
-struct RendResEdgeDescVK {
-    /** Identifier of the task that uses the resource next. */
-    RendTaskID next_task_id;
-    /** Graph resource identifier carried by the edge. */
-    std::string res_id;
-};
-
-/**
  * @brief Factory of a render task, evaluated against the render graph context.
  *
  * The graph calls it when it is built and again whenever the context changes, and owns every task it returns; the
@@ -282,7 +271,7 @@ using RendTaskFactoryVK = std::function<Unique<IRendTaskVK>(const RendGraphConte
 
 /**
  * @class RendTaskDescVK
- * @brief A high-level Vulkan render task descriptor: the task factory, its resource dependencies, and its resource map.
+ * @brief A high-level Vulkan render task descriptor: the task factory and resource bindings.
  *
  * Copyable and movable; copies share the factory's captured state.
  */
@@ -305,20 +294,6 @@ struct RendTaskDescVK {
     RendTaskDescVK& operator=(RendTaskDescVK&&) noexcept = default;
 
     /**
-     * @brief Connect this task to a later task through a resource dependency.
-     *
-     * The edge orders this task before the next task and synchronizes the resource between them: with a pipeline barrier
-     * when both tasks run on the same queue, otherwise with a timeline semaphore. Aggregate resource-list ids apply to every
-     * indexed entry. The graph derives the synchronization stages and accesses from the usages both tasks report for the
-     * resource through IRendTaskVK::append_accesses(); graph construction fails if either task does not access it.
-     *
-     * @param p_next_task_id Identifier of the task that uses the resource next.
-     * @param p_resource_id Graph resource identifier carried by the edge.
-     * @return This descriptor.
-     */
-    RendTaskDescVK& connect(std::string_view p_next_task_id, std::string_view p_resource_id);
-
-    /**
      * @brief Map a resource identifier used by the task to a graph resource.
      *
      * The task binds and reports its accesses with task-local identifiers: reflected shader resource ids, render targets
@@ -336,65 +311,11 @@ struct RendTaskDescVK {
     RendTaskID task_id;
     // The name diagnostics and profiles show for the task; empty shows its id.
     std::string debug_name;
-    // Resource dependencies from this task to later tasks.
-    Vector<RendResEdgeDescVK, RendAlloc> next;
     // Task-local to graph resource identifier map.
     RendTaskResourceMap resource_map;
     // Factory of the concrete task, called by the graph when it is built and whenever the graph context changes.
     RendTaskFactoryVK factory;
 };
-
-/**
- * @class RendSubgraphVK
- * @brief A subgraph added to a graph descriptor: a named group of flattened tasks that other tasks connect to as one.
- *
- * An edge to the subgraph on a resource connects to the members that access the resource and have no edge on it from
- * another member; an edge from the subgraph leaves from the members that access it and have no edge on it to another member.
- * The graph resolves both when it is built, from the accesses the tasks report. Copyable and movable.
- */
-struct RendSubgraphVK {
-    /**
-     * @brief Construct an empty subgraph record.
-     * @param p_alloc Allocator used by the member and dependency lists.
-     * @param p_subgraph_id Identifier of the subgraph within the graph.
-     */
-    RendSubgraphVK(RendAlloc* p_alloc, std::string_view p_subgraph_id);
-    ~RendSubgraphVK() = default;
-    RendSubgraphVK(const RendSubgraphVK&) = default;
-    RendSubgraphVK(RendSubgraphVK&&) noexcept = default;
-    RendSubgraphVK& operator=(const RendSubgraphVK&) = default;
-    RendSubgraphVK& operator=(RendSubgraphVK&&) noexcept = default;
-
-    /**
-     * @brief Connect the subgraph to a later task or subgraph through a resource dependency; see RendTaskDescVK::connect().
-     * @param p_next_task_id Identifier of the task or subgraph that uses the resource next.
-     * @param p_resource_id Graph resource identifier carried by the edge.
-     * @return This record.
-     */
-    RendSubgraphVK& connect(std::string_view p_next_task_id, std::string_view p_resource_id);
-
-    // The id other tasks connect to; also the prefix of its members' ids.
-    RendTaskID subgraph_id;
-    // The name diagnostics and profiles show for the subgraph; empty shows its id.
-    std::string debug_name;
-    // The ids of the tasks inside the subgraph, those of nested subgraphs included.
-    Vector<RendTaskID, RendAlloc> members;
-    // Resource dependencies from the subgraph to later tasks or subgraphs.
-    Vector<RendResEdgeDescVK, RendAlloc> next;
-};
-
-/**
- * @class RendSubgraphPortBindingVK
- * @brief Binds a port of a subgraph to the resource of the enclosing graph it stands for.
- */
-struct RendSubgraphPortBindingVK {
-    /** The port, a resource identifier inside the subgraph. */
-    std::string_view port;
-    /** The graph resource identifier it is bound to. */
-    std::string_view resource;
-};
-
-struct RendSubgraphDescVK;
 
 /**
  * @class RendGraphDescVK
@@ -405,7 +326,7 @@ struct RendSubgraphDescVK;
  * They are declared through factories of their configurations, and tasks through task factories; whenever the
  * RendGraphContextVK changes, such as when the swap chain is resized, the graph re-evaluates every resource factory and
  * reallocates the resources whose configuration changed, together with the views of reallocated images, then recreates
- * every task and rebuilds its dependency edges and synchronization. Reallocated resources lose their content and are
+ * every task and rebuilds its synchronization. Reallocated resources lose their content and are
  * replaced in place in their containers, so tasks and RendGraphVK::acquire_resource() callers observe the new objects; resources
  * owned elsewhere are imported with add_resource(), which binds any IBindableRendResourceVK. Tasks refer to every resource
  * by id through their reflected shader, attachment, and fixed-function accesses, resolved through each task's resource map.
@@ -421,7 +342,7 @@ struct RendGraphDescVK {
      */
     explicit RendGraphDescVK(RendAlloc* p_alloc, IRendGraph* p_rend_graph = nullptr)
         : alloc(p_alloc), rend_graph(p_rend_graph), tasks(p_alloc), resources(p_alloc),
-          buffers(p_alloc), images(p_alloc), image_views(p_alloc), samplers(p_alloc), subgraphs(p_alloc),
+          buffers(p_alloc), images(p_alloc), image_views(p_alloc), samplers(p_alloc),
           debug_names(p_alloc), exports(p_alloc) {
     }
 
@@ -449,7 +370,7 @@ struct RendGraphDescVK {
     RendGraphDescVK& add_task(std::string_view p_task_id, RendTaskFactoryVK p_factory);
 
     /**
-     * @brief Get a task descriptor that was already added, typically to connect it to later tasks.
+     * @brief Get a task descriptor that was already added.
      *
      * The reference is invalidated when another task is added.
      *
@@ -560,7 +481,7 @@ struct RendGraphDescVK {
 
     /**
      * @brief Export a resource under a name, which RendGraphVK::acquire_resource() takes, so that C++ can reach a
-     * resource whose id it does not know, such as one a recipe generated. Subgraphs cannot export.
+     * resource whose id it does not know, such as one a recipe generated.
      *
      * @param p_export_name The name C++ uses.
      * @param p_resource_id Graph resource identifier of the exported resource; it must be declared or imported when the
@@ -569,39 +490,6 @@ struct RendGraphDescVK {
      * @throws std::runtime_error If either argument is empty or p_export_name is already exported.
      */
     RendGraphDescVK& add_export(std::string_view p_export_name, std::string_view p_resource_id);
-    /**
-     * @brief Add a subgraph, flattened into this descriptor under p_subgraph_id.
-     *
-     * Every task and nested subgraph of the subgraph gets the id `<p_subgraph_id>.<id>`, and every resource it declares with
-     * add_buffer(), add_image(), add_image_view(), or add_sampler() the id `<p_subgraph_id>.<id>`. Resource identifiers used
-     * inside it, by its tasks' accesses and aliases, its edges, and its views' images, name a port, which resolves to the
-     * resource it is bound to; else a resource it declares; else a resource of the enclosing graph, unchanged. Its imports are
-     * imports of this descriptor; one the descriptor already imports under the same id must be the same resource. Edges
-     * inside the subgraph must stay inside it. Members keep their factories; other tasks may connect to them directly. Its
-     * debug names, and those of its tasks and nested subgraphs (their ids when they have none), become
-     * `<subgraph name>.<name>`, where the subgraph name is p_subgraph's debug name, or p_subgraph_id when it has none.
-     *
-     * @param p_subgraph_id Identifier other tasks connect to; it must not be the id of a task or subgraph of this descriptor.
-     * @param p_subgraph The subgraph; it is copied.
-     * @param p_ports Binding of every port of p_subgraph.
-     * @return The added subgraph, to connect it to later tasks; invalidated when another subgraph is added.
-     * @throws std::runtime_error If p_subgraph_id is empty or taken, a port is unbound, bound twice, unknown, or names a
-     * resource the subgraph declares or imports, an edge inside it leaves it, an import conflicts with this descriptor's, or
-     * the subgraph exports a resource.
-     */
-    RendSubgraphVK& add_subgraph(
-        std::string_view p_subgraph_id, const RendSubgraphDescVK& p_subgraph, std::span<const RendSubgraphPortBindingVK> p_ports);
-
-    /**
-     * @brief Get a subgraph that was already added, typically to connect it to later tasks.
-     *
-     * The reference is invalidated when another subgraph is added.
-     *
-     * @param p_subgraph_id The subgraph id.
-     * @return The stored subgraph record.
-     * @throws std::runtime_error If no subgraph has the id.
-     */
-    RendSubgraphVK& get_subgraph(std::string_view p_subgraph_id);
 
     /**
      * @brief Check whether a resource is already imported or declared under an id.
@@ -612,8 +500,7 @@ struct RendGraphDescVK {
     RendAlloc* alloc = nullptr;
     // The graph the descriptor is built for; null when it is not bound to one. Non-owning.
     IRendGraph* rend_graph = nullptr;
-    // The set of tasks in the pipeline. Order is irrelevant; the graph topo-
-    // sorts them based on their resource dependency edges.
+    // Submission order is the order of add_task() calls.
     Vector<RendTaskDescVK, RendAlloc> tasks;
     // Imported resources used by the pipeline. Looked up by res_id.
     Vector<RendResVK, RendAlloc> resources;
@@ -622,47 +509,10 @@ struct RendGraphDescVK {
     Vector<RendImageDeclVK, RendAlloc> images;
     Vector<RendImageViewDeclVK, RendAlloc> image_views;
     Vector<RendSamplerDeclVK, RendAlloc> samplers;
-    // Subgraphs added with add_subgraph(); their members are in tasks. The graph resolves the edges to and from them.
-    Vector<RendSubgraphVK, RendAlloc> subgraphs;
     // Debug names of graph-owned resources, by resource id; see set_debug_name().
     Map<std::string, std::string, RendAlloc> debug_names;
     // Graph resource identifiers by export name; see add_export().
     Map<std::string, std::string, RendAlloc> exports;
-};
-
-/**
- * @class RendSubgraphDescVK
- * @brief A subgraph to add to a graph descriptor with RendGraphDescVK::add_subgraph(): a descriptor of its own, whose
- * tasks, declared resources, imports, and nested subgraphs it holds, and the ports it is connected through.
- *
- * A port is a resource identifier the subgraph's tasks use for a resource of the enclosing graph, bound when the subgraph is
- * added. Copyable and movable; copies share the task factories' captured state.
- */
-struct RendSubgraphDescVK {
-    /**
-     * @brief Construct an empty subgraph backed by the supplied allocator.
-     *
-     * @param p_alloc The allocator of the subgraph.
-     * @param p_rend_graph The graph the enclosing descriptor is built for; see RendGraphDescVK().
-     */
-    explicit RendSubgraphDescVK(RendAlloc* p_alloc, IRendGraph* p_rend_graph = nullptr)
-        : graph(p_alloc, p_rend_graph), ports(p_alloc) {
-    }
-
-    /**
-     * @brief Declare a port.
-     * @param p_port Resource identifier the subgraph uses for the bound resource.
-     * @return This subgraph.
-     * @throws std::runtime_error If p_port is empty or already declared.
-     */
-    RendSubgraphDescVK& add_port(std::string_view p_port);
-
-    // The tasks, resources, and nested subgraphs of the subgraph.
-    RendGraphDescVK graph;
-    // The name diagnostics and profiles show for the subgraph; empty shows its id.
-    std::string debug_name;
-    // The ports, each bound to a resource of the enclosing graph when the subgraph is added.
-    Vector<std::string, RendAlloc> ports;
 };
 
 } // namespace WhiteBirdEngine

@@ -27,8 +27,7 @@ local graph = require("rend_graph_utils.graph")
 
 local voxel_octree = {}
 
--- The octree as a subgraph task named name, whose overlays draw on its `color` and `depth` ports, bound to the target's.
-function voxel_octree.subgraph(name: string, parameters: wbe.OctreeRecipeParams, target: voxel.Target): task.Task
+function voxel_octree.add_tasks(g: graph.Builder, parameters: wbe.OctreeRecipeParams, target: voxel.Target)
     local resources: {string:res.Resource} = {}
     local level_names: {string} = {}
     for level = 0, parameters.level_count - 1 do
@@ -52,8 +51,8 @@ function voxel_octree.subgraph(name: string, parameters: wbe.OctreeRecipeParams,
         end
         return result
     end
-    local color = res.port("color")
-    local depth = res.port("depth")
+    local color = target.color_target
+    local depth = target.depth_target
     local gather_leaves_pipeline = res.compute_pipeline_of("octree_debug_gather_leaves_shader")
     local gather_nodes_pipeline = res.compute_pipeline_of("octree_debug_gather_nodes_shader")
     -- The debug draws draw the cells' edges onto the target.
@@ -163,35 +162,17 @@ function voxel_octree.subgraph(name: string, parameters: wbe.OctreeRecipeParams,
     local debug_node_draw = overlay("run_octree_debug_node_draw", debug_node_draw_pipeline, resources.octree_debug_node_draw_indirect_buffer, 1,
         "octree_debug_node_list", toggles.pre_deferred_propagation)
 
-    -- The debug gathers read the full views after every pass writing the textures.
-    graph.chain(resources.octree_dynamic, {
-        frame_begin,
-        reset,
-        clear_dynamic,
-        dynamic,
-        dynamic_second,
-        gather_debug_leaves,
-        gather_debug_nodes,
-    })
-    graph.chain(resources.octree_static,
-        { reset, build, build_double_sided, gather_debug_leaves, gather_debug_nodes })
-    -- The raster passes write every mip level through the per-level views.
-    for level = 0, parameters.level_count - 1 do
-        graph.chain(resources["octree_static_levels[" .. level .. "]"], { reset, build, build_double_sided })
-        graph.chain(resources["octree_dynamic_levels[" .. level .. "]"], { reset, clear_dynamic, dynamic, dynamic_second })
-    end
-    gather_debug_leaves:connect(debug_draw, { resources.octree_debug_draw_indirect_buffer, resources.octree_debug_leaf_masks })
-    -- The leaf gather empties the node view before the node gather fills it.
-    graph.chain({ resources.octree_debug_node_draw_indirect_buffer, resources.octree_debug_node_list },
-        { gather_debug_leaves, gather_debug_nodes, debug_node_draw })
-    -- The overlays draw in this order.
-    graph.chain({ color, depth }, { debug_draw, debug_node_draw })
-    return task.subgraph({
-        name = name,
-        tasks = { frame_begin, reset, build, build_double_sided, clear_dynamic, dynamic, dynamic_second, gather_debug_leaves,
-            gather_debug_nodes, debug_draw, debug_node_draw },
-        ports = { color = target.color_target, depth = target.depth_target },
-    })
+    g:add_task(frame_begin)
+    g:add_task(reset)
+    g:add_task(build)
+    g:add_task(build_double_sided)
+    g:add_task(clear_dynamic)
+    g:add_task(dynamic)
+    g:add_task(dynamic_second)
+    g:add_task(gather_debug_leaves)
+    g:add_task(gather_debug_nodes)
+    g:add_task(debug_draw)
+    g:add_task(debug_node_draw)
 end
 
 return voxel_octree

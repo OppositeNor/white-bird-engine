@@ -38,13 +38,7 @@ local record task_types
         toggle: wbe.RendRecipeToggleVK
     end
 
-    record Edge
-        to: Task
-        resource: Resource
-    end
-
-    -- A typed task, a task C++ supplies (an import), a multiplexer, or a subgraph, whose id the build generates, except an
-    -- import's. Bindings map task-local names to resources without ordering anything; edges order the task before others.
+    -- Task handles are independent of submission order.
     record Task
         kind: string
         -- The id of an imported task.
@@ -56,24 +50,16 @@ local record task_types
         -- The resource fields of a typed task's params, which the build lowers.
         fields: any
         bindings: {string:Resource}
-        edges: {Edge}
         trigger: wbe.RendRecipeTriggerVK
         toggle: wbe.RendRecipeToggleVK
         select: wbe.RendRecipeSelectVK
         branch_tasks: {Task}
-        subgraph_tasks: {Task}
-        ports: {string:Resource}
         bind: function(self: Task, local_name: string, resource: Resource): Task
-        connect: function(self: Task, next_task: Task, resource: Resource): Task
-        connect: function(self: Task, next_task: Task, resources: {Resource}): Task
-        connect_all: function(self: Task, next_tasks: {Task}, resource: Resource): Task
-        connect_all: function(self: Task, next_tasks: {Task}, resources: {Resource}): Task
-        inputs_from: function(self: Task, producer: Task, bindings: {string:Resource}): Task
         color_target: function(self: Task, index: integer, resource: Resource): Task
         depth_target: function(self: Task, resource: Resource): Task
     end
 
-    -- A multiplexer: typed branches built without edges, triggers, or toggles, the branch selection, and what applies to
+    -- A multiplexer: typed branches built without triggers, or toggles, the branch selection, and what applies to
     -- the multiplexer as a whole.
     record MultiplexDesc
         name: string
@@ -84,14 +70,6 @@ local record task_types
         toggle: wbe.RendRecipeToggleVK
     end
 
-    -- A subgraph: its tasks in order, and the resource of the enclosing graph each port name its tasks use is bound to.
-    record SubgraphDesc
-        name: string
-        tasks: {Task}
-        ports: {string:Resource}
-        trigger: wbe.RendRecipeTriggerVK
-        toggle: wbe.RendRecipeToggleVK
-    end
 {% for interface in api.interfaces %}
 
     interface {{ interface.name }}
@@ -111,7 +89,6 @@ local record task_types
     -- A task C++ supplies under id.
     import: function(id: string): Task
     multiplex: function(desc: MultiplexDesc): Task
-    subgraph: function(desc: SubgraphDesc): Task
 end
 
 return task_types

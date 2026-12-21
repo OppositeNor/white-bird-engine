@@ -103,11 +103,13 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
         },
     }):color_target(0, swap_chain)
 
-    shadow_opaque:connect(shadow_masked, { shadow_color, shadow_depth })
-    shadow_masked:connect_all({ main_opaque, main_masked }, shadow_depth)
-    main_opaque:connect(main_masked, { swap_chain, depth })
-    main_masked:connect(light_billboard, swap_chain)
-    return graph.build({ tasks = { shadow_opaque, shadow_masked, main_opaque, main_masked, light_billboard } })
+    local g = graph.new()
+    g:add_task(shadow_opaque)
+    g:add_task(shadow_masked)
+    g:add_task(main_opaque)
+    g:add_task(main_masked)
+    g:add_task(light_billboard)
+    return g:build()
 end
 
 return exports

@@ -97,7 +97,7 @@ struct WBE_META(WBE_REND_TASK(draw_mesh), WBE_SERIALIZATION_ALIASES(graphics_dra
 
     /**
      * @brief Add the task to a graph descriptor after preparing the descriptor with prepare_graph().
-     * @return The added task descriptor, for render target aliases and edges; invalidated when another task is added.
+     * @return The added task descriptor, for render target aliases; invalidated when another task is added.
      * @throws std::runtime_error Under the conditions of prepare_graph(), or if the graph already has a task with p_task_id.
      */
     static RendTaskDescVK& add_to_graph(RendGraphDescVK& p_graph,

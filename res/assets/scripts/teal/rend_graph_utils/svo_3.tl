@@ -43,14 +43,12 @@ local record svo_3
         -- The unique leaves: their count in the metadata, followed by their Morton codes in ascending order, in the layout
         -- of a radix sort key buffer.
         unique_leaves: res.Resource
-        -- The tasks, in order; the last writes the unique leaves, so order their consumers after it on unique_leaves.
-        tasks: {task.Task}
         deduplicate: task.Task
     end
 end
 
 -- The tasks that gather the leaves of params.mesh and deduplicate them.
-function svo_3.leaf_deduplication(params: svo_3.LeafParams): svo_3.LeafDeduplication
+function svo_3.leaf_deduplication(g: graph.Builder, params: svo_3.LeafParams): svo_3.LeafDeduplication
     local buffers = dedup_large.buffers({ name = "svo_3_leaves", max_element_count = params.max_leaf_count })
     local deferred_list = buffers.keys
     local queue_family = params.queue_family
@@ -77,8 +75,10 @@ function svo_3.leaf_deduplication(params: svo_3.LeafParams): svo_3.LeafDeduplica
     local deduplicate = task.compute_sequential({ dispatches = dispatches, queue_family = queue_family },
         { name = "svo_3_deduplicate_leaves" })
 
-    graph.chain(deferred_list, { reset, gather, deduplicate })
-    return { unique_leaves = buffers.unique_keys, tasks = { reset, gather, deduplicate }, deduplicate = deduplicate }
+    g:add_task(reset)
+    g:add_task(gather)
+    g:add_task(deduplicate)
+    return { unique_leaves = buffers.unique_keys, deduplicate = deduplicate }
 end
 
 return svo_3

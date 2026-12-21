@@ -38,7 +38,7 @@ local UINT32_MAX = 4294967295
 
 local record pixel_sort
     record Target
-        -- The color image view sorted in place, bound to the subgraph's `color` port; it must be sampled
+        -- The color image view sorted in place; it must be sampled
         -- and storage.
         color_view: res.Resource
         -- The width of the color image.
@@ -48,9 +48,7 @@ local record pixel_sort
     end
 end
 
--- The effect as a subgraph task named name, which sorts the target's color view in place through its `color` port. The
--- params' toggle gates all of its tasks.
-function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, target: pixel_sort.Target): task.Task
+function pixel_sort.add_tasks(g: graph.Builder, params: wbe.PixelSortRecipeParams, target: pixel_sort.Target)
     local direction = graph.enum_name(params.direction)
     local vertical = direction == "VERTICAL"
     if not vertical and direction ~= "HORIZONTAL" then
@@ -82,7 +80,7 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
     local tile_group_count_y = ceil_div(height, PIXEL_SORT_TILE_SIZE)
     local column_group_count = ceil_div(line_count, PIXEL_SORT_COLUMN_WORKGROUP_SIZE)
 
-    local color = res.port("color")
+    local color = target.color_view
     local contrast = res.import(params.contrast_import)
     local extent: wbe.RendExtent2DParamsVK = { width = width, height = height }
     local source = res.storage_image({ name = "pixel_sort_source", format = params.color_format, extent = extent })
@@ -157,17 +155,10 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
         pixel_sort_destination = color,
     } })
 
-    graph.chain(color, { copy_source, write_pixels })
-    graph.chain(source, { copy_source, count_mask, register_keys, write_pixels })
-    graph.chain(column_offsets, { count_mask, prefix_sum, register_keys, write_pixels })
-    graph.chain(mask, { register_keys, write_pixels })
-    graph.chain(sort_buffers.keys, { register_keys, radix_sort, write_pixels })
-    return task.subgraph({
-        name = name,
-        tasks = { copy_source, count_mask, prefix_sum, register_keys, radix_sort, write_pixels },
-        ports = { color = target.color_view },
-        toggle = { event = params.toggle_event, enabled = params.enabled },
-    })
+    for _, pass in ipairs({ copy_source, count_mask, prefix_sum, register_keys, radix_sort, write_pixels }) do
+        pass.toggle = { event = params.toggle_event, enabled = params.enabled }
+        g:add_task(pass)
+    end
 end
 
 return pixel_sort

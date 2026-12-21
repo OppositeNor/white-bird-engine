@@ -30,7 +30,7 @@ namespace WhiteBirdEngine {
  *
  * The task loads `rend_target_colors[0]` and renders the overlay's last finished frame into it with the swap-chain
  * extent, so map the color target to an image with the swap-chain format and extent, usually REND_RES_SWAP_CHAIN, through
- * RendTaskDescVK::alias(), and connect the task after the previous writer of that image.
+ * RendTaskDescVK::alias(), and append the task after the previous writer of that image.
  *
  * Neither copyable nor movable. Confined to the rendering thread.
  */

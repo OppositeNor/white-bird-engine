@@ -18,7 +18,7 @@
 -- injection stages the reflective shadow maps' flux, unreduced, as one entry per sample and light in the leaf it falls
 -- in. The radiance reduction averages each leaf's samples into the reduced radiance, and every parent averages its
 -- children's up to the root's sectors. The radiance injection binds the target's reflective-shadow-map slots, so the including recipe orders it after
--- the lights' shadow passes through edges to the subgraph. The module registers its pipelines; the application owns
+-- the lights' shadow passes. The module registers its pipelines; the application owns
 -- the SVO buffers with initial contents or state both deferred graphs share, which every graph imports by the names the
 -- shaders reflect, and the module declares the scratch buffers each frame rewrites before reading. See ISVORendFeature in
 -- tests/executable/function/render/deferred_test/i_svo_rend_feature.hh.
@@ -46,14 +46,9 @@ local res = require("rend_graph_utils.res")
 local task = require("rend_graph_utils.task")
 local graph = require("rend_graph_utils.graph")
 
-local record voxel_svo
-    -- The subgraph injects radiance from the target's reflective-shadow-map slots.
-    injects_radiance: boolean
-end
+local voxel_svo = {}
 
-voxel_svo.injects_radiance = true
-
--- The subgraph's tasks, by role. The publication lists are empty in the atomic implementation.
+-- The feature's tasks, by role. The publication lists are empty in the atomic implementation.
 local record Tasks
     frame_begin: task.Task
     reset: task.Task
@@ -79,7 +74,7 @@ local record Tasks
     radiance_propagation: task.Task
 end
 
--- The subgraph under construction, shared by the build steps.
+-- The feature under construction, shared by the build steps.
 local record Builder
     parameters: wbe.SVORecipeParams
     target: voxel.Target
@@ -413,10 +408,9 @@ local function add_svogi_injection(builder: Builder)
     local radiance_bindings = bind_named(builder, { "spot_light_infos", "svo_info", "svo_leaf_buffer", "svo_node_buffer" })
     radiance_bindings.index_buffer = buffers.svogi_radiance_index_buffer
     radiance_bindings.staged_buffer = buffers.svogi_radiance_staged_buffer
-    -- The slots and the shadow sampler belong to the enclosing graph, so the subgraph reaches them through ports.
-    radiance_bindings.shadow_sampler = res.port("shadow_sampler")
+    radiance_bindings.shadow_sampler = builder.target.shadow_sampler
     for slot in pairs(builder.target.rsm_slots) do
-        radiance_bindings[slot] = res.port(slot)
+        radiance_bindings[slot] = builder.target.rsm_slots[slot]
     end
     tasks.radiance_injection = task.compute({
         pipeline = pipelines.radiance_injection,
@@ -550,77 +544,11 @@ local function add_debug_views(builder: Builder)
         buffers.svo_pre_deferred_debug_draw_indirect_buffer, PRE_DEFERRED_DRAW, toggles.pre_deferred_propagation)
 end
 
--- The tasks of every part, concatenated in order.
-local function sequence(...: {task.Task}): {task.Task}
-    local result: {task.Task} = {}
-    for _, part in ipairs({ ... }) do
-        for _, overlay_task in ipairs(part) do
-            result[#result + 1] = overlay_task
-        end
-    end
-    return result
-end
-
--- Every task using a buffer, in execution order; the publication passes of the pass-published implementation take their
--- place in the chains of the buffers they publish. The injection reads the completed tree; it reaches the graphics queue
--- through the overlays that follow it.
-local function connect_tasks(builder: Builder)
-    local buffers = builder.buffers
-    local tasks = builder.tasks
-    local injection = { tasks.occupancy_injection, tasks.occupancy_propagation, tasks.radiance_injection,
-        tasks.radiance_reduction, tasks.radiance_propagation }
-    -- The static rasterization, then the static deferred construction and the dynamic rasterization, which the publication
-    -- passes follow.
-    local static_rasterization = { tasks.reset, tasks.build, tasks.build_double_sided }
-    local deferred_and_dynamic = { tasks.static_deferred, tasks.clear_dynamic, tasks.dynamic[1], tasks.dynamic[2] }
-    graph.chain(buffers.svo_info, { tasks.frame_begin, tasks.reset })
-    graph.chain(buffers.svo_info, sequence(static_rasterization, tasks.static_publication, deferred_and_dynamic,
-        tasks.dynamic_publication, { tasks.capture_pre_deferred_debug, tasks.dynamic_deferred }, injection,
-        { tasks.setup_debug_draw, tasks.find_debug_draw_nodes, tasks.debug_draw }))
-    graph.chain(buffers.svo_node_buffer, sequence(static_rasterization, tasks.static_publication, deferred_and_dynamic,
-        tasks.dynamic_publication, { tasks.dynamic_deferred }, injection,
-        { tasks.setup_debug_draw, tasks.find_debug_draw_nodes, tasks.debug_draw, tasks.pre_deferred_debug_draw }))
-    graph.chain(buffers.svo_leaf_buffer, sequence({
-        tasks.build,
-        tasks.build_double_sided,
-        tasks.static_deferred,
-        tasks.dynamic[1],
-        tasks.dynamic[2],
-        tasks.dynamic_deferred,
-    }, injection, { tasks.find_debug_draw_nodes, tasks.debug_draw, tasks.pre_deferred_debug_draw }))
-    graph.chain(buffers.svo_deferred_list_ping, {
-        tasks.reset,
-        tasks.build,
-        tasks.build_double_sided,
-        tasks.static_deferred,
-        tasks.clear_dynamic,
-        tasks.dynamic[1],
-        tasks.dynamic[2],
-        tasks.capture_pre_deferred_debug,
-        tasks.dynamic_deferred,
-    })
-    graph.chain(buffers.svo_deferred_list_pong, { tasks.reset, tasks.static_deferred, tasks.clear_dynamic, tasks.dynamic_deferred })
-    graph.chain({ buffers.svo_pre_deferred_debug_info_buffer, buffers.svo_pre_deferred_debug_list_buffer,
-        buffers.svo_pre_deferred_debug_draw_indirect_buffer }, { tasks.capture_pre_deferred_debug, tasks.pre_deferred_debug_draw })
-    graph.chain({ buffers.svo_debug_draw_indirect_buffer, buffers.svo_debug_draw_node_list },
-        { tasks.setup_debug_draw, tasks.find_debug_draw_nodes, tasks.debug_draw })
-    -- The occupancy view reads the propagated occupancy.
-    graph.chain(buffers.svogi_occupancy_buffer, { tasks.occupancy_injection, tasks.occupancy_propagation, tasks.debug_draw })
-    graph.chain(buffers.svogi_radiance_index_buffer,
-        { tasks.reset_radiance_index, tasks.radiance_injection, tasks.radiance_sort, tasks.radiance_reduction })
-    graph.chain(buffers.svogi_radiance_staged_buffer, { tasks.radiance_injection, tasks.radiance_reduction })
-    -- The radiance view reads the propagated radiance.
-    graph.chain(buffers.svo_reduced_radiance_buffer, { tasks.radiance_reduction, tasks.radiance_propagation, tasks.debug_draw })
-    -- The overlays draw in this order.
-    graph.chain({ builder.color, builder.depth }, { tasks.debug_draw, tasks.pre_deferred_debug_draw })
-end
-
--- The SVO as a subgraph task named name, whose overlays draw on its `color` and `depth` ports, bound to the target's.
-function voxel_svo.subgraph(name: string, parameters: wbe.SVORecipeParams, target: voxel.Target): task.Task
+function voxel_svo.add_tasks(g: graph.Builder, parameters: wbe.SVORecipeParams, target: voxel.Target)
     local pass_published = is_pass_published(parameters)
     local buffers = create_buffers(parameters)
-    local color = res.port("color")
-    local depth = res.port("depth")
+    local color = target.color_target
+    local depth = target.depth_target
     local static_mesh = res.mesh("static_mesh")
     local dynamic_mesh = res.mesh("dynamic_mesh")
     local builder: Builder = {
@@ -641,36 +569,35 @@ function voxel_svo.subgraph(name: string, parameters: wbe.SVORecipeParams, targe
     add_dynamic_construction(builder)
     add_svogi_injection(builder)
     add_debug_views(builder)
-    connect_tasks(builder)
-    local ports: {string:res.Resource} = {
-        color = target.color_target,
-        depth = target.depth_target,
-        shadow_sampler = target.shadow_sampler,
-    }
-    for slot, resource in pairs(target.rsm_slots) do
-        ports[slot] = resource
-    end
     local tasks = builder.tasks
-    return task.subgraph({
-        name = name,
-        tasks = sequence({ tasks.frame_begin, tasks.reset, tasks.build, tasks.build_double_sided }, tasks.static_publication,
-            { tasks.static_deferred, tasks.clear_dynamic }, tasks.dynamic, tasks.dynamic_publication, {
-                tasks.capture_pre_deferred_debug,
-                tasks.dynamic_deferred,
-                tasks.occupancy_injection,
-                tasks.occupancy_propagation,
-                tasks.reset_radiance_index,
-                tasks.radiance_injection,
-                tasks.radiance_sort,
-                tasks.radiance_reduction,
-                tasks.radiance_propagation,
-                tasks.setup_debug_draw,
-                tasks.find_debug_draw_nodes,
-                tasks.debug_draw,
-                tasks.pre_deferred_debug_draw,
-            }),
-        ports = ports,
-    })
+    g:add_task(tasks.frame_begin)
+    g:add_task(tasks.reset)
+    g:add_task(tasks.build)
+    g:add_task(tasks.build_double_sided)
+    for _, pass in ipairs(tasks.static_publication) do
+        g:add_task(pass)
+    end
+    g:add_task(tasks.static_deferred)
+    g:add_task(tasks.clear_dynamic)
+    for _, pass in ipairs(tasks.dynamic) do
+        g:add_task(pass)
+    end
+    for _, pass in ipairs(tasks.dynamic_publication) do
+        g:add_task(pass)
+    end
+    g:add_task(tasks.capture_pre_deferred_debug)
+    g:add_task(tasks.dynamic_deferred)
+    g:add_task(tasks.occupancy_injection)
+    g:add_task(tasks.occupancy_propagation)
+    g:add_task(tasks.reset_radiance_index)
+    g:add_task(tasks.radiance_injection)
+    g:add_task(tasks.radiance_sort)
+    g:add_task(tasks.radiance_reduction)
+    g:add_task(tasks.radiance_propagation)
+    g:add_task(tasks.setup_debug_draw)
+    g:add_task(tasks.find_debug_draw_nodes)
+    g:add_task(tasks.debug_draw)
+    g:add_task(tasks.pre_deferred_debug_draw)
 end
 
 return voxel_svo

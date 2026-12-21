@@ -23,7 +23,7 @@ namespace WhiteBirdEngine {
 /**
  * @class RecipeFeatureParams
  * @brief The parameters every feature module of the deferred recipe receives: the base of each feature's parameters.
- * @details The recipe requires `module` and calls its `subgraph(id, params, target)`. Copyable and movable.
+ * @details The recipe requires `module` and calls its `add_tasks(g, params, target)`. Copyable and movable.
  */
 struct WBE_META(WBE_REFLECT_SCRIPT) RecipeFeatureParams {
     /**

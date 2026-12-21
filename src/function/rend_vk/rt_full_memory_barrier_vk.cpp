@@ -46,7 +46,7 @@ Unique<IRendTaskVK> RTFullMemoryBarrierVK::create(
 
 void RTFullMemoryBarrierVK::append_accesses(
     Vector<ResAccessVK, RendAlloc>& /*p_reads*/, Vector<ResAccessVK, RendAlloc>& p_writes) const {
-    // The barrier covers every command, which the edge to the next task synchronizes after.
+    // The barrier covers every command, so subsequent users wait for all prior work.
     p_writes.push_back({.res_id = resource_id, .usage = RendResUsageVK::ALL_COMMANDS});
 }
 

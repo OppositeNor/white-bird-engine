@@ -48,34 +48,32 @@ namespace WhiteBirdEngine {
 
 namespace {
 
-// What every level of a recipe shares: its subgraphs are built into descriptors of their own.
 struct BuildState {
     const RendGraphRecipeImportsVK& imports;
     const RendContextVK* rend_data;
     // The graph the recipe is built for; null when it is not built for one.
     IRendGraph* rend_graph;
-    // The supplied imports and tasks some level of the recipe declares.
     std::set<std::string, std::less<>> declared_imports;
     std::set<std::string, std::less<>> imported_tasks;
 };
 
-std::string resource_location(std::string_view p_scope, size_t p_index, const RendRecipeResourceVK& p_resource) {
-    return p_resource.name.empty() ? std::format("{}resources[{}] '{}'", p_scope, p_index, p_resource.id)
-                                   : std::format("{}resources[{}] '{}' ({})", p_scope, p_index, p_resource.name, p_resource.id);
+std::string resource_location(size_t p_index, const RendRecipeResourceVK& p_resource) {
+    return p_resource.name.empty() ? std::format("resources[{}] '{}'", p_index, p_resource.id)
+                                   : std::format("resources[{}] '{}' ({})", p_index, p_resource.name, p_resource.id);
 }
 
-std::string task_location(std::string_view p_scope, size_t p_index, const RendRecipeTaskVK& p_task) {
-    return p_task.name.empty() ? std::format("{}tasks[{}] '{}'", p_scope, p_index, p_task.id)
-                               : std::format("{}tasks[{}] '{}' ({})", p_scope, p_index, p_task.name, p_task.id);
+std::string task_location(size_t p_index, const RendRecipeTaskVK& p_task) {
+    return p_task.name.empty() ? std::format("tasks[{}] '{}'", p_index, p_task.id)
+                               : std::format("tasks[{}] '{}' ({})", p_index, p_task.name, p_task.id);
 }
 
-void bind_imports(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, BuildState& p_state, std::string_view p_scope) {
+void bind_imports(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, BuildState& p_state) {
     std::set<std::string, std::less<>> declared;
     for (size_t i = 0; i < p_recipe.imports.size(); ++i) {
         const std::string& name = p_recipe.imports[i];
         if (!declared.insert(name).second) {
             throw std::runtime_error(std::format(
-                "Failed to build render graph recipe: {}imports[{}] '{}' is listed more than once.", p_scope, i, name));
+                "Failed to build render graph recipe: imports[{}] '{}' is listed more than once.", i, name));
         }
         if (p_state.imports.contains(name)) {
             p_state.imports.bind(p_graph, name);
@@ -87,30 +85,28 @@ void bind_imports(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, B
             p_state.rend_graph != nullptr ? p_state.rend_graph->try_acquire_registered_resource(name) : Ref<IRendObject>();
         if (registered == MEM_NULL) {
             throw std::runtime_error(std::format(
-                "Failed to build render graph recipe: {}imports[{}] '{}' is neither supplied nor registered on the render graph.", p_scope, i, name));
+                "Failed to build render graph recipe: imports[{}] '{}' is neither supplied nor registered on the render graph.", i, name));
         }
         const auto* bindable = dynamic_cast<const IBindableRendResourceVK*>(registered.get());
         if (bindable == nullptr) {
             throw std::runtime_error(std::format(
-                "Failed to build render graph recipe: {}imports[{}] '{}' is registered on the render graph, but cannot be bound.", p_scope, i, name));
+                "Failed to build render graph recipe: imports[{}] '{}' is registered on the render graph, but cannot be bound.", i, name));
         }
         p_graph.add_resource(name, *bindable);
     }
 }
 
-void apply_registrations(const RendGraphRecipeVK& p_recipe, BuildState& p_state, std::string_view p_scope) {
+void apply_registrations(const RendGraphRecipeVK& p_recipe, BuildState& p_state) {
     for (size_t i = 0; i < p_recipe.registrations.size(); ++i) {
         const RendRecipeRegistrationVK& registration = p_recipe.registrations[i];
         if (p_state.rend_graph == nullptr) {
-            throw std::runtime_error(std::format("Failed to build render graph recipe: {}registrations[{}] '{}' needs a render graph, but the recipe is built for none.",
-                p_scope,
+            throw std::runtime_error(std::format("Failed to build render graph recipe: registrations[{}] '{}' needs a render graph, but the recipe is built for none.",
                 i,
                 registration.key));
         }
         const TypeUUIDManager* type_uuids = TypeUUIDManager::get_singleton();
         if (type_uuids == nullptr) {
-            throw std::runtime_error(std::format("Failed to build render graph recipe: {}registrations[{}] '{}' names its description type, but the type registry is unavailable.",
-                p_scope,
+            throw std::runtime_error(std::format("Failed to build render graph recipe: registrations[{}] '{}' names its description type, but the type registry is unavailable.",
                 i,
                 registration.key));
         }
@@ -118,22 +114,22 @@ void apply_registrations(const RendGraphRecipeVK& p_recipe, BuildState& p_state,
     }
 }
 
-void declare_resources(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, std::string_view p_scope) {
+void declare_resources(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe) {
     std::set<std::string, std::less<>> ids;
     for (size_t i = 0; i < p_recipe.resources.size(); ++i) {
         const RendRecipeResourceVK& resource = p_recipe.resources[i];
         if (resource.id.empty()) {
-            throw std::runtime_error(std::format("Failed to build render graph recipe: {}resources[{}] has an empty id.", p_scope, i));
+            throw std::runtime_error(std::format("Failed to build render graph recipe: resources[{}] has an empty id.", i));
         }
         if (!ids.insert(resource.id).second || p_graph.contains_resource(resource.id)) {
             throw std::runtime_error(std::format("Failed to build render graph recipe: {} repeats a resource or import id.",
-                resource_location(p_scope, i, resource)));
+                resource_location(i, resource)));
         }
         const int kind_count = static_cast<int>(resource.buffer.has_value()) + static_cast<int>(resource.image.has_value()) +
                                static_cast<int>(resource.image_view.has_value()) + static_cast<int>(resource.sampler.has_value());
         if (kind_count != 1) {
             throw std::runtime_error(std::format("Failed to build render graph recipe: {} must set exactly one of buffer, image, image_view, and sampler.",
-                resource_location(p_scope, i, resource)));
+                resource_location(i, resource)));
         }
         if (resource.buffer.has_value()) {
             p_graph.add_buffer(resource.id, [params = *resource.buffer](const RendGraphContextVK& /*p_context*/) {
@@ -290,50 +286,13 @@ void add_multiplexer_task(RendGraphDescVK& p_graph, const RendRecipeTaskVK& p_re
     p_graph.add_task(std::move(task));
 }
 
-void build_level(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, BuildState& p_state, std::string_view p_scope);
-
-// Build a subgraph task's nested recipe and add it to the graph under the task's id.
-void add_subgraph_task(RendGraphDescVK& p_graph, const RendRecipeTaskVK& p_recipe_task, BuildState& p_state, std::string_view p_location) {
-    if (p_recipe_task.import || !p_recipe_task.type.empty() || !p_recipe_task.params.is_nil() || sets_map(p_recipe_task.aliases)) {
-        throw std::runtime_error(std::format(
-            "Failed to build render graph recipe: {} is a subgraph, so it cannot set a type, params, aliases, or import.", p_location));
-    }
-    RendGraphRecipeVK recipe;
-    SerializableSD<RendGraphRecipeVK>::deserialize(p_recipe_task.subgraph, recipe);
-    if (sets_map(recipe.exports)) {
-        throw std::runtime_error(std::format(
-            "Failed to build render graph recipe: {} subgraph exports resources; only the outermost recipe exports.", p_location));
-    }
-    RendSubgraphDescVK subgraph(p_graph.alloc, p_graph.rend_graph);
-    subgraph.debug_name = p_recipe_task.name;
-    for (const std::string& port : recipe.ports) {
-        subgraph.add_port(port);
-    }
-    build_level(subgraph.graph, recipe, p_state, std::format("{} subgraph ", p_location));
-    for (RendTaskDescVK& task : subgraph.graph.tasks) {
-        task.factory = wrap_gating(std::move(task.factory), p_recipe_task, p_state.rend_data, p_location);
-    }
-    std::vector<std::pair<std::string, std::string>> bound;
-    for_each_resource_entry(
-        p_recipe_task.ports, "ports", "port", p_location, [&bound](const std::string& p_port, const std::string& p_resource) {
-            bound.emplace_back(p_port, p_resource);
-        });
-    std::vector<RendSubgraphPortBindingVK> bindings;
-    bindings.reserve(bound.size());
-    for (const auto& [port, resource] : bound) {
-        bindings.push_back({.port = port, .resource = resource});
-    }
-    p_graph.add_subgraph(p_recipe_task.id, subgraph, bindings);
-}
-
-void add_tasks(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, BuildState& p_state, std::string_view p_scope) {
+void add_tasks(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, BuildState& p_state) {
     std::set<std::string, std::less<>> ids;
-    std::set<std::string, std::less<>> subgraph_ids;
     for (size_t i = 0; i < p_recipe.tasks.size(); ++i) {
         const RendRecipeTaskVK& recipe_task = p_recipe.tasks[i];
-        const std::string location = task_location(p_scope, i, recipe_task);
+        const std::string location = task_location(i, recipe_task);
         if (recipe_task.id.empty()) {
-            throw std::runtime_error(std::format("Failed to build render graph recipe: {}tasks[{}] has an empty id.", p_scope, i));
+            throw std::runtime_error(std::format("Failed to build render graph recipe: tasks[{}] has an empty id.", i));
         }
         if (!ids.insert(recipe_task.id).second) {
             throw std::runtime_error(std::format("Failed to build render graph recipe: {} repeats a task id.", location));
@@ -341,17 +300,9 @@ void add_tasks(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, Buil
         if (recipe_task.select.has_value() && recipe_task.branches.empty()) {
             throw std::runtime_error(std::format("Failed to build render graph recipe: {} sets a select but no branches.", location));
         }
-        if (!recipe_task.branches.empty() && (recipe_task.import || !recipe_task.subgraph.is_nil())) {
+        if (!recipe_task.branches.empty() && recipe_task.import) {
             throw std::runtime_error(std::format(
-                "Failed to build render graph recipe: {} sets branches, so it cannot be an import or a subgraph.", location));
-        }
-        if (!recipe_task.subgraph.is_nil()) {
-            add_subgraph_task(p_graph, recipe_task, p_state, location);
-            subgraph_ids.insert(recipe_task.id);
-            continue;
-        }
-        if (sets_map(recipe_task.ports)) {
-            throw std::runtime_error(std::format("Failed to build render graph recipe: {} sets ports but is not a subgraph.", location));
+                "Failed to build render graph recipe: {} sets branches, so it cannot be an import.", location));
         }
         if (recipe_task.import) {
             add_imported_task(p_graph, recipe_task, p_state, location);
@@ -372,36 +323,6 @@ void add_tasks(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, Buil
         task.debug_name = recipe_task.name;
         task.factory = wrap_gating(std::move(task.factory), recipe_task, p_state.rend_data, location);
     }
-    // Edges may point to later tasks, so they are added once every task exists. They may also name a subgraph's task.
-    const auto is_task = [&p_graph](std::string_view p_id) {
-        return std::ranges::any_of(p_graph.tasks, [p_id](const RendTaskDescVK& p_task) {
-            return p_task.task_id == p_id;
-        });
-    };
-    for (size_t i = 0; i < p_recipe.tasks.size(); ++i) {
-        const RendRecipeTaskVK& recipe_task = p_recipe.tasks[i];
-        for (size_t j = 0; j < recipe_task.connect.size(); ++j) {
-            const RendRecipeEdgeVK& edge = recipe_task.connect[j];
-            if (!ids.contains(edge.to) && !is_task(edge.to)) {
-                throw std::runtime_error(std::format("Failed to build render graph recipe: {} connect[{}] targets the unknown task '{}'.",
-                    task_location(p_scope, i, recipe_task),
-                    j,
-                    edge.to));
-            }
-            if (subgraph_ids.contains(recipe_task.id)) {
-                p_graph.get_subgraph(recipe_task.id).connect(edge.to, edge.resource);
-            } else {
-                p_graph.get_task(recipe_task.id).connect(edge.to, edge.resource);
-            }
-        }
-    }
-}
-
-void build_level(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, BuildState& p_state, std::string_view p_scope) {
-    apply_registrations(p_recipe, p_state, p_scope);
-    bind_imports(p_graph, p_recipe, p_state, p_scope);
-    declare_resources(p_graph, p_recipe, p_scope);
-    add_tasks(p_graph, p_recipe, p_state, p_scope);
 }
 
 } // namespace
@@ -487,13 +408,13 @@ RendGraphDescVK RendGraphRecipeBuilderVK::build(
     }
     RendGraphRecipeVK recipe;
     SerializableSD<RendGraphRecipeVK>::deserialize(p_recipe, recipe);
-    if (!recipe.ports.empty()) {
-        throw std::runtime_error("Failed to build render graph recipe: only a subgraph's nested recipe declares ports.");
-    }
     RendGraphDescVK graph(p_rend_data->alloc, p_rend_graph);
     BuildState state{
         .imports = p_imports, .rend_data = p_rend_data, .rend_graph = p_rend_graph, .declared_imports = {}, .imported_tasks = {}};
-    build_level(graph, recipe, state, "");
+    apply_registrations(recipe, state);
+    bind_imports(graph, recipe, state);
+    declare_resources(graph, recipe);
+    add_tasks(graph, recipe, state);
     for_each_resource_entry(
         recipe.exports, "exports", "export", "the recipe", [&graph](const std::string& p_name, const std::string& p_resource) {
             graph.add_export(p_name, p_resource);

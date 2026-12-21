@@ -212,19 +212,6 @@ local function add_output(image_layout: Layout, resource_handles: Resources, swa
     return { write_pixels = write_pixels, post_processing = post_processing, present = present, draw_imgui = draw_imgui }
 end
 
--- Order the line bookkeeping and the keys before the write, and the output images through post-processing and
--- presentation.
-local function connect_tasks(resource_handles: Resources, resource_registration: KeyRegistrationTasks, sort_task: task.Task,
-    output_tasks: OutputTasks)
-    graph.chain(resource_handles.column_offsets,
-        { resource_registration.count_mask, resource_registration.prefix_sum, resource_registration.register_keys, output_tasks.write_pixels })
-    graph.chain(resource_handles.mask, { resource_registration.register_keys, output_tasks.write_pixels })
-    graph.chain(resource_handles.sort_buffers.keys, { resource_registration.register_keys, sort_task, output_tasks.write_pixels })
-    graph.chain(resource_handles.destination, { output_tasks.write_pixels, output_tasks.post_processing })
-    graph.chain(resource_handles.post_processing_output, { output_tasks.post_processing, output_tasks.present })
-    graph.chain(resource_handles.swap_chain, { output_tasks.present, output_tasks.draw_imgui })
-end
-
 local exports = {}
 
 function exports.build(context: wbe.PixelSortingRecipeContext, _parameters: {string:any}): wbe.RendGraphRecipeVK
@@ -233,20 +220,17 @@ function exports.build(context: wbe.PixelSortingRecipeContext, _parameters: {str
     local registration = add_key_registration(layout, resources)
     local radix_sort = sort.radix_sort_task(resources.sort_buffers, { name = "radix_sort" })
     local output = add_output(layout, resources, context.swap_chain_format)
-    connect_tasks(resources, registration, radix_sort, output)
-    return graph.build({
-        tasks = {
-            registration.count_mask,
-            registration.prefix_sum,
-            registration.register_keys,
-            radix_sort,
-            output.write_pixels,
-            output.post_processing,
-            output.present,
-            output.draw_imgui,
-        },
-        exports = { post_processing_output_image = resources.post_processing_output_image },
-    })
+    local g = graph.new()
+    g:add_task(registration.count_mask)
+    g:add_task(registration.prefix_sum)
+    g:add_task(registration.register_keys)
+    g:add_task(radix_sort)
+    g:add_task(output.write_pixels)
+    g:add_task(output.post_processing)
+    g:add_task(output.present)
+    g:add_task(output.draw_imgui)
+    g:add_export("post_processing_output_image", resources.post_processing_output_image)
+    return g:build()
 end
 
 return exports

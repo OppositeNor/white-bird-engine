@@ -12,9 +12,6 @@
 -- See the License for the specific language governing permissions and
 -- limitations under the License.
 
--- Assembles render-graph recipes from the handles of rend_graph_utils.res and rend_graph_utils.task, declared in
--- rend_graph_utils.graph_types: chain() orders tasks, and build() generates the ids of the declared resources and tasks it
--- reaches, registers the entries the registered handles they name describe, and emits the plain recipe tables C++ consumes.
 
 local type wbe = require("wbe")
 local type res_types = require("rend_graph_utils.res_types")
@@ -30,8 +27,6 @@ local validate_name = handles.validate_name
 local validate_graph_resource = handles.validate_graph_resource
 local validate_task = handles.validate_task
 local validate_list = handles.validate_list
-local connection_resources = handles.connection_resources
-local append_edge = handles.append_edge
 local snapshot = handles.snapshot
 local contains_handle = handles.contains_handle
 local sorted_keys = handles.sorted_keys
@@ -70,35 +65,16 @@ local function hash(text: string): integer
     return result
 end
 
--- Order tasks on every one of resources, each after the one before it.
-local function chain(resources: any, tasks: {Task})
-    local list = connection_resources(resources)
-    validate_list(tasks, "task", true)
-    for _, task in ipairs(tasks) do
-        validate_task(task)
-    end
-    for _, resource in ipairs(list) do
-        for i = 2, #tasks do
-            append_edge(tasks[i - 1], tasks[i], resource)
-        end
-    end
-end
-graph.chain = chain
-
 local function non_empty<T>(map: {string:T}): {string:T}
     return next(map) ~= nil and map or nil
 end
 
 -- Emit the recipe of tasks: generate the ids of the declared resources and tasks they reach, in the order of the list.
--- port_names are the ports of a nested recipe, and exports the resources C++ acquires by name.
-local function build_recipe(tasks: {Task}, port_names: {string},
-    exports: {string:Resource}): wbe.RendGraphRecipeVK
+local function build_recipe(tasks: {Task}, exports: {string:Resource}): wbe.RendGraphRecipeVK
     validate_list(tasks, "task", true)
     local resources: {wbe.RendRecipeResourceVK} = {}
     local imports: {string} = {}
-    local ports: {string} = {}
     local import_ids: {string:boolean} = {}
-    local port_ids: {string:boolean} = {}
     local ids: {Resource:string} = {}
     local generated_ids: {string:boolean} = {}
     local ordinals: {string:integer} = {}
@@ -141,27 +117,10 @@ local function build_recipe(tasks: {Task}, port_names: {string},
     end
 
     local function add_import(identifier: string)
-        if port_ids[identifier] then
-            error("rend_graph: '" .. identifier .. "' is both an import and a port.", 4)
-        end
         if not import_ids[identifier] then
             imports[#imports + 1] = identifier
             import_ids[identifier] = true
         end
-    end
-
-    local function add_port(port_name: string)
-        if import_ids[port_name] then
-            error("rend_graph: '" .. port_name .. "' is both an import and a port.", 4)
-        end
-        if not port_ids[port_name] then
-            ports[#ports + 1] = port_name
-            port_ids[port_name] = true
-        end
-    end
-
-    for _, port_name in ipairs(port_names) do
-        add_port(port_name)
     end
 
     local function resource_id(resource_handle: Resource): string
@@ -184,9 +143,6 @@ local function build_recipe(tasks: {Task}, port_names: {string},
             id = resource_handle.key
             add_import(id)
             add_registration(resource_handle)
-        elseif kind == "port" then
-            id = resource_handle.key
-            add_port(id)
         elseif kind == "member" then
             id = resource_handle.key
         else
@@ -263,20 +219,11 @@ local function build_recipe(tasks: {Task}, port_names: {string},
         return result
     end
 
-    -- Task ids first, so that edges may point to later tasks.
-    local task_ids: {Task:string} = {}
-    for index, task in ipairs(tasks) do
-        validate_task(task)
-        if task_ids[task] ~= nil then
-            error("rend_graph: task " .. index .. " is listed twice.", 3)
-        end
-        task_ids[task] = task.kind == "import" and task.key or generate_id(task.type or task.kind, task.name)
-    end
     local wire_tasks: {wbe.RendRecipeTaskVK} = {}
     for _, task in ipairs(tasks) do
         local aliases: {string:string} = {}
         local wire_task: wbe.RendRecipeTaskVK = {
-            id = task_ids[task],
+            id = task.kind == "import" and task.key or generate_id(task.type or task.kind, task.name),
             name = task.name,
             type = task.type,
             import = task.kind == "import" or nil,
@@ -296,25 +243,9 @@ local function build_recipe(tasks: {Task}, port_names: {string},
                 }
             end
             wire_task.branches = branches
-        elseif task.kind == "subgraph" then
-            wire_task.subgraph = build_recipe(task.subgraph_tasks, sorted_keys(task.ports), {})
-            local wire_ports: {string:string} = {}
-            lower_bindings(task.ports, wire_ports)
-            wire_task.ports = wire_ports
         end
         lower_bindings(task.bindings, aliases)
         wire_task.aliases = non_empty(aliases)
-        if #task.edges ~= 0 then
-            local edges: {wbe.RendRecipeEdgeVK} = {}
-            for _, edge in ipairs(task.edges) do
-                local to = task_ids[edge.to]
-                if to == nil then
-                    error("rend_graph: an edge leaves the built tasks; list both of its tasks.", 3)
-                end
-                edges[#edges + 1] = { to = to, resource = resource_id(edge.resource) }
-            end
-            wire_task.connect = edges
-        end
         wire_tasks[#wire_tasks + 1] = wire_task
     end
     local wire_exports: {string:string} = {}
@@ -323,17 +254,53 @@ local function build_recipe(tasks: {Task}, port_names: {string},
         wire_exports[export_name] = resource_id(exports[export_name])
     end
     return { imports = imports, registrations = wire_registrations, resources = resources, tasks = wire_tasks,
-        ports = ports, exports = non_empty(wire_exports) }
+        exports = non_empty(wire_exports) }
 end
 
--- The recipe of descriptor's tasks, in order, and its exports.
-function graph.build(desc: graph.BuildDesc): wbe.RendGraphRecipeVK
+function graph.new(): graph.Builder
+    local builder: graph.Builder = {}
+    local tasks: {Task} = {}
+    local added: {Task:boolean} = {}
+    local imported: {string:boolean} = {}
     local exports: {string:Resource} = {}
-    for export_name, resource in pairs(desc.exports or {}) do
-        validate_graph_resource(resource)
-        exports[export_name] = resource
+    local finalized = false
+
+    local function require_open()
+        if finalized then
+            error("rend_graph: builder already finalized.", 3)
+        end
     end
-    return build_recipe(desc.tasks, {}, exports)
+
+    function builder:add_task(handle: Task): Task
+        require_open()
+        validate_task(handle)
+        if added[handle] or (handle.kind == "import" and imported[handle.key]) then
+            error("rend_graph: task is listed twice.", 2)
+        end
+        added[handle] = true
+        if handle.kind == "import" then
+            imported[handle.key] = true
+        end
+        tasks[#tasks + 1] = handle
+        return handle
+    end
+
+    function builder:add_export(name: string, resource: Resource)
+        require_open()
+        validate_name(name, "an export name")
+        validate_graph_resource(resource)
+        if exports[name] ~= nil then
+            error("rend_graph: duplicate export '" .. name .. "'.", 2)
+        end
+        exports[name] = resource
+    end
+
+    function builder:build(): wbe.RendGraphRecipeVK
+        require_open()
+        finalized = true
+        return build_recipe(tasks, exports)
+    end
+    return builder
 end
 
 return graph

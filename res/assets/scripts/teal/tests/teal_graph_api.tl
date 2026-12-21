@@ -88,16 +88,22 @@ function exports.build(): wbe.RendGraphRecipeVK
         toggle = { event = "select_toggle", enabled = true },
     })
     local overlay = task.import("overlay")
-    local outputs = { color, buffer }
-    graph.chain(outputs, { prepare, draw, overlay })
-    prepare:connect_all({ draw, overlay }, outputs)
-    draw:connect(overlay, outputs)
-    draw:inputs_from(prepare, { typed_input = buffer })
-    return graph.build({
-        tasks = { prepare, draw, mesh_draw, draw_indirect, compute_indirect, sequence, mipmaps, readback, barrier, ping_pong,
-            multiplexer, overlay },
-        exports = { color = color },
-    })
+    draw:bind("typed_input", buffer)
+    local g = graph.new()
+    g:add_task(prepare)
+    g:add_task(draw)
+    g:add_task(mesh_draw)
+    g:add_task(draw_indirect)
+    g:add_task(compute_indirect)
+    g:add_task(sequence)
+    g:add_task(mipmaps)
+    g:add_task(readback)
+    g:add_task(barrier)
+    g:add_task(ping_pong)
+    g:add_task(multiplexer)
+    g:add_task(overlay)
+    g:add_export("color", color)
+    return g:build()
 end
 
 return exports

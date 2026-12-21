@@ -32,7 +32,9 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
         parts = { "opaque" },
         clear_values = { { color = { 0.0, 0.0, 0.0, 1.0 } } },
     }, { name = "draw_triangle" }):color_target(0, res.import("swap_chain"))
-    return graph.build({ tasks = { draw } })
+    local g = graph.new()
+    g:add_task(draw)
+    return g:build()
 end
 
 return exports

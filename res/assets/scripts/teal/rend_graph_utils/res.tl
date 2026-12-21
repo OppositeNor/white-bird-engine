@@ -14,7 +14,7 @@
 
 -- The resource handles of render-graph recipes, declared in rend_graph_utils.res_types: resources the recipe declares,
 -- imports, ports, and entries registered on the graph. Creating a handle only describes the resource; a registered
--- handle carries its description, and graph.build() registers the entry when a built task names it. The
+-- handle carries its description, and g:build() registers the entry when a built task names it. The
 -- registered-resource constructors (res.mesh(), res.compute_pipeline(), ...) come from the generated installer
 -- rend_graph_utils.rend_graph_res.
 
@@ -27,7 +27,7 @@ local type Resource = res.Resource
 
 local function is_image(resource_handle: Resource): boolean
     local kind = resource_handle.kind
-    return kind == "image" or kind == "import" or kind == "member" or kind == "port"
+    return kind == "image" or kind == "import" or kind == "member"
 end
 
 local function new_resource(resource_handle: Resource): Resource
@@ -73,7 +73,7 @@ end
 
 -- Attach the description resource_handle is registered with, of the reflected struct type_name. It is validated and
 -- copied now, so that a wrong description fails at the call that passes it and later changes to the table do not reach
--- it; graph.build() registers it.
+-- it; g:build() registers it.
 local function describe_registration(resource_handle: Resource, type_name: string, resource_description: any): Resource
     handles.validate_name(type_name, "a description type name")
     if handles.contains_handle(resource_description) then
@@ -167,12 +167,6 @@ end
 function res.registered_image(resource_key: string, resource_description: wbe.RDParamsImageVK): Resource
     local resource = res.import(resource_key)
     return describe_registration(resource, "RDParamsImageVK", resource_description)
-end
-
--- A port of a subgraph, which the subgraph binds to a resource of the enclosing graph.
-function res.port(port_name: string): Resource
-    handles.validate_name(port_name, "a port name")
-    return new_resource({ kind = "port", key = port_name })
 end
 
 return res
