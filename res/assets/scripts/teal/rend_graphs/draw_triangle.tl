@@ -23,7 +23,8 @@ local graph = require("rend_graph_utils.graph")
 local exports = {}
 
 function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:any}): wbe.RendGraphRecipeVK
-    local draw = task.draw_mesh({
+    local g = graph.new()
+    g:add_task(task.draw_mesh({
         mesh = res.mesh("triangle", { mesh = "triangle" }),
         pipeline = { default = res.graphics_pipeline("draw_triangle_pipeline", {
             pipeline = "draw_triangle_pipeline",
@@ -31,9 +32,7 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
         }) },
         parts = { "opaque" },
         clear_values = { { color = { 0.0, 0.0, 0.0, 1.0 } } },
-    }, { name = "draw_triangle" }):color_target(0, res.import("swap_chain"))
-    local g = graph.new()
-    g:add_task(draw)
+    }, { name = "draw_triangle" }):color_target(0, res.import("swap_chain")))
     return g:build()
 end
 

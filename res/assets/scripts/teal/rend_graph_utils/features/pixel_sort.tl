@@ -104,13 +104,18 @@ function pixel_sort.add_tasks(g: graph.Builder, params: wbe.PixelSortRecipeParam
     local register_keys_pipeline = res.compute_pipeline_of("register_pixel_sort_keys" .. direction_suffix)
     local write_pixels_pipeline = res.compute_pipeline_of("write_sorted_pixels" .. direction_suffix)
 
-    local copy_source = task.compute({
+    local function add_pass(pass: task.Task)
+        pass.toggle = { event = params.toggle_event, enabled = params.enabled }
+        g:add_task(pass)
+    end
+
+    add_pass(task.compute({
         pipeline = copy_source_pipeline,
         group_count_x = tile_group_count_x,
         group_count_y = tile_group_count_y,
         queue_family = params.queue_family,
-    }, { name = "copy_pixel_sort_source", bindings = { pixel_sort_input = color, pixel_sort_source = source } })
-    local count_mask = task.compute({
+    }, { name = "copy_pixel_sort_source", bindings = { pixel_sort_input = color, pixel_sort_source = source } }))
+    add_pass(task.compute({
         pipeline = count_mask_pipeline,
         group_count_x = column_group_count,
         group_count_y = 1,
@@ -119,15 +124,15 @@ function pixel_sort.add_tasks(g: graph.Builder, params: wbe.PixelSortRecipeParam
         pixel_sort_source = source,
         pixel_sort_contrast = contrast,
         pixel_sort_column_offsets = column_offsets,
-    } })
+    } }))
     -- The prefix sums run in a single workgroup.
-    local prefix_sum = task.compute({
+    add_pass(task.compute({
         pipeline = prefix_sum_pipeline,
         group_count_x = 1,
         group_count_y = 1,
         queue_family = params.queue_family,
-    }, { name = "prefix_sum_pixel_sort_columns", bindings = { pixel_sort_column_offsets = column_offsets } })
-    local register_keys = task.compute({
+    }, { name = "prefix_sum_pixel_sort_columns", bindings = { pixel_sort_column_offsets = column_offsets } }))
+    add_pass(task.compute({
         pipeline = register_keys_pipeline,
         group_count_x = column_group_count,
         group_count_y = 1,
@@ -138,10 +143,10 @@ function pixel_sort.add_tasks(g: graph.Builder, params: wbe.PixelSortRecipeParam
         pixel_sort_column_offsets = column_offsets,
         pixel_sort_keys = sort_buffers.keys,
         pixel_sort_mask = mask,
-    } })
+    } }))
 
-    local radix_sort = sort.radix_sort_task(sort_buffers, { name = "pixel_sort_radix_sort", queue_family = params.queue_family })
-    local write_pixels = task.compute({
+    add_pass(sort.radix_sort_task(sort_buffers, { name = "pixel_sort_radix_sort", queue_family = params.queue_family }))
+    add_pass(task.compute({
         pipeline = write_pixels_pipeline,
         group_count_x = tile_group_count_x,
         group_count_y = tile_group_count_y,
@@ -153,12 +158,7 @@ function pixel_sort.add_tasks(g: graph.Builder, params: wbe.PixelSortRecipeParam
         pixel_sort_contrast = contrast,
         pixel_sort_column_offsets = column_offsets,
         pixel_sort_destination = color,
-    } })
-
-    for _, pass in ipairs({ copy_source, count_mask, prefix_sum, register_keys, radix_sort, write_pixels }) do
-        pass.toggle = { event = params.toggle_event, enabled = params.enabled }
-        g:add_task(pass)
-    end
+    } }))
 end
 
 return pixel_sort

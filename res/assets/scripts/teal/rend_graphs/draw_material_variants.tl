@@ -28,7 +28,8 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
     local function pipeline(key: string): res.Resource
         return res.graphics_pipeline(key, { pipeline = key, color_formats = { context.swap_chain_format } })
     end
-    local draw = task.draw_mesh({
+    local g = graph.new()
+    g:add_task(task.draw_mesh({
         mesh = res.mesh("material_variants.cube"),
         pipeline = {
             default = pipeline("draw_cube_unshaded_pipeline"),
@@ -39,9 +40,7 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
     }, {
         name = "draw_material_variants",
         bindings = { camera_info = res.import("camera_info") },
-    }):color_target(0, res.import("swap_chain"))
-    local g = graph.new()
-    g:add_task(draw)
+    }):color_target(0, res.import("swap_chain")))
     return g:build()
 end
 
