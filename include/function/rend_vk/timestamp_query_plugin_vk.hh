@@ -21,7 +21,6 @@
 #include "function/render/rend_defs.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_metadata_vk.hh"
 #include "function/rend_vk/rend_plugin_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "platform/file_system/path.hh"
@@ -46,9 +45,7 @@ namespace WhiteBirdEngine {
  * When enabled through RendererCapabilities::timestamp_query, the plugin brackets every render-graph task's command buffer
  * with timestamps, reads them back once the frame slot's work has completed, and accumulates per-task and per-queue
  * statistics. Task statistics are kept per registered render graph, so graphs that share task identifiers are timed
- * separately. The plugin also takes a RendGraphMetadataVK snapshot of every graph registered with the renderer. When the
- * renderer terminates it writes the statistics, and every registered graph's tasks and edges together with each task's
- * statistics, as a JSON report to get_report_path().
+ * separately. The renderer writes flat task and queue statistics to get_report_path() at shutdown.
  *
  * The plugin is owned by the renderer, is neither copyable nor movable, and is confined to the rendering thread.
  */
@@ -129,7 +126,7 @@ public:
     virtual void create_desc_arenas(RendContextVK* p_rend_data) override;
 
     /**
-     * @brief Snapshot the graph's metadata for the report and attribute its tasks' timestamps to p_graph_key.
+     * @brief Attribute its tasks' timestamps to p_graph_key.
      *
      * A graph registered again under the same key replaces the previous snapshot; samples of both graphs are accumulated
      * under the key.
@@ -171,7 +168,6 @@ public:
     virtual void on_renderer_terminating() override;
 
 private:
-    static constexpr size_t QUEUE_FAMILY_COUNT = 3;
 
     // Running duration statistics in nanoseconds, accumulated with Welford's algorithm.
     struct DurationStatistics {
@@ -190,12 +186,8 @@ private:
         // The key of the graph the task belongs to; empty for graphs not registered with the renderer.
         std::string graph_key;
         RendTaskID task_id;
+        std::string name;
         QueueFamilyVK queue_family = QueueFamilyVK::GRAPHICS;
-    };
-
-    struct RegisteredGraphMetadata {
-        std::string graph_key;
-        RendGraphMetadataVK metadata;
     };
 
     // Queries of one frame-in-flight slot. Task i owns queries 2i (start) and 2i + 1 (end).
@@ -205,7 +197,7 @@ private:
         bool task_open = false;
     };
 
-    using TaskKey = std::tuple<std::string, QueueFamilyVK, RendTaskID>;
+    using TaskKey = std::tuple<std::string, QueueFamilyVK, RendTaskID, std::string>;
 
     const RendContextVK* rend_data = nullptr;
     VkDevice logical_device = VK_NULL_HANDLE;
@@ -221,9 +213,7 @@ private:
     Map<TaskKey, DurationStatistics, RendAlloc> task_statistics;
     // The registration key of every graph registered with the renderer.
     Map<const RendGraphVK*, std::string, RendAlloc> graph_keys;
-    // The metadata of every registered graph key, in registration order.
-    Vector<RegisteredGraphMetadata, RendAlloc> graph_metadata;
-    std::array<DurationStatistics, QUEUE_FAMILY_COUNT> queue_frame_statistics{};
+    Vector<DurationStatistics, RendAlloc> queue_frame_statistics;
     uint64_t sampled_frame_count = 0;
 
     void prepare_frame_queries(uint32_t p_frame_count);

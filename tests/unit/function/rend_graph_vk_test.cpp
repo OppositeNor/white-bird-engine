@@ -36,7 +36,6 @@
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
-#include "function/rend_vk/rend_graph_metadata_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/rend_resource_list_vk.hh"
@@ -189,9 +188,9 @@ private:
     bool write;
 };
 
-class RTGraphEdgeProbeVK final : public IRendTaskVK {
+class RTGraphAccessProbeVK final : public IRendTaskVK {
 public:
-    RTGraphEdgeProbeVK(RendAlloc* p_alloc,
+    RTGraphAccessProbeVK(RendAlloc* p_alloc,
         QueueFamilyVK p_queue_family,
         const std::vector<std::string>& p_reads,
         const std::vector<std::string>& p_writes,
@@ -204,11 +203,11 @@ public:
             writes.push_back({.res_id = write, .usage = RendResUsageVK::STORAGE_BUFFER, .shader_stages = p_shader_stages});
         }
     }
-    virtual ~RTGraphEdgeProbeVK() override = default;
-    RTGraphEdgeProbeVK(const RTGraphEdgeProbeVK&) = delete;
-    RTGraphEdgeProbeVK(RTGraphEdgeProbeVK&&) noexcept = delete;
-    RTGraphEdgeProbeVK& operator=(const RTGraphEdgeProbeVK&) = delete;
-    RTGraphEdgeProbeVK& operator=(RTGraphEdgeProbeVK&&) noexcept = delete;
+    virtual ~RTGraphAccessProbeVK() override = default;
+    RTGraphAccessProbeVK(const RTGraphAccessProbeVK&) = delete;
+    RTGraphAccessProbeVK(RTGraphAccessProbeVK&&) noexcept = delete;
+    RTGraphAccessProbeVK& operator=(const RTGraphAccessProbeVK&) = delete;
+    RTGraphAccessProbeVK& operator=(RTGraphAccessProbeVK&&) noexcept = delete;
 
     virtual QueueFamilyVK queue_family() const override {
         return queue;
@@ -244,7 +243,7 @@ RendTaskDescVK make_probe_desc(RendAlloc* p_alloc,
             p_shader_stages,
             reads = std::vector<std::string>(p_reads.begin(), p_reads.end()),
             writes = std::vector<std::string>(p_writes.begin(), p_writes.end())](const RendGraphContextVK& /*p_context*/) {
-            return make_unique<RTGraphEdgeProbeVK>(p_alloc, p_alloc, p_queue_family, reads, writes, p_shader_stages);
+            return make_unique<RTGraphAccessProbeVK>(p_alloc, p_alloc, p_queue_family, reads, writes, p_shader_stages);
         });
 }
 
@@ -412,16 +411,10 @@ TEST(WBERendGraphVKTest, GlobalResourceAccessesConflictAcrossTasks) {
     });
     RendGraphVK graph(&rend_data);
 
-    try {
-        build_graph(graph, desc);
-        FAIL() << "Expected conflicting graph-global resource accesses to fail.";
-    } catch (const std::runtime_error& error) {
-        const std::string message = error.what();
-        EXPECT_NE(message.find("resource 'logical' without a chain of edges on that resource"), std::string::npos);
-    }
+    EXPECT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
 }
 
-TEST(WBERendGraphVKTest, InactiveTriggeredWritesStillRequireExplicitOrdering) {
+TEST(WBERendGraphVKTest, InactiveTriggeredWritesParticipateInSynchronization) {
     RendAlloc alloc(WBE_KI_B(128));
     RendContextVK rend_data(&alloc);
     RendGraphDescVK desc(&alloc);
@@ -434,16 +427,10 @@ TEST(WBERendGraphVKTest, InactiveTriggeredWritesStillRequireExplicitOrdering) {
     });
     RendGraphVK graph(&rend_data);
 
-    try {
-        build_graph(graph, desc);
-        FAIL() << "Expected conflicting graph-global resource accesses to fail.";
-    } catch (const std::runtime_error& error) {
-        const std::string message = error.what();
-        EXPECT_NE(message.find("resource 'logical' without a chain of edges on that resource"), std::string::npos);
-    }
+    EXPECT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
 }
 
-TEST(WBERendGraphVKTest, ResourceListAccessExpandsToIndexedResourcesForConflictValidation) {
+TEST(WBERendGraphVKTest, ResourceListAccessExpandsToIndexedResourcesForSynchronization) {
     RendAlloc alloc(WBE_KI_B(128));
     RendContextVK rend_data(&alloc);
     auto resource_list = make_ref<RendResourceListVK>(&alloc, &alloc);
@@ -459,16 +446,7 @@ TEST(WBERendGraphVKTest, ResourceListAccessExpandsToIndexedResourcesForConflictV
     });
     RendGraphVK graph(&rend_data);
 
-    try {
-        build_graph(graph, desc);
-        FAIL() << "Expected conflicting expanded resource-list accesses to fail.";
-    } catch (const std::runtime_error& error) {
-        const std::string message = error.what();
-        EXPECT_NE(message.find("tasks '"), std::string::npos);
-        EXPECT_NE(message.find("writer"), std::string::npos);
-        EXPECT_NE(message.find("reader"), std::string::npos);
-        EXPECT_NE(message.find("resource 'textures[0]' without a chain of edges on that resource"), std::string::npos);
-    }
+    EXPECT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
 }
 
 TEST(WBERendGraphVKTest, AliasedTaskAccessesResolveToGraphResourcesForValidation) {
@@ -484,8 +462,7 @@ TEST(WBERendGraphVKTest, AliasedTaskAccessesResolveToGraphResourcesForValidation
     desc.add_task(std::move(writer)).add_task(std::move(reader));
     RendGraphVK graph(&rend_data);
 
-    EXPECT_NE(build_error(graph, desc).find("resource 'dynamic_nodes' without a chain of edges on that resource"),
-        std::string::npos);
+    EXPECT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
 }
 
 TEST(WBERendGraphVKTest, TaskFactoriesReceiveTheContextOfTheRendData) {
@@ -497,7 +474,7 @@ TEST(WBERendGraphVKTest, TaskFactoriesReceiveTheContextOfTheRendData) {
     VkExtent2D received_extent{};
     desc.add_task("task", [&alloc, &received_extent](const RendGraphContextVK& p_context) {
         received_extent = p_context.swap_chain_extent;
-        return make_unique<RTGraphEdgeProbeVK>(
+        return make_unique<RTGraphAccessProbeVK>(
             &alloc,
             &alloc,
             QueueFamilyVK::GRAPHICS,
@@ -534,7 +511,7 @@ public:
         result.context.set_value("frames_in_flight", int64_t{99});
         result.imports.add(TEST_LOGICAL_RESOURCE, container);
         result.imports.add_task(RendTaskDescVK(alloc, "native", [this](const RendGraphContextVK& /*p_context*/) {
-            return make_unique<RTGraphEdgeProbeVK>(alloc,
+            return make_unique<RTGraphAccessProbeVK>(alloc,
                 alloc,
                 QueueFamilyVK::GRAPHICS,
                 std::vector<std::string>{},
@@ -729,98 +706,17 @@ TEST(WBERendGraphVKTest, RejectsAliasesThatTheTaskNeverUses) {
     EXPECT_NE(build_error(graph, desc).find("task 'task' maps resource 'unused', which the task never uses"), std::string::npos);
 }
 
-TEST(WBERendGraphVKTest, ResourceEdgeChainOrdersConflictingAccesses) {
+TEST(WBERendGraphVKTest, InsertionOrderAllowsReadBeforeWrite) {
     RendAlloc alloc(WBE_KI_B(128));
     RendContextVK rend_data(&alloc);
     RendGraphDescVK desc(&alloc);
     desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-    // Declared out of execution order to exercise topological sorting.
     desc.add_task(make_probe_desc(&alloc, "reader", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE}, {}));
     desc.add_task(make_probe_desc(&alloc, "writer", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
     desc.add_task(make_probe_desc(&alloc, "rewriter", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
-    desc.get_task("writer").connect("reader", TEST_LOGICAL_RESOURCE);
-    desc.get_task("reader").connect("rewriter", TEST_LOGICAL_RESOURCE);
     RendGraphVK graph(&rend_data);
 
     EXPECT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
-}
-
-TEST(WBERendGraphVKTest, DumpGraphMetadataIsEmptyBeforeBuild) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    RendGraphVK graph(&rend_data);
-
-    RendGraphMetadataVK metadata = graph.dump_graph_metadata();
-    EXPECT_TRUE(metadata.tasks.empty());
-    EXPECT_TRUE(metadata.edges.empty());
-}
-
-TEST(WBERendGraphVKTest, DumpGraphMetadataListsTasksInExecutionOrderAndEdgeAccesses) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    RendGraphDescVK desc(&alloc);
-    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-    // Declared out of execution order to check that the metadata follows the topological order.
-    desc.add_task(make_probe_desc(&alloc, "reader", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE}, {}));
-    desc.add_task(make_probe_desc(&alloc, "writer", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
-    desc.add_task(make_probe_desc(&alloc, "rewriter", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
-    desc.get_task("writer").connect("reader", TEST_LOGICAL_RESOURCE);
-    desc.get_task("reader").connect("rewriter", TEST_LOGICAL_RESOURCE);
-    RendGraphVK graph(&rend_data);
-    // The edges are resolved before command-buffer allocation, which fails without a device.
-    ASSERT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
-
-    RendGraphMetadataVK metadata = graph.dump_graph_metadata();
-    ASSERT_EQ(metadata.tasks.size(), 3);
-    EXPECT_EQ(metadata.tasks[0].task_id, "writer");
-    EXPECT_EQ(metadata.tasks[1].task_id, "reader");
-    EXPECT_EQ(metadata.tasks[2].task_id, "rewriter");
-    for (uint64_t i = 0; i < metadata.tasks.size(); ++i) {
-        EXPECT_EQ(metadata.tasks[i].topological_order, i);
-        EXPECT_EQ(metadata.tasks[i].queue_family, QueueFamilyVK::GRAPHICS);
-    }
-
-    ASSERT_EQ(metadata.edges.size(), 2);
-    auto find_edge = [&metadata](std::string_view p_from, std::string_view p_to) {
-        auto edge = std::ranges::find_if(metadata.edges, [p_from, p_to](const RendGraphEdgeMetadataVK& p_edge) {
-            return p_edge.from_task_id == p_from && p_edge.to_task_id == p_to;
-        });
-        return edge == metadata.edges.end() ? nullptr : &*edge;
-    };
-    const RendGraphEdgeMetadataVK* write_read = find_edge("writer", "reader");
-    ASSERT_NE(write_read, nullptr);
-    EXPECT_EQ(write_read->resource_id, TEST_LOGICAL_RESOURCE);
-    EXPECT_TRUE(write_read->from_task_writes);
-    EXPECT_FALSE(write_read->to_task_writes);
-    EXPECT_FALSE(write_read->cross_queue);
-    const RendGraphEdgeMetadataVK* read_write = find_edge("reader", "rewriter");
-    ASSERT_NE(read_write, nullptr);
-    EXPECT_EQ(read_write->resource_id, TEST_LOGICAL_RESOURCE);
-    EXPECT_FALSE(read_write->from_task_writes);
-    EXPECT_TRUE(read_write->to_task_writes);
-    EXPECT_FALSE(read_write->cross_queue);
-}
-
-TEST(WBERendGraphVKTest, EdgeStagesComeFromTheShaderStagesTheTasksReport) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    RendGraphDescVK desc(&alloc);
-    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-    // A compute dispatch on the graphics queue feeding a fragment shader.
-    desc.add_task(make_probe_desc(
-        &alloc, "dispatch", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT));
-    desc.add_task(make_probe_desc(
-        &alloc, "draw", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE}, {}, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT));
-    desc.get_task("dispatch").connect("draw", TEST_LOGICAL_RESOURCE);
-    RendGraphVK graph(&rend_data);
-    ASSERT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
-
-    RendGraphMetadataVK metadata = graph.dump_graph_metadata();
-    ASSERT_EQ(metadata.edges.size(), 1);
-    EXPECT_EQ(metadata.edges[0].src_stage, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
-    EXPECT_EQ(metadata.edges[0].src_access, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-    EXPECT_EQ(metadata.edges[0].dst_stage, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
-    EXPECT_EQ(metadata.edges[0].dst_access, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
 }
 
 TEST(WBERendGraphVKTest, RejectsShaderAccessesWithoutShaderStages) {
@@ -830,7 +726,6 @@ TEST(WBERendGraphVKTest, RejectsShaderAccessesWithoutShaderStages) {
     desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
     desc.add_task(make_probe_desc(&alloc, "writer", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}, VK_PIPELINE_STAGE_2_NONE));
     desc.add_task(make_probe_desc(&alloc, "reader", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE}, {}));
-    desc.get_task("writer").connect("reader", TEST_LOGICAL_RESOURCE);
     RendGraphVK graph(&rend_data);
 
     EXPECT_NE(build_error(graph, desc).find("reports no shader stage"), std::string::npos);
@@ -844,89 +739,9 @@ TEST(WBERendGraphVKTest, RejectsShaderStagesTheTaskQueueDoesNotRun) {
     desc.add_task(make_probe_desc(
         &alloc, "writer", QueueFamilyVK::COMPUTE_1, {}, {TEST_LOGICAL_RESOURCE}, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT));
     desc.add_task(make_probe_desc(&alloc, "reader", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE}, {}));
-    desc.get_task("writer").connect("reader", TEST_LOGICAL_RESOURCE);
     RendGraphVK graph(&rend_data);
 
     EXPECT_NE(build_error(graph, desc).find("which queue family"), std::string::npos);
-}
-
-TEST(WBERendGraphVKTest, EdgesOnAnotherResourceDoNotOrderAConflict) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    RendGraphDescVK desc(&alloc);
-    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-    desc.add_resource(TEST_SHARED_RESOURCE, make_test_container(&alloc, &rend_data));
-    desc.add_task(
-        make_probe_desc(&alloc, "writer", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE, TEST_SHARED_RESOURCE}));
-    desc.add_task(
-        make_probe_desc(&alloc, "reader", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE, TEST_SHARED_RESOURCE}, {}));
-    desc.get_task("writer").connect("reader", TEST_SHARED_RESOURCE);
-    RendGraphVK graph(&rend_data);
-
-    EXPECT_NE(build_error(graph, desc).find("resource 'logical' without a chain of edges on that resource"), std::string::npos);
-}
-
-TEST(WBERendGraphVKTest, RejectsCyclicResourceEdges) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    RendGraphDescVK desc(&alloc);
-    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-    desc.add_task(make_probe_desc(&alloc, "first", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
-    desc.add_task(make_probe_desc(&alloc, "second", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
-    desc.get_task("first").connect("second", TEST_LOGICAL_RESOURCE);
-    desc.get_task("second").connect("first", TEST_LOGICAL_RESOURCE);
-    RendGraphVK graph(&rend_data);
-
-    const std::string message = build_error(graph, desc);
-    EXPECT_NE(message.find("contains a cycle"), std::string::npos);
-    EXPECT_NE(message.find("'first'"), std::string::npos);
-    EXPECT_NE(message.find("'second'"), std::string::npos);
-}
-
-TEST(WBERendGraphVKTest, RejectsSelfEdgesUnknownTasksAndUndeclaredResources) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    auto make_desc = [&] {
-        RendGraphDescVK desc(&alloc);
-        desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-        desc.add_task(make_probe_desc(&alloc, "task", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
-        desc.add_task(make_probe_desc(&alloc, "other", QueueFamilyVK::GRAPHICS, {}, {}));
-        return desc;
-    };
-    RendGraphVK graph(&rend_data);
-
-    RendGraphDescVK self_edge = make_desc();
-    self_edge.get_task("task").connect("task", TEST_LOGICAL_RESOURCE);
-    EXPECT_NE(build_error(graph, self_edge).find("connects to itself"), std::string::npos);
-
-    RendGraphDescVK unknown_task = make_desc();
-    unknown_task.get_task("task").connect("missing", TEST_LOGICAL_RESOURCE);
-    EXPECT_NE(build_error(graph, unknown_task).find("connects to unknown task 'missing'"), std::string::npos);
-
-    RendGraphDescVK undeclared_resource = make_desc();
-    undeclared_resource.get_task("task").connect("other", TEST_MISSING_RESOURCE);
-    EXPECT_NE(build_error(graph, undeclared_resource).find("uses undeclared resource 'missing'"), std::string::npos);
-}
-
-TEST(WBERendGraphVKTest, RejectsEdgesWhoseTasksDoNotAccessTheResource) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    auto make_desc = [&] {
-        RendGraphDescVK desc(&alloc);
-        desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-        desc.add_task(make_probe_desc(&alloc, "accessor", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
-        desc.add_task(make_probe_desc(&alloc, "bystander", QueueFamilyVK::GRAPHICS, {}, {}));
-        return desc;
-    };
-    RendGraphVK graph(&rend_data);
-
-    RendGraphDescVK unused_by_source = make_desc();
-    unused_by_source.get_task("bystander").connect("accessor", TEST_LOGICAL_RESOURCE);
-    EXPECT_NE(build_error(graph, unused_by_source).find("but task 'bystander' does not access it"), std::string::npos);
-
-    RendGraphDescVK unused_by_destination = make_desc();
-    unused_by_destination.get_task("accessor").connect("bystander", TEST_LOGICAL_RESOURCE);
-    EXPECT_NE(build_error(graph, unused_by_destination).find("but task 'bystander' does not access it"), std::string::npos);
 }
 
 TEST(WBERendGraphVKTest, GraphOwnedResourcesRejectDuplicateIdsBeforeAllocation) {
@@ -1001,131 +816,6 @@ TEST(WBERendGraphVKTest, ImageViewsMustViewDeclaredImages) {
     non_image.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
     non_image.add_image_view("view", TEST_LOGICAL_RESOURCE);
     EXPECT_NE(build_error(graph, non_image).find("which is not a declared image resource"), std::string::npos);
-}
-
-namespace {
-
-// A subgraph whose `first` writes its `data` port and `second` then rewrites it.
-RendSubgraphDescVK make_rewriting_subgraph(RendAlloc* p_alloc) {
-    RendSubgraphDescVK subgraph(p_alloc);
-    subgraph.add_port("data");
-    subgraph.graph.add_task(make_probe_desc(p_alloc, "first", QueueFamilyVK::GRAPHICS, {}, {"data"}));
-    subgraph.graph.add_task(make_probe_desc(p_alloc, "second", QueueFamilyVK::GRAPHICS, {"data"}, {"data"}));
-    subgraph.graph.get_task("first").connect("second", "data");
-    return subgraph;
-}
-
-const std::array<RendSubgraphPortBindingVK, 1> LOGICAL_DATA_PORT{{{.port = "data", .resource = TEST_LOGICAL_RESOURCE}}};
-
-bool has_edge(const RendGraphMetadataVK& p_metadata, std::string_view p_from, std::string_view p_to, std::string_view p_resource_id) {
-    return std::ranges::any_of(p_metadata.edges, [&](const RendGraphEdgeMetadataVK& p_edge) {
-        return p_edge.from_task_id == p_from && p_edge.to_task_id == p_to && p_edge.resource_id == p_resource_id;
-    });
-}
-
-} // namespace
-
-TEST(WBERendGraphVKTest, SubgraphEdgesConnectToTheEntriesAndLeaveFromTheExits) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    RendGraphDescVK desc(&alloc);
-    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-    desc.add_task(make_probe_desc(&alloc, "producer", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
-    desc.add_task(make_probe_desc(&alloc, "consumer", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE}, {}));
-    desc.add_subgraph("sort", make_rewriting_subgraph(&alloc), LOGICAL_DATA_PORT).connect("consumer", TEST_LOGICAL_RESOURCE);
-    desc.get_task("producer").connect("sort", TEST_LOGICAL_RESOURCE);
-    RendGraphVK graph(&rend_data);
-    // The chain through the subgraph orders every conflicting access.
-    ASSERT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
-
-    const RendGraphMetadataVK metadata = graph.dump_graph_metadata();
-    ASSERT_EQ(metadata.edges.size(), 3U);
-    EXPECT_TRUE(has_edge(metadata, "producer", "sort.first", TEST_LOGICAL_RESOURCE));
-    EXPECT_TRUE(has_edge(metadata, "sort.first", "sort.second", TEST_LOGICAL_RESOURCE));
-    EXPECT_TRUE(has_edge(metadata, "sort.second", "consumer", TEST_LOGICAL_RESOURCE));
-}
-
-TEST(WBERendGraphVKTest, UnconnectedSubgraphAccessesStillConflict) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    RendGraphDescVK desc(&alloc);
-    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-    desc.add_task(make_probe_desc(&alloc, "producer", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
-    desc.add_subgraph("sort", make_rewriting_subgraph(&alloc), LOGICAL_DATA_PORT);
-    RendGraphVK graph(&rend_data);
-
-    EXPECT_NE(build_error(graph, desc).find("without a chain of edges on that resource"), std::string::npos);
-}
-
-TEST(WBERendGraphVKTest, SubgraphsConnectToSubgraphsAndExposeTheirMembers) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    RendGraphDescVK desc(&alloc);
-    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-    desc.add_task(make_probe_desc(&alloc, "reader", QueueFamilyVK::GRAPHICS, {TEST_LOGICAL_RESOURCE}, {}));
-    desc.add_subgraph("upstream", make_rewriting_subgraph(&alloc), LOGICAL_DATA_PORT).connect("downstream", TEST_LOGICAL_RESOURCE);
-    desc.add_subgraph("downstream", make_rewriting_subgraph(&alloc), LOGICAL_DATA_PORT);
-    // A member is an ordinary task, which other tasks may connect to directly.
-    desc.get_task("downstream.second").connect("reader", TEST_LOGICAL_RESOURCE);
-    RendGraphVK graph(&rend_data);
-    ASSERT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
-
-    const RendGraphMetadataVK metadata = graph.dump_graph_metadata();
-    EXPECT_TRUE(has_edge(metadata, "upstream.second", "downstream.first", TEST_LOGICAL_RESOURCE));
-    EXPECT_TRUE(has_edge(metadata, "downstream.second", "reader", TEST_LOGICAL_RESOURCE));
-}
-
-TEST(WBERendGraphVKTest, NestedSubgraphsResolveToTheirInnermostTasks) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    // `post` runs the nested `sort` on its port, then `finish` reads the result.
-    RendSubgraphDescVK post(&alloc);
-    post.add_port("target");
-    post.graph.add_task(make_probe_desc(&alloc, "finish", QueueFamilyVK::GRAPHICS, {"target"}, {}));
-    const std::array<RendSubgraphPortBindingVK, 1> sort_ports{{{.port = "data", .resource = "target"}}};
-    post.graph.add_subgraph("sort", make_rewriting_subgraph(&alloc), sort_ports).connect("finish", "target");
-    RendGraphDescVK desc(&alloc);
-    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-    desc.add_task(make_probe_desc(&alloc, "producer", QueueFamilyVK::GRAPHICS, {}, {TEST_LOGICAL_RESOURCE}));
-    const std::array<RendSubgraphPortBindingVK, 1> post_ports{{{.port = "target", .resource = TEST_LOGICAL_RESOURCE}}};
-    desc.add_subgraph("post", post, post_ports);
-    desc.get_task("producer").connect("post", TEST_LOGICAL_RESOURCE);
-    RendGraphVK graph(&rend_data);
-    ASSERT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
-
-    const RendGraphMetadataVK metadata = graph.dump_graph_metadata();
-    ASSERT_EQ(metadata.edges.size(), 3U);
-    EXPECT_TRUE(has_edge(metadata, "producer", "post.sort.first", TEST_LOGICAL_RESOURCE));
-    EXPECT_TRUE(has_edge(metadata, "post.sort.first", "post.sort.second", TEST_LOGICAL_RESOURCE));
-    EXPECT_TRUE(has_edge(metadata, "post.sort.second", "post.finish", TEST_LOGICAL_RESOURCE));
-    // Each task names its innermost subgraph, and each subgraph its parent, parents first.
-    const auto subgraph_of = [&metadata](std::string_view p_task_id) {
-        return std::ranges::find_if(metadata.tasks, [p_task_id](const RendGraphTaskMetadataVK& p_task) {
-            return p_task.task_id == p_task_id;
-        })->subgraph_id;
-    };
-    EXPECT_EQ(subgraph_of("producer"), "");
-    EXPECT_EQ(subgraph_of("post.finish"), "post");
-    EXPECT_EQ(subgraph_of("post.sort.first"), "post.sort");
-    ASSERT_EQ(metadata.subgraphs.size(), 2U);
-    EXPECT_EQ(metadata.subgraphs[0].subgraph_id, "post");
-    EXPECT_EQ(metadata.subgraphs[0].parent_subgraph_id, "");
-    EXPECT_EQ(metadata.subgraphs[1].subgraph_id, "post.sort");
-    EXPECT_EQ(metadata.subgraphs[1].parent_subgraph_id, "post");
-}
-
-TEST(WBERendGraphVKTest, RejectsSubgraphEdgesOnResourcesNoMemberAccesses) {
-    RendAlloc alloc(WBE_KI_B(128));
-    RendContextVK rend_data(&alloc);
-    RendGraphDescVK desc(&alloc);
-    desc.add_resource(TEST_LOGICAL_RESOURCE, make_test_container(&alloc, &rend_data));
-    desc.add_resource("other", make_test_container(&alloc, &rend_data));
-    desc.add_task(make_probe_desc(&alloc, "consumer", QueueFamilyVK::GRAPHICS, {"other"}, {}));
-    desc.add_subgraph("sort", make_rewriting_subgraph(&alloc), LOGICAL_DATA_PORT).connect("consumer", "other");
-    RendGraphVK graph(&rend_data);
-
-    EXPECT_NE(build_error(graph, desc).find("subgraph 'sort' is connected on resource 'other', but none of its tasks accesses it"),
-        std::string::npos);
 }
 
 } // namespace WhiteBirdEngine

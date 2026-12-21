@@ -36,7 +36,7 @@
 #include "function/rend_vk/rd_params_mesh_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
-#include "function/rend_vk/rend_graph_metadata_vk.hh"
+#include "function/rend_vk/rend_graph_sync_vk.hh"
 #include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/rend_resource_list_vk.hh"
 #include "function/rend_vk/semaphore_vk.hh"
@@ -62,7 +62,6 @@ struct RUTexture;
 struct RUGraphicsPipeline;
 struct RUShader;
 struct RendTaskDescVK;
-struct RendSubgraphVK;
 enum class RendResRebuildActionVK : uint8_t;
 struct RendBufferDeclVK;
 struct RendImageDeclVK;
@@ -157,66 +156,12 @@ private:
 };
 
 /**
- * @class RGResEdge
- * @brief A resource dependency between two graph nodes.
- *
- * The edge orders `from` before `to` and makes the previous task's use of `res_id` visible to the next task. Edges whose
- * nodes run on the same Vulkan queue are recorded as pipeline barriers before the next task; edges crossing queues are
- * satisfied with timeline semaphores.
- */
-struct RGResEdge {
-    // The node that uses the resource first.
-    Ref<RGNode> from;
-    // The node that uses the resource next.
-    Ref<RGNode> to;
-    // The graph resource id carried by the edge. Aggregate resource-list ids are expanded to their indexed entries.
-    std::string res_id;
-    // The pipeline stages at which the previous task uses the resource, derived from its reported usages.
-    VkPipelineStageFlags2 src_stage = VK_PIPELINE_STAGE_2_NONE;
-    // The writes of the previous task that must be made available, derived from its reported write usages.
-    VkAccessFlags2 src_access = VK_ACCESS_2_NONE;
-    // The pipeline stages at which the next task uses the resource, derived from its reported usages.
-    VkPipelineStageFlags2 dst_stage = VK_PIPELINE_STAGE_2_NONE;
-    // The accesses of the next task that must see the previous task's writes, derived from its reported usages.
-    VkAccessFlags2 dst_access = VK_ACCESS_2_NONE;
-};
-
-/**
- * @class RGBarrierVK
- * @brief A same-queue resource dependency recorded as a pipeline barrier before a node's commands.
- */
-struct RGBarrierVK {
-    // The graph resource id resolved to a buffer, image, or global memory barrier at record time.
-    std::string res_id;
-    // Source stages merged from all same-queue incoming edges on the resource.
-    VkPipelineStageFlags2 src_stage = VK_PIPELINE_STAGE_2_NONE;
-    // Source accesses made available by the barrier.
-    VkAccessFlags2 src_access = VK_ACCESS_2_NONE;
-    // Destination stages merged from all same-queue incoming edges on the resource.
-    VkPipelineStageFlags2 dst_stage = VK_PIPELINE_STAGE_2_NONE;
-    // Destination accesses made visible by the barrier.
-    VkAccessFlags2 dst_access = VK_ACCESS_2_NONE;
-};
-
-/**
- * @class RGSemaphoreWaitVK
- * @brief A cross-queue dependency waited on when a node is submitted.
- */
-struct RGSemaphoreWaitVK {
-    // The producer node's timeline semaphore.
-    Ref<SemaphoreVK> semaphore;
-    // Destination stages merged from all incoming edges from the producer.
-    VkPipelineStageFlags2 wait_stage = VK_PIPELINE_STAGE_2_NONE;
-};
-
-/**
  * @class RGNode
  * @brief A node of the render graph.
  */
 struct RGNode {
     explicit RGNode(RendAlloc* p_alloc)
-        : out_edges(p_alloc), resource_map(p_alloc), reads(p_alloc), writes(p_alloc), barriers(p_alloc),
-          semaphore_waits(p_alloc) {
+        : resource_map(p_alloc), reads(p_alloc), writes(p_alloc), sync(p_alloc) {
     }
     // The render task that should be performed during this node. Unique ownership.
     Unique<IRendTaskVK> rend_task;
@@ -224,37 +169,21 @@ struct RGNode {
     RendTaskID task_id;
     // The name diagnostics show for the task: its debug name, or its id when it has none.
     std::string name;
-    // Resource edges whose previous task is this node.
-    Vector<RefWeak<RGResEdge>, RendAlloc> out_edges;
     // Task resource map copied from the descriptor; the graph resolves every task-local identifier through it.
     RendTaskResourceMap resource_map;
     // Resource accesses reported by the task, resolved to graph resource identifiers.
     Vector<ResAccessVK, RendAlloc> reads;
     Vector<ResAccessVK, RendAlloc> writes;
-    // Same-queue incoming dependencies, recorded as barriers before the task.
-    Vector<RGBarrierVK, RendAlloc> barriers;
-    // Cross-queue incoming dependencies, waited on by this node's submission.
-    Vector<RGSemaphoreWaitVK, RendAlloc> semaphore_waits;
-    // Timeline semaphore signaled by this node when it has cross-queue successors; otherwise null.
-    Ref<SemaphoreVK> signal_semaphore;
-    // Source stages merged from all cross-queue outgoing edges.
-    VkPipelineStageFlags2 signal_stage = VK_PIPELINE_STAGE_2_NONE;
+    RGTaskSyncVK sync;
     // The queue family where this node lives (graphics/compute/...).
     QueueFamilyVK in_queue = QueueFamilyVK::GRAPHICS;
-    // Topological order for scheduling.
-    uint64_t topo_order = 0;
 };
 
 /**
  * @class RendGraphVK
  * @brief Vulkan-specific render graph. Manages per-task command buffers on
- * the appropriate queue family. The graph is built from resource dependency
- * edges declared with RendTaskDescVK::connect(); it must be a DAG. Edges
- * between tasks on the same queue are recorded as pipeline barriers and edges
- * crossing queues use timeline semaphores. Every conflicting (read-write,
- * write-read, or write-write) pair of declared accesses on a resource must be
- * ordered by a chain of edges carrying that same resource; otherwise graph
- * construction fails.
+ * the appropriate queue family. Insertion order defines resource dependencies. The compiler derives barriers and
+ * timeline waits from task accesses, grouping logical queues that share a physical queue.
  *
  * An instance is compiled from a recipe source (build_from_recipe(), which RendererVK::acquire_rend_graph() calls): every
  * build runs the recipe and builds the RendGraphDescVK it describes; thereafter, execute() may be called every frame. The
@@ -285,8 +214,8 @@ public:
      * GlobalRendCache, every resource the graph allocates is registered as `<p_resource_key>.<resource id>`, with
      * `[<slot>]` appended for each per-frame copy. Every allocated object is named `<p_resource_key>.<debug name>` (with the
      * same suffix), its resource's debug name (RendGraphDescVK::set_debug_name()) or else its id, and only by the debug name
-     * when the key is empty. Each task's command buffers are named `<p_resource_key>.<task name>[<frame>]`, its
-     * cross-queue timeline semaphore `<p_resource_key>.<task name>.signal`, and the presentation semaphores
+     * when the key is empty. Each task's command buffers are named `<p_resource_key>.<task name>[<frame>]`,
+     * and the presentation semaphores
      * `<p_resource_key>.terminal[<swap-chain image>]`, where the task name is its debug name or else its id; the key prefix
      * is dropped when the key is empty.
      */
@@ -310,8 +239,7 @@ public:
     /**
      * @brief Build the graph from a fixed descriptor, which every rebuild builds again; for focused tests of the compiler.
      *
-     * Takes ownership of every task, adds the resource dependency edges, rejects cycles, validates that every conflicting
-     * declared resource access is ordered by edges on that resource, derives barriers and semaphores, and allocates the
+     * Derives barriers and semaphore waits from the ordered tasks and allocates the
      * command buffers. After this call, the graph is ready to execute(). The descriptor's resource and task factories are
      * evaluated against the context of each build. Each rebuild diffs the new descriptor against the current graph (see
      * RendGraphResourceDiffVK): a graph-owned resource whose id, kind, per-frame layout, and configuration are unchanged
@@ -331,7 +259,7 @@ public:
      * Compiles the graph's source for p_context and applies the result as build_from_desc() describes: unchanged
      * resources are kept, changed ones are recreated,
      * and reallocated resources lose their content. Then every task is recreated from its factory, and the dependency
-     * edges, synchronization, and command buffers are rebuilt for the new tasks. Does nothing when p_context equals the
+     * synchronization, and command buffers are rebuilt for the new tasks. Does nothing when p_context equals the
      * current context. Must be called on the rendering thread while none of the graph's submitted work is pending;
      * execute() calls it before recording when the context changes.
      *
@@ -452,10 +380,7 @@ public:
     }
 
     /**
-     * @brief Execute every node in topological order, submitting each to the
-     * queue of its queue family. Same-queue resource edges are recorded as
-     * barriers at the start of the next task; cross-queue edges signal and
-     * wait timeline semaphores.
+     * @brief Submit tasks in insertion order and join all participating queues before presentation.
      *
      * Wait/signal semaphores in p_extra_waits_first_submit and
      * p_extra_signals_last_submit are attached to the first and last
@@ -464,7 +389,7 @@ public:
      * the graph's terminal binary semaphore for the acquired swap-chain image,
      * retrievable via get_terminal_semaphore().
      *
-     * @param p_frame_index The current frame counter (timeline base value).
+     * @param p_frame_index The current frame counter.
      * @param p_delta       Frame delta forwarded to IRendTaskVK::record().
      * @param p_extra_waits_first_submit  Extra waits on the first graphics
      * submit.
@@ -496,14 +421,7 @@ public:
      */
     DebugData list_descs() const;
 
-    /**
-     * @brief Take a snapshot of the compiled graph's tasks and resource dependency edges.
-     *
-     * Before the graph is built, the snapshot is empty. Must be called on the rendering thread.
-     *
-     * @return The tasks in execution order and the edges with the stages and accesses the graph derived for them.
-     */
-    RendGraphMetadataVK dump_graph_metadata() const;
+    std::string_view task_name(std::string_view p_task_id) const;
 
     /**
      * @brief Acquire the container bound to an exported graph resource (RendGraphDescVK::add_export()).
@@ -526,7 +444,7 @@ private:
     RendGraphResourceRegistry registry;
 
     Vector<Ref<RGNode>, RendAlloc> nodes;
-    Vector<Ref<RGResEdge>, RendAlloc> resource_edges;
+    RGFrameSyncVK frame_sync;
     // All resources known to the graph, keyed by res_id.
     Map<std::string, Ref<RendResVK>, RendAlloc> all_resources;
     // The context the graph-owned resources were last built for.
@@ -554,10 +472,7 @@ private:
     void allocate_command_buffers();
     void free_command_buffers();
     uint32_t terminal_semaphore_index() const;
-    void topological_sort();
     Ref<RGNode> add_node(Unique<IRendTaskVK> p_task);
-    Ref<RGNode> find_node(std::string_view p_task_id) const;
-    void add_resource_edge(Ref<RGNode> p_from, Ref<RGNode> p_to, std::string p_resource_id);
 
     Map<std::string, Ref<RendResVK>, RendAlloc> index_resources(const RendGraphDescVK& p_desc);
     void apply_desc(const RendGraphDescVK& p_desc);
@@ -566,47 +481,20 @@ private:
     void bind_owned_resource(std::string_view p_resource_id, Ref<IRendObjectContainer> p_container);
     // The debug name of a graph-owned resource of the current build, or p_resource_id when it has none.
     std::string_view resource_name(std::string_view p_resource_id) const;
-    // A resource as diagnostics name it: `'<name>' (<id>)`, or `'<id>'` when it has no debug name.
-    std::string describe_resource(std::string_view p_resource_id) const;
     // Objects the container creates are registered as `<resource_key>.<p_resource_id>` and named by their debug name; see
     // RendGraphVK().
     Ref<IRendObjectContainer> create_container(
         std::string_view p_resource_id, bool p_per_frame, IRendObjectContainer::Factory p_factory) const;
-    void build_tasks(const Vector<RendTaskDescVK, RendAlloc>& p_tasks, const Vector<RendSubgraphVK, RendAlloc>& p_subgraphs);
+    void build_tasks(const Vector<RendTaskDescVK, RendAlloc>& p_tasks);
     void instantiate_tasks(const Vector<RendTaskDescVK, RendAlloc>& p_tasks);
     void normalize_task_accesses(Ref<RGNode> p_node) const;
     Vector<std::string, RendAlloc> expand_resource_id(std::string_view p_resource_id) const;
-    // The tasks with every edge to or from a subgraph replaced by edges between its members; see RendSubgraphVK.
-    Vector<RendTaskDescVK, RendAlloc> resolve_subgraph_edges(const Vector<RendTaskDescVK, RendAlloc>& p_tasks,
-        const Vector<RendSubgraphVK, RendAlloc>& p_subgraphs) const;
-    void add_resource_edges(const Vector<RendTaskDescVK, RendAlloc>& p_tasks);
-    void validate_resource_conflicts() const;
-    void validate_queue_completion() const;
-    bool has_resource_path(Ref<RGNode> p_from, Ref<RGNode> p_to, std::string_view p_resource_id) const;
     void build_synchronization();
-    bool is_same_queue(QueueFamilyVK p_left, QueueFamilyVK p_right) const;
-
-    std::tuple<size_t, size_t> find_graphics_range() const;
-    void record_node(Ref<RGNode> p_node, VkCommandBuffer p_command_buffer, const RendResViewVK& p_resources, double p_delta, bool p_record_present_transition);
+    void record_node(Ref<RGNode> p_node, VkCommandBuffer p_command_buffer, const RendResViewVK& p_resources, double p_delta);
     void record_general_transition(VkCommandBuffer p_command_buffer, Ref<RGNode> p_node, const RendResViewVK& p_resources);
-    void record_edge_barriers(VkCommandBuffer p_command_buffer, Ref<RGNode> p_node, const RendResViewVK& p_resources) const;
+    void record_barriers(VkCommandBuffer p_command_buffer, Ref<RGNode> p_node, const RendResViewVK& p_resources) const;
     void record_present_transition(VkCommandBuffer p_command_buffer);
     VkCommandBuffer acquire_node_command_buffer(size_t p_node_index);
-    void append_frame_semaphores(std::span<const VkSemaphoreSubmitInfo> p_extra_waits,
-        std::span<const VkSemaphoreSubmitInfo> p_extra_signals,
-        bool p_is_last_graphics,
-        Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_waits,
-        Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_signals) const;
-    void execute_node(size_t p_node_index,
-        uint64_t p_timeline_value,
-        double p_delta,
-        std::span<const VkSemaphoreSubmitInfo> p_extra_waits,
-        std::span<const VkSemaphoreSubmitInfo> p_extra_signals,
-        bool p_is_last_graphics);
-    void collect_node_semaphores(Ref<RGNode> p_node,
-        uint64_t p_timeline_value,
-        Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_waits,
-        Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_signals) const;
     void submit_node(VkCommandBuffer p_command_buffer,
         QueueFamilyVK p_queue_family,
         const Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_waits,

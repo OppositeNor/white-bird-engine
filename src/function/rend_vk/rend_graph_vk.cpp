@@ -45,7 +45,7 @@
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
-#include "function/rend_vk/rend_graph_metadata_vk.hh"
+#include "generated/enum_reflection.gen.hh"
 #include "function/rend_vk/rend_plugin_vk.hh"
 #include "function/rend_vk/rend_resource_list_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
@@ -172,7 +172,7 @@ VkQueue queue_for(const RendContextVK* p_rend_data, QueueFamilyVK p_queue_family
     case QueueFamilyVK::COMPUTE_2:
         return p_rend_data->compute_queue_2;
     }
-    return VK_NULL_HANDLE;
+    throw std::runtime_error("RendGraphVK: unknown queue family.");
 }
 
 VkCommandPool pool_for(const RendContextVK* p_rend_data, QueueFamilyVK p_queue_family) {
@@ -327,30 +327,6 @@ void validate_declared_resource(
             p_is_write ? "writes" : "reads",
             p_access.res_id));
     }
-}
-
-struct EdgeScopeVK {
-    VkPipelineStageFlags2 stage = VK_PIPELINE_STAGE_2_NONE;
-    VkAccessFlags2 read_access = VK_ACCESS_2_NONE;
-    VkAccessFlags2 write_access = VK_ACCESS_2_NONE;
-};
-
-// Merge the synchronization scopes of every usage the node reports for the resource.
-EdgeScopeVK node_resource_scope(const RGNode& p_node, std::string_view p_resource_id) {
-    EdgeScopeVK result;
-    auto merge = [&](const Vector<ResAccessVK, RendAlloc>& p_accesses, bool p_write) {
-        for (const ResAccessVK& access : p_accesses) {
-            if (access.res_id != p_resource_id) {
-                continue;
-            }
-            ResourceScopeVK scope = resource_scope(access, p_write, p_node.in_queue);
-            result.stage |= scope.stage;
-            (p_write ? result.write_access : result.read_access) |= scope.access;
-        }
-    };
-    merge(p_node.reads, false);
-    merge(p_node.writes, true);
-    return result;
 }
 
 VkBufferUsageFlags buffer_usage_flags(RendResPrimaryUsageVK p_usage, std::string_view p_resource_id) {
@@ -575,7 +551,6 @@ RendGraphResourceDiffVK::Signatures evaluate_signatures(const RendGraphDescVK& p
     return signatures;
 }
 
-// Whether a recipe, or a subgraph recipe nested in one of its tasks, declares an import.
 bool recipe_declares_import(const DataValue& p_recipe, std::string_view p_import) {
     if (p_recipe.get_kind() != DataValueKind::MAP) {
         return false;
@@ -583,16 +558,6 @@ bool recipe_declares_import(const DataValue& p_recipe, std::string_view p_import
     if (const DataValue* imports = p_recipe.find("imports"); imports != nullptr) {
         for (const DataValue& import : imports->as_list_or_empty()) {
             if (import.is_string() && import.as_string() == p_import) {
-                return true;
-            }
-        }
-    }
-    if (const DataValue* tasks = p_recipe.find("tasks"); tasks != nullptr) {
-        for (const DataValue& task : tasks->as_list_or_empty()) {
-            if (task.get_kind() != DataValueKind::MAP) {
-                continue;
-            }
-            if (const DataValue* subgraph = task.find("subgraph"); subgraph != nullptr && recipe_declares_import(*subgraph, p_import)) {
                 return true;
             }
         }
@@ -619,7 +584,7 @@ DataValue make_recipe_context(DataValue p_prepared, const RendRecipeContextVK& p
 struct RendGraphVK::RebuildState {
     RebuildState() = delete;
     explicit RebuildState(RendAlloc* p_alloc)
-        : signatures(p_alloc), owned_containers(p_alloc), task_descs(p_alloc), subgraphs(p_alloc),
+        : signatures(p_alloc), owned_containers(p_alloc), task_descs(p_alloc),
           debug_names(p_alloc), exports(p_alloc) {
     }
     ~RebuildState() = default;
@@ -634,7 +599,6 @@ struct RendGraphVK::RebuildState {
     RendGraphResourceDiffVK::Signatures signatures;
     Map<std::string, Ref<IRendObjectContainer>, RendAlloc> owned_containers;
     Vector<RendTaskDescVK, RendAlloc> task_descs;
-    Vector<RendSubgraphVK, RendAlloc> subgraphs;
     // The current build's debug names of owned resources and exports; see RendGraphDescVK.
     Map<std::string, std::string, RendAlloc> debug_names;
     Map<std::string, std::string, RendAlloc> exports;
@@ -662,7 +626,7 @@ RendGraphResourceRegistry::ReleaseCallback make_registry_release(const RendConte
 RendGraphVK::RendGraphVK(const RendContextVK* p_rend_data, std::string_view p_resource_key)
     : rend_data(p_rend_data), resource_key(p_resource_key),
       registry(p_rend_data->alloc, this, make_registry_release(p_rend_data)), nodes(p_rend_data->alloc),
-      resource_edges(p_rend_data->alloc), all_resources(p_rend_data->alloc),
+      frame_sync(p_rend_data->alloc), all_resources(p_rend_data->alloc),
       rebuild_state(make_unique<RebuildState>(p_rend_data->alloc, p_rend_data->alloc)),
       command_buffers(p_rend_data->alloc), command_buffer_pools(p_rend_data->alloc),
       terminal_semaphores(p_rend_data->alloc) {
@@ -816,104 +780,30 @@ Ref<RGNode> RendGraphVK::add_node(Unique<IRendTaskVK> p_task) {
     return node;
 }
 
-Ref<RGNode> RendGraphVK::find_node(std::string_view p_task_id) const {
-    for (Ref<RGNode> node : nodes) {
+std::string_view RendGraphVK::task_name(std::string_view p_task_id) const {
+    for (const auto& node : nodes) {
         if (node->task_id == p_task_id) {
-            return node;
+            return node->name;
         }
     }
-    return MEM_NULL;
-}
-
-void RendGraphVK::add_resource_edge(Ref<RGNode> p_from, Ref<RGNode> p_to, std::string p_resource_id) {
-    EdgeScopeVK src_scope = node_resource_scope(*p_from, p_resource_id);
-    EdgeScopeVK dst_scope = node_resource_scope(*p_to, p_resource_id);
-    auto ensure_accessed = [&](const EdgeScopeVK& p_scope, const RGNode& p_node) {
-        if (p_scope.stage == VK_PIPELINE_STAGE_2_NONE) {
-            throw std::runtime_error(std::format("RendGraphVK: edge {} -> {} carries resource {}, but task {} does not access it.",
-                describe_task(*p_from),
-                describe_task(*p_to),
-                describe_resource(p_resource_id),
-                describe_task(p_node)));
-        }
-    };
-    ensure_accessed(src_scope, *p_from);
-    ensure_accessed(dst_scope, *p_to);
-    auto edge = make_ref<RGResEdge>(rend_data->alloc);
-    edge->from = p_from;
-    edge->to = std::move(p_to);
-    edge->res_id = std::move(p_resource_id);
-    // Only the previous task's writes need to be made available; a previous read only needs an execution dependency.
-    edge->src_stage = src_scope.stage;
-    edge->src_access = src_scope.write_access;
-    edge->dst_stage = dst_scope.stage;
-    edge->dst_access = dst_scope.read_access | dst_scope.write_access;
-    p_from->out_edges.emplace_back(edge);
-    resource_edges.emplace_back(std::move(edge));
-}
-
-void RendGraphVK::topological_sort() { // NOLINT
-    // Kahn's algorithm over resource edges. Parallel edges between the same pair of nodes each count once.
-    Vector<size_t, RendAlloc> in_degree(nodes.size(), 0, rend_data->alloc);
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        nodes[i]->topo_order = i;
-    }
-    for (const Ref<RGResEdge>& edge : resource_edges) {
-        ++in_degree[edge->to->topo_order];
-    }
-    Vector<Ref<RGNode>, RendAlloc> sorted(rend_data->alloc);
-    sorted.reserve(nodes.size());
-    Vector<size_t, RendAlloc> ready(rend_data->alloc);
-    // Seed in reverse so that independent tasks keep their descriptor order.
-    for (size_t i = nodes.size(); i > 0; --i) {
-        if (in_degree[i - 1] == 0) {
-            ready.push_back(i - 1);
-        }
-    }
-    while (!ready.empty()) {
-        size_t node_index = ready.back();
-        ready.pop_back();
-        Ref<RGNode> node = nodes[node_index];
-        sorted.push_back(node);
-        for (auto& weak_edge : node->out_edges) {
-            Ref<RGResEdge> edge = weak_edge.lock();
-            WBE_DEBUG_ASSERT(edge != MEM_NULL);
-            size_t consumer_index = edge->to->topo_order;
-            --in_degree[consumer_index];
-            if (in_degree[consumer_index] == 0) {
-                ready.push_back(consumer_index);
-            }
-        }
-    }
-    if (sorted.size() != nodes.size()) {
-        std::string cyclic_tasks;
-        for (size_t i = 0; i < nodes.size(); ++i) {
-            if (in_degree[i] > 0) {
-                cyclic_tasks += std::format("{}'{}'", cyclic_tasks.empty() ? "" : ", ", nodes[i]->task_id);
-            }
-        }
-        throw std::runtime_error(std::format("RendGraphVK: render graph contains a cycle; unresolved tasks: {}.", cyclic_tasks));
-    }
-    nodes = std::move(sorted);
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        nodes[i]->topo_order = i;
-    }
+    throw std::runtime_error("Unknown graph task.");
 }
 
 void RendGraphVK::allocate_command_buffers() {
     const uint32_t frames = std::max<uint32_t>(rend_data->frames_in_flight, 1U);
-    const size_t total = static_cast<size_t>(frames) * nodes.size();
+    const size_t total = static_cast<size_t>(frames) * (nodes.size() + 1);
     command_buffers.assign(total, VK_NULL_HANDLE);
     command_buffer_pools.assign(total, VK_NULL_HANDLE);
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        auto queue_family = nodes[i]->in_queue;
+    for (size_t i = 0; i <= nodes.size(); ++i) {
+        const bool completion = i == nodes.size();
+        auto queue_family = completion ? QueueFamilyVK::GRAPHICS : nodes[i]->in_queue;
         VkCommandPool command_pool = pool_for(rend_data, queue_family);
         if (command_pool == VK_NULL_HANDLE) {
             throw std::runtime_error(
                 std::format("Failed to create command pool for queue family: {}.", std::to_underlying(queue_family)));
         }
         for (uint32_t f = 0; f < frames; ++f) {
-            const size_t slot = static_cast<size_t>(f) * nodes.size() + i;
+            const size_t slot = static_cast<size_t>(f) * (nodes.size() + 1) + i;
             command_buffer_pools[slot] = command_pool;
             VkCommandBufferAllocateInfo alloc_info{};
             alloc_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -926,7 +816,7 @@ void RendGraphVK::allocate_command_buffers() {
             set_debug_object_name_vk(rend_data,
                                      VK_OBJECT_TYPE_COMMAND_BUFFER,
                                      command_buffers[slot],
-                                     std::format("{}[{}]", graph_object_debug_name(resource_key, nodes[i]->name), f));
+                                     std::format("{}[{}]", graph_object_debug_name(resource_key, completion ? "present" : nodes[i]->name), f));
         }
     }
 }
@@ -966,69 +856,9 @@ DebugData RendGraphVK::list_descs() const {
     return make_desc_data(RendResViewVK(&all_resources).desc_debug_data());
 }
 
-RendGraphMetadataVK RendGraphVK::dump_graph_metadata() const {
-    auto node_writes = [](const RGNode& p_node, std::string_view p_resource_id) {
-        return std::ranges::any_of(p_node.writes, [p_resource_id](const ResAccessVK& p_access) {
-            return p_access.res_id == p_resource_id;
-        });
-    };
-    RendGraphMetadataVK metadata(rend_data->alloc);
-    // Nested subgraph ids extend the ids of the subgraphs containing them, so the innermost subgraph containing a task, or
-    // a subgraph, is the one with the longest id among those that contain it.
-    const auto& subgraphs = rebuild_state->subgraphs;
-    const auto innermost = [&subgraphs](const auto& p_contains) -> RendTaskID {
-        const RendSubgraphVK* result = nullptr;
-        for (const RendSubgraphVK& subgraph : subgraphs) {
-            if (p_contains(subgraph) && (result == nullptr || subgraph.subgraph_id.size() > result->subgraph_id.size())) {
-                result = &subgraph;
-            }
-        }
-        return result == nullptr ? RendTaskID() : result->subgraph_id;
-    };
-    metadata.tasks.reserve(nodes.size());
-    // topological_sort() leaves the nodes in execution order.
-    for (const auto& node : nodes) {
-        const RendTaskID subgraph_id = innermost([&node](const RendSubgraphVK& p_subgraph) {
-            return std::ranges::find(p_subgraph.members, node->task_id) != p_subgraph.members.end();
-        });
-        metadata.tasks.push_back(
-            {.task_id = node->task_id, .name = node->name, .queue_family = node->in_queue, .topological_order = node->topo_order, .subgraph_id = subgraph_id});
-    }
-    // A subgraph is added after the subgraphs nested in it, so walking the records backwards lists every parent first.
-    metadata.subgraphs.reserve(subgraphs.size());
-    for (const auto& subgraph : subgraphs | std::views::reverse) {
-        const RendTaskID parent_id = innermost([&subgraph](const RendSubgraphVK& p_candidate) {
-            return subgraph.subgraph_id.starts_with(std::format("{}.", p_candidate.subgraph_id));
-        });
-        metadata.subgraphs.push_back({.subgraph_id = subgraph.subgraph_id,
-            .name = subgraph.debug_name.empty() ? subgraph.subgraph_id : subgraph.debug_name,
-            .parent_subgraph_id = parent_id});
-    }
-    metadata.edges.reserve(resource_edges.size());
-    for (const auto& edge : resource_edges) {
-        metadata.edges.push_back({
-            .from_task_id = edge->from->task_id,
-            .to_task_id = edge->to->task_id,
-            .from_task_name = edge->from->name,
-            .to_task_name = edge->to->name,
-            .resource_id = edge->res_id,
-            .resource_name = std::string(resource_name(edge->res_id)),
-            .src_stage = edge->src_stage,
-            .src_access = edge->src_access,
-            .dst_stage = edge->dst_stage,
-            .dst_access = edge->dst_access,
-            .from_task_writes = node_writes(*edge->from, edge->res_id),
-            .to_task_writes = node_writes(*edge->to, edge->res_id),
-            .cross_queue = edge->from->in_queue != edge->to->in_queue,
-        });
-    }
-    return metadata;
-}
-
 void RendGraphVK::reset_build() {
     free_command_buffers();
     nodes.clear();
-    resource_edges.clear();
     all_resources.clear();
     rebuild_state->signatures.clear();
     rebuild_state->owned_containers.clear();
@@ -1239,8 +1069,7 @@ void RendGraphVK::apply_desc(const RendGraphDescVK& p_desc) {
         apply_owned_resource(sampler_decl.res_id, actions.find(sampler_decl.res_id)->second);
     }
     rebuild_state->task_descs = p_desc.tasks;
-    rebuild_state->subgraphs = p_desc.subgraphs;
-    build_tasks(rebuild_state->task_descs, rebuild_state->subgraphs);
+    build_tasks(rebuild_state->task_descs);
 }
 
 void RendGraphVK::apply_owned_resource(std::string_view p_resource_id, RendResRebuildActionVK p_action) {
@@ -1313,11 +1142,6 @@ std::string_view RendGraphVK::resource_name(std::string_view p_resource_id) cons
     return debug_name == rebuild_state->debug_names.end() ? p_resource_id : std::string_view(debug_name->second);
 }
 
-std::string RendGraphVK::describe_resource(std::string_view p_resource_id) const {
-    const std::string_view name = resource_name(p_resource_id);
-    return name == p_resource_id ? std::format("'{}'", p_resource_id) : std::format("'{}' ({})", name, p_resource_id);
-}
-
 Ref<IRendObjectContainer> RendGraphVK::acquire_resource(std::string_view p_export_name) const {
     const auto exported = rebuild_state->exports.find(p_export_name);
     if (exported == rebuild_state->exports.end()) {
@@ -1332,23 +1156,12 @@ Ref<IRendObjectContainer> RendGraphVK::acquire_resource(std::string_view p_expor
 }
 
 void RendGraphVK::build_tasks(
-    const Vector<RendTaskDescVK, RendAlloc>& p_tasks, const Vector<RendSubgraphVK, RendAlloc>& p_subgraphs) {
+    const Vector<RendTaskDescVK, RendAlloc>& p_tasks) {
     WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::build_tasks");
     free_command_buffers();
     nodes.clear();
-    resource_edges.clear();
 
     instantiate_tasks(p_tasks);
-    // Subgraph edges resolve against the accesses the tasks have just reported.
-    if (p_subgraphs.empty()) {
-        add_resource_edges(p_tasks);
-    } else {
-        add_resource_edges(resolve_subgraph_edges(p_tasks, p_subgraphs));
-    }
-
-    topological_sort();
-    validate_resource_conflicts();
-    validate_queue_completion();
     build_synchronization();
 
     allocate_command_buffers();
@@ -1419,427 +1232,94 @@ Vector<std::string, RendAlloc> RendGraphVK::expand_resource_id(std::string_view 
     return result;
 }
 
-namespace {
-
-using TaskIDs = Vector<RendTaskID, RendAlloc>;
-
-// Replaces every edge to or from a subgraph with edges between its members; see RendSubgraphVK. An incoming edge on a
-// resource reaches the subgraph's entries on it (the members that access it with no edge on it from another member), and an
-// outgoing edge leaves its exits (the members that access it with no edge on it to another member). Nested subgraphs are
-// resolved the same way. Neither copyable nor movable; it views the task and subgraph lists, which must outlive it.
-class SubgraphEdgeResolver final {
-public:
-    // Whether a task accesses a resource, or an element of the resource list it names.
-    using AccessQuery = std::function<bool(std::string_view p_task_id, std::string_view p_resource_id)>;
-
-    SubgraphEdgeResolver() = delete;
-    ~SubgraphEdgeResolver() = default;
-    SubgraphEdgeResolver(const SubgraphEdgeResolver&) = delete;
-    SubgraphEdgeResolver(SubgraphEdgeResolver&&) noexcept = delete;
-    SubgraphEdgeResolver& operator=(const SubgraphEdgeResolver&) = delete;
-    SubgraphEdgeResolver& operator=(SubgraphEdgeResolver&&) noexcept = delete;
-
-    SubgraphEdgeResolver(RendAlloc* p_alloc,
-        const Vector<RendTaskDescVK, RendAlloc>& p_tasks,
-        const Vector<RendSubgraphVK, RendAlloc>& p_subgraphs,
-        AccessQuery p_accesses)
-        : alloc(p_alloc), tasks(p_tasks), subgraphs(p_subgraphs), accesses(std::move(p_accesses)), resolving(p_alloc) {
-    }
-
-    // The tasks with their own edges and the subgraphs' edges resolved to edges between tasks.
-    Vector<RendTaskDescVK, RendAlloc> resolve() {
-        Vector<RendTaskDescVK, RendAlloc> result = tasks;
-        for (RendTaskDescVK& task : result) {
-            task.next.clear();
-        }
-        resolve_task_edges(result);
-        resolve_subgraph_exit_edges(result);
-        return result;
-    }
-
-private:
-    RendAlloc* alloc;
-    const Vector<RendTaskDescVK, RendAlloc>& tasks;
-    const Vector<RendSubgraphVK, RendAlloc>& subgraphs;
-    AccessQuery accesses;
-    // The boundaries being resolved; resolving one again means the subgraph edges form a cycle.
-    Vector<std::string, RendAlloc> resolving;
-
-    const RendSubgraphVK* find_subgraph(std::string_view p_id) const {
-        const auto subgraph = std::ranges::find_if(subgraphs, [p_id](const RendSubgraphVK& p_subgraph) {
-            return p_subgraph.subgraph_id == p_id;
-        });
-        return subgraph == subgraphs.end() ? nullptr : &*subgraph;
-    }
-
-    const RendTaskDescVK& get_task(std::string_view p_id) const {
-        const auto task = std::ranges::find_if(tasks, [p_id](const RendTaskDescVK& p_task) {
-            return p_task.task_id == p_id;
-        });
-        WBE_DEBUG_ASSERT(task != tasks.end());
-        return *task;
-    }
-
-    static RendTaskDescVK& get_result_task(Vector<RendTaskDescVK, RendAlloc>& p_result, std::string_view p_id) {
-        const auto task = std::ranges::find_if(p_result, [p_id](const RendTaskDescVK& p_task) {
-            return p_task.task_id == p_id;
-        });
-        WBE_DEBUG_ASSERT(task != p_result.end());
-        return *task;
-    }
-
-    static void add_edge(RendTaskDescVK& p_task, const RendTaskID& p_next_task_id, const std::string& p_resource_id) {
-        const bool exists = std::ranges::any_of(p_task.next, [&](const RendResEdgeDescVK& p_edge) {
-            return p_edge.next_task_id == p_next_task_id && p_edge.res_id == p_resource_id;
-        });
-        if (!exists) {
-            p_task.next.push_back({.next_task_id = p_next_task_id, .res_id = p_resource_id});
-        }
-    }
-
-    static bool is_member(const RendSubgraphVK& p_subgraph, std::string_view p_id) {
-        return std::ranges::find(p_subgraph.members, p_id) != p_subgraph.members.end();
-    }
-
-    // The tasks an edge to p_id on the resource reaches: the task itself, or a subgraph's entries.
-    TaskIDs edge_targets(std::string_view p_id, std::string_view p_resource_id) {
-        if (const RendSubgraphVK* subgraph = find_subgraph(p_id)) {
-            return boundary(*subgraph, p_resource_id, true);
-        }
-        TaskIDs result(alloc);
-        result.emplace_back(p_id);
-        return result;
-    }
-
-    // The members at the boundary of a subgraph on a resource: the entries without an edge from another member, or the
-    // exits without an edge to another member.
-    TaskIDs boundary(const RendSubgraphVK& p_subgraph, std::string_view p_resource_id, bool p_entries) {
-        const std::string key = std::format("{} {} {}", p_subgraph.subgraph_id, p_resource_id, p_entries ? "entries" : "exits");
-        if (std::ranges::find(resolving, key) != resolving.end()) {
-            throw std::runtime_error(std::format(
-                "RendGraphVK: the edges of subgraph '{}' on resource '{}' form a cycle.", p_subgraph.subgraph_id, p_resource_id));
-        }
-        resolving.push_back(key);
-        const TaskIDs linked = collect_linked_members(p_subgraph, p_resource_id, p_entries);
-        TaskIDs result = select_unlinked_accessors(p_subgraph, p_resource_id, linked);
-        resolving.pop_back();
-        return result;
-    }
-
-    // The members that an internal edge on the resource reaches (for entries) or leaves (for exits), through the members'
-    // own edges and through the exits of nested subgraphs.
-    TaskIDs collect_linked_members(const RendSubgraphVK& p_subgraph, std::string_view p_resource_id, bool p_entries) {
-        TaskIDs linked(alloc);
-        for (const RendTaskID& member : p_subgraph.members) {
-            TaskIDs source(alloc);
-            source.push_back(member);
-            add_internal_links(p_subgraph, p_resource_id, p_entries, source, get_task(member).next, linked);
-        }
-        const std::string nested_prefix = std::format("{}.", p_subgraph.subgraph_id);
-        for (const RendSubgraphVK& nested : subgraphs) {
-            if (!nested.subgraph_id.starts_with(nested_prefix)) {
-                continue;
-            }
-            const bool uses_resource = std::ranges::any_of(nested.next, [p_resource_id](const RendResEdgeDescVK& p_edge) {
-                return p_edge.res_id == p_resource_id;
-            });
-            if (uses_resource) {
-                add_internal_links(p_subgraph, p_resource_id, p_entries, boundary(nested, p_resource_id, false), nested.next, linked);
-            }
-        }
-        return linked;
-    }
-
-    // Record the members p_edges on the resource link: the members they reach, for entries, or p_sources, for exits.
-    void add_internal_links(const RendSubgraphVK& p_subgraph,
-        std::string_view p_resource_id,
-        bool p_entries,
-        const TaskIDs& p_sources,
-        const Vector<RendResEdgeDescVK, RendAlloc>& p_edges,
-        TaskIDs& p_linked) {
-        for (const RendResEdgeDescVK& edge : p_edges) {
-            if (edge.res_id != p_resource_id) {
-                continue;
-            }
-            for (const RendTaskID& target : edge_targets(edge.next_task_id, p_resource_id)) {
-                if (!is_member(p_subgraph, target)) {
-                    continue;
-                }
-                if (p_entries) {
-                    p_linked.push_back(target);
-                } else {
-                    p_linked.insert(p_linked.end(), p_sources.begin(), p_sources.end());
-                }
-            }
-        }
-    }
-
-    // The members that access the resource and are not linked internally.
-    TaskIDs select_unlinked_accessors(const RendSubgraphVK& p_subgraph, std::string_view p_resource_id, const TaskIDs& p_linked) const {
-        TaskIDs result(alloc);
-        for (const RendTaskID& member : p_subgraph.members) {
-            if (accesses(member, p_resource_id) && std::ranges::find(p_linked, member) == p_linked.end()) {
-                result.push_back(member);
-            }
-        }
-        if (result.empty()) {
-            throw std::runtime_error(std::format("RendGraphVK: subgraph '{}' is connected on resource '{}', but none of its tasks accesses it.",
-                p_subgraph.subgraph_id,
-                p_resource_id));
-        }
-        return result;
-    }
-
-    // Each task's own edges, with edges to a subgraph redirected to its entries.
-    void resolve_task_edges(Vector<RendTaskDescVK, RendAlloc>& p_result) {
-        for (const RendTaskDescVK& task : tasks) {
-            RendTaskDescVK& resolved = get_result_task(p_result, task.task_id);
-            for (const RendResEdgeDescVK& edge : task.next) {
-                for (const RendTaskID& target : edge_targets(edge.next_task_id, edge.res_id)) {
-                    add_edge(resolved, target, edge.res_id);
-                }
-            }
-        }
-    }
-
-    // Each subgraph's own edges, leaving from its exits.
-    void resolve_subgraph_exit_edges(Vector<RendTaskDescVK, RendAlloc>& p_result) {
-        for (const RendSubgraphVK& subgraph : subgraphs) {
-            for (const RendResEdgeDescVK& edge : subgraph.next) {
-                const TaskIDs targets = edge_targets(edge.next_task_id, edge.res_id);
-                for (const RendTaskID& source : boundary(subgraph, edge.res_id, false)) {
-                    for (const RendTaskID& target : targets) {
-                        add_edge(get_result_task(p_result, source), target, edge.res_id);
-                    }
-                }
-            }
-        }
-    }
-};
-
-} // namespace
-
-Vector<RendTaskDescVK, RendAlloc> RendGraphVK::resolve_subgraph_edges(
-    const Vector<RendTaskDescVK, RendAlloc>& p_tasks, const Vector<RendSubgraphVK, RendAlloc>& p_subgraphs) const {
-    for (const RendSubgraphVK& subgraph : p_subgraphs) {
-        if (find_node(subgraph.subgraph_id) != MEM_NULL) {
-            throw std::runtime_error(std::format("RendGraphVK: subgraph '{}' has the id of a task.", subgraph.subgraph_id));
-        }
-    }
-    const auto accesses = [this](std::string_view p_task_id, std::string_view p_resource_id) {
-        const Ref<RGNode> node = find_node(p_task_id);
-        WBE_DEBUG_ASSERT(node != MEM_NULL);
-        const std::string element_prefix = std::format("{}[", p_resource_id);
-        const auto matches = [&](const ResAccessVK& p_access) {
-            return p_access.res_id == p_resource_id || p_access.res_id.starts_with(element_prefix);
-        };
-        return std::ranges::any_of(node->reads, matches) || std::ranges::any_of(node->writes, matches);
-    };
-    return SubgraphEdgeResolver(rend_data->alloc, p_tasks, p_subgraphs, accesses).resolve();
-}
-
-void RendGraphVK::add_resource_edges(const Vector<RendTaskDescVK, RendAlloc>& p_tasks) {
-    for (const RendTaskDescVK& task_desc : p_tasks) {
-        Ref<RGNode> from = find_node(task_desc.task_id);
-        WBE_DEBUG_ASSERT(from != MEM_NULL);
-        for (const RendResEdgeDescVK& edge_desc : task_desc.next) {
-            Ref<RGNode> to = find_node(edge_desc.next_task_id);
-            if (to == MEM_NULL) {
-                throw std::runtime_error(std::format(
-                    "RendGraphVK: task '{}' connects to unknown task '{}'.", task_desc.task_id, edge_desc.next_task_id));
-            }
-            if (to == from) {
-                throw std::runtime_error(std::format(
-                    "RendGraphVK: task '{}' connects to itself on resource '{}'.", task_desc.task_id, edge_desc.res_id));
-            }
-            if (!all_resources.contains(edge_desc.res_id)) {
-                throw std::runtime_error(std::format("RendGraphVK: edge '{}' -> '{}' uses undeclared resource '{}'.",
-                    task_desc.task_id,
-                    edge_desc.next_task_id,
-                    edge_desc.res_id));
-            }
-            for (std::string& resource_id : expand_resource_id(edge_desc.res_id)) {
-                add_resource_edge(from, to, std::move(resource_id));
-            }
-        }
-    }
-}
-
-bool RendGraphVK::has_resource_path(Ref<RGNode> p_from, Ref<RGNode> p_to, std::string_view p_resource_id) const {
-    Vector<uint8_t, RendAlloc> visited(nodes.size(), 0, rend_data->alloc);
-    Vector<Ref<RGNode>, RendAlloc> stack(rend_data->alloc);
-    stack.push_back(p_from);
-    visited[p_from->topo_order] = 1;
-    while (!stack.empty()) {
-        Ref<RGNode> node = stack.back();
-        stack.pop_back();
-        for (auto& weak_edge : node->out_edges) {
-            Ref<RGResEdge> edge = weak_edge.lock();
-            WBE_DEBUG_ASSERT(edge != MEM_NULL);
-            if (edge->res_id != p_resource_id) {
-                continue;
-            }
-            if (edge->to == p_to) {
-                return true;
-            }
-            if (visited[edge->to->topo_order] != 0) {
-                continue;
-            }
-            visited[edge->to->topo_order] = 1;
-            stack.push_back(edge->to);
-        }
-    }
-    return false;
-}
-
-void RendGraphVK::validate_resource_conflicts() const {
-    struct NodeAccess {
-        Ref<RGNode> node;
-        bool writes = false;
-    };
-    Map<std::string, Vector<NodeAccess, RendAlloc>, RendAlloc> accesses_by_resource(rend_data->alloc);
-    for (Ref<RGNode> node : nodes) {
-        auto add_access = [&](const ResAccessVK& p_access, bool p_is_write) {
-            auto [entry, inserted] = accesses_by_resource.try_emplace(p_access.res_id, rend_data->alloc);
-            Vector<NodeAccess, RendAlloc>& accesses = entry->second;
-            if (!accesses.empty() && accesses.back().node == node) {
-                accesses.back().writes = accesses.back().writes || p_is_write;
-                return;
-            }
-            auto existing = std::ranges::find_if(accesses, [&node](const NodeAccess& p_node_access) {
-                return p_node_access.node == node;
-            });
-            if (existing != accesses.end()) {
-                existing->writes = existing->writes || p_is_write;
-                return;
-            }
-            accesses.push_back({.node = node, .writes = p_is_write});
-        };
-        for (const ResAccessVK& access : node->reads) {
-            add_access(access, false);
-        }
-        for (const ResAccessVK& access : node->writes) {
-            add_access(access, true);
-        }
-    }
-    // Nodes are topologically sorted and were visited in order, so every access list is in execution order.
-    for (const auto& [resource_id, accesses] : accesses_by_resource) {
-        for (size_t before = 0; before < accesses.size(); ++before) {
-            for (size_t after = before + 1; after < accesses.size(); ++after) {
-                if (!accesses[before].writes && !accesses[after].writes) {
-                    // Both accesses are reads, no conflict.
-                    continue;
-                }
-                if (!has_resource_path(accesses[before].node, accesses[after].node, resource_id)) {
-                    throw std::runtime_error(std::format("RendGraphVK: tasks {} and {} both access resource {} without a chain of edges on that resource.",
-                        describe_task(*accesses[before].node),
-                        describe_task(*accesses[after].node),
-                        describe_resource(resource_id)));
-                }
-            }
-        }
-    }
-}
-
-void RendGraphVK::validate_queue_completion() const {
-    // The in-flight fence is attached to the last graphics submission. Work on another queue is only covered by it when a
-    // dependency path reaches a graphics task.
-    Vector<uint8_t, RendAlloc> reaches_graphics(nodes.size(), 0, rend_data->alloc);
-    bool has_graphics = false;
-    for (size_t i = nodes.size(); i > 0; --i) {
-        Ref<RGNode> node = nodes[i - 1];
-        if (node->in_queue == QueueFamilyVK::GRAPHICS) {
-            has_graphics = true;
-            reaches_graphics[i - 1] = 1;
-            continue;
-        }
-        for (auto& weak_edge : node->out_edges) {
-            Ref<RGResEdge> edge = weak_edge.lock();
-            WBE_DEBUG_ASSERT(edge != MEM_NULL);
-            if (reaches_graphics[edge->to->topo_order] != 0) {
-                reaches_graphics[i - 1] = 1;
-                break;
-            }
-        }
-    }
-    if (!has_graphics) {
-        return;
-    }
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        if (reaches_graphics[i] == 0 && !is_same_queue(nodes[i]->in_queue, QueueFamilyVK::GRAPHICS)) {
-            throw std::runtime_error(std::format(
-                "RendGraphVK: task '{}' runs on another queue and has no dependency path to a graphics task.", nodes[i]->task_id));
-        }
-    }
-}
-
-bool RendGraphVK::is_same_queue(QueueFamilyVK p_left, QueueFamilyVK p_right) const {
-    return p_left == p_right || queue_for(rend_data, p_left) == queue_for(rend_data, p_right);
-}
-
 void RendGraphVK::build_synchronization() {
-    for (const Ref<RGResEdge>& edge : resource_edges) {
-        Ref<RGNode> from = edge->from;
-        Ref<RGNode> to = edge->to;
-        if (is_same_queue(from->in_queue, to->in_queue)) {
-            auto barrier = std::ranges::find_if(to->barriers, [&edge](const RGBarrierVK& p_barrier) {
-                return p_barrier.res_id == edge->res_id;
-            });
-            if (barrier == to->barriers.end()) {
-                to->barriers.push_back({.res_id = edge->res_id});
-                barrier = to->barriers.end() - 1;
+    // Views of one image and imports of one object share a history. Use a representative graph id
+    // so barriers still resolve the current frame's object when recorded.
+    Map<const IRendObject*, std::string, RendAlloc> identities(rend_data->alloc);
+    Vector<RGSyncInputVK, RendAlloc> inputs(rend_data->alloc);
+    inputs.reserve(nodes.size());
+    for (auto& node : nodes) {
+        node->sync.queue_index = graph_queue_index(*rend_data, queue_for(rend_data, node->in_queue));
+        inputs.push_back({&node->sync, Map<std::string, RGAccessVK, RendAlloc>(rend_data->alloc)});
+        auto merge = [&](const ResAccessVK& p_access, bool p_write) {
+            auto object = resolve_rend_object(*all_resources.at(p_access.res_id), 0);
+            auto view = object.dynamic_cast_ref<ROImageViewVK>();
+            const IRendObject* identity = object.get();
+            if (view != MEM_NULL && view->fields().image != MEM_NULL) {
+                identity = view->fields().image.get();
             }
-            barrier->src_stage |= edge->src_stage;
-            barrier->src_access |= edge->src_access;
-            barrier->dst_stage |= edge->dst_stage;
-            barrier->dst_access |= edge->dst_access;
-            continue;
+            const auto& id = identity == nullptr ? p_access.res_id : identities.try_emplace(identity, p_access.res_id).first->second;
+            auto& access = inputs.back().accesses[id];
+            auto scope = resource_scope(p_access, p_write, node->in_queue);
+            access.stage |= scope.stage;
+            (p_write ? access.writes : access.reads) |= scope.access;
+        };
+        for (const auto& read : node->reads) {
+            merge(read, false);
         }
-        if (from->signal_semaphore == MEM_NULL) {
-            from->signal_semaphore = make_ref<SemaphoreVK>(rend_data->alloc, rend_data, false);
-            from->signal_semaphore->set_debug_name(graph_object_debug_name(resource_key, std::format("{}.signal", from->name)));
+        for (const auto& write : node->writes) {
+            merge(write, true);
         }
-        from->signal_stage |= edge->src_stage;
-        auto wait = std::ranges::find_if(to->semaphore_waits, [&from](const RGSemaphoreWaitVK& p_wait) {
-            return p_wait.semaphore == from->signal_semaphore;
-        });
-        if (wait == to->semaphore_waits.end()) {
-            to->semaphore_waits.push_back({.semaphore = from->signal_semaphore});
-            wait = to->semaphore_waits.end() - 1;
-        }
-        wait->wait_stage |= edge->dst_stage;
     }
+    compile_graph_sync(rend_data->alloc, inputs, frame_sync);
 }
 
-void RendGraphVK::execute(uint64_t p_frame_index,
+void RendGraphVK::execute(uint64_t /*p_frame_index*/,
     double p_delta,
     std::span<const VkSemaphoreSubmitInfo> p_extra_waits_first_submit,
     std::span<const VkSemaphoreSubmitInfo> p_extra_signals_last_submit) {
     WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::execute");
-    if (nodes.empty()) {
-        return;
-    }
-    // The renderer waits for every previous frame before executing the next, so no submitted work uses the resources.
     update_context(RendGraphContextVK::from_rend_data(*rend_data));
-    const uint64_t timeline_value = p_frame_index + 1;
-    const auto [first_graphics_idx, last_graphics_idx] = find_graphics_range();
-
-    // Each graph node owns one command buffer per frame slot and is submitted independently.
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        const bool is_graphics = nodes[i]->in_queue == QueueFamilyVK::GRAPHICS;
-        const bool is_first_graphics = is_graphics && i == first_graphics_idx;
-        const bool is_last_graphics = is_graphics && i == last_graphics_idx;
-        execute_node(i,
-            timeline_value,
-            p_delta,
-            is_first_graphics ? p_extra_waits_first_submit : std::span<const VkSemaphoreSubmitInfo>(),
-            is_last_graphics ? p_extra_signals_last_submit : std::span<const VkSemaphoreSubmitInfo>(),
-            is_last_graphics);
+    if (rend_data->graph_timelines == nullptr) {
+        throw std::runtime_error("Graph queue timelines are unavailable.");
     }
+    auto& timelines = *rend_data->graph_timelines;
+    std::array<uint64_t, EnumReflection<QueueFamilyVK>::ENUMERATORS.size()> base{};
+    for (size_t q = 0; q < timelines.size(); ++q) {
+        base[q] = timelines[q].reserve(frame_sync.counts[q]);
+    }
+
+    Vector<VkSemaphoreSubmitInfo, RendAlloc> waits(rend_data->alloc);
+    Vector<VkSemaphoreSubmitInfo, RendAlloc> signals(rend_data->alloc);
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        auto& node = nodes[i];
+        auto command = acquire_node_command_buffer(i);
+        record_node(node, command, RendResViewVK(&all_resources), p_delta);
+        waits.clear();
+        signals.clear();
+        if (node->in_queue == QueueFamilyVK::GRAPHICS) {
+            waits.insert(waits.end(), p_extra_waits_first_submit.begin(), p_extra_waits_first_submit.end());
+            p_extra_waits_first_submit = {};
+        }
+        for (const auto& wait : node->sync.waits) {
+            waits.push_back(timelines[wait.queue_index].semaphore->get_submit_info(wait.stage, base[wait.queue_index] + wait.submission_index));
+        }
+        const size_t q = node->sync.queue_index;
+        signals.push_back(timelines[q].semaphore->get_submit_info(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, base[q] + node->sync.submission_index));
+        submit_node(command, node->in_queue, waits, signals, VK_NULL_HANDLE);
+    }
+
+    // A separate graphics submission can wait even for compute work that depends on the last draw.
+    waits.assign(p_extra_waits_first_submit.begin(), p_extra_waits_first_submit.end());
+    for (const auto& wait : frame_sync.waits) {
+        waits.push_back(timelines[wait.queue_index].semaphore->get_submit_info(wait.stage, base[wait.queue_index] + wait.submission_index));
+    }
+    signals.assign(p_extra_signals_last_submit.begin(), p_extra_signals_last_submit.end());
+    signals.push_back(get_terminal_semaphore()->get_submit_info(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT));
+    auto command = acquire_node_command_buffer(nodes.size());
+    VkCommandBufferBeginInfo begin{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    if (vkBeginCommandBuffer(command, &begin) != VK_SUCCESS) {
+        throw std::runtime_error("Failed to begin frame completion.");
+    }
+    record_present_transition(command);
+    if (vkEndCommandBuffer(command) != VK_SUCCESS) {
+        throw std::runtime_error("Failed to end frame completion.");
+    }
+    submit_node(command, QueueFamilyVK::GRAPHICS, waits, signals, rend_data->in_flight_fence);
 }
 
 VkCommandBuffer RendGraphVK::acquire_node_command_buffer(size_t p_node_index) {
-    const size_t command_buffer_index = static_cast<size_t>(rend_data->current_frame_slot) * nodes.size() + p_node_index;
+    const size_t command_buffer_index = static_cast<size_t>(rend_data->current_frame_slot) * (nodes.size() + 1) + p_node_index;
     VkCommandBuffer command_buffer = command_buffers[command_buffer_index];
     if (vkResetCommandBuffer(command_buffer, 0) != VK_SUCCESS) {
         throw std::runtime_error("RendGraphVK: failed to reset command buffer.");
@@ -1847,61 +1327,8 @@ VkCommandBuffer RendGraphVK::acquire_node_command_buffer(size_t p_node_index) {
     return command_buffer;
 }
 
-void RendGraphVK::append_frame_semaphores(std::span<const VkSemaphoreSubmitInfo> p_extra_waits,
-    std::span<const VkSemaphoreSubmitInfo> p_extra_signals,
-    bool p_is_last_graphics,
-    Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_waits,
-    Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_signals) const {
-    p_waits.insert(p_waits.end(), p_extra_waits.begin(), p_extra_waits.end());
-    p_signals.insert(p_signals.end(), p_extra_signals.begin(), p_extra_signals.end());
-    if (p_is_last_graphics) {
-        // Also signal the terminal binary semaphore for this swap-chain image.
-        p_signals.push_back(get_terminal_semaphore()->get_submit_info(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT));
-    }
-}
-
-void RendGraphVK::execute_node(size_t p_node_index,
-    uint64_t p_timeline_value,
-    double p_delta,
-    std::span<const VkSemaphoreSubmitInfo> p_extra_waits,
-    std::span<const VkSemaphoreSubmitInfo> p_extra_signals,
-    bool p_is_last_graphics) {
-    Ref<RGNode> node = nodes[p_node_index];
-    VkCommandBuffer command_buffer = acquire_node_command_buffer(p_node_index);
-
-    RendResViewVK resource_view(&all_resources);
-    // The last graphics node bridges the present synchronization.
-    record_node(node, command_buffer, resource_view, p_delta, p_is_last_graphics);
-
-    // Build wait/signal semaphore lists from cross-queue resource edges + extras.
-    Vector<VkSemaphoreSubmitInfo, RendAlloc> wait_infos(rend_data->alloc);
-    Vector<VkSemaphoreSubmitInfo, RendAlloc> signal_infos(rend_data->alloc);
-    collect_node_semaphores(node, p_timeline_value, wait_infos, signal_infos);
-    append_frame_semaphores(p_extra_waits, p_extra_signals, p_is_last_graphics, wait_infos, signal_infos);
-
-    // Last graphics submit signals the in-flight fence too, so the renderer
-    // may wait for the entire frame's GPU work to complete next time
-    // around.
-    VkFence fence = p_is_last_graphics ? rend_data->in_flight_fence : VK_NULL_HANDLE;
-    submit_node(command_buffer, node->in_queue, wait_infos, signal_infos, fence);
-}
-
-std::tuple<size_t, size_t> RendGraphVK::find_graphics_range() const {
-    size_t first_index = nodes.size();
-    size_t last_index = nodes.size();
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        if (nodes[i]->in_queue == QueueFamilyVK::GRAPHICS) {
-            if (first_index == nodes.size()) {
-                first_index = i;
-            }
-            last_index = i;
-        }
-    }
-    return {first_index, last_index};
-}
-
 void RendGraphVK::record_node(
-    Ref<RGNode> p_node, VkCommandBuffer p_command_buffer, const RendResViewVK& p_resources, double p_delta, bool p_record_present_transition) {
+    Ref<RGNode> p_node, VkCommandBuffer p_command_buffer, const RendResViewVK& p_resources, double p_delta) {
     WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendGraphVK::record_node");
     // Record all barriers and task work for one node into its per-frame primary command buffer.
     VkCommandBufferBeginInfo begin_info{};
@@ -1921,14 +1348,9 @@ void RendGraphVK::record_node(
         p_command_buffer, rend_data->resource_desc_heap_id, rend_data->sampler_desc_heap_id);
 
     record_general_transition(p_command_buffer, p_node, p_resources);
-    record_edge_barriers(p_command_buffer, p_node, p_resources);
+    record_barriers(p_command_buffer, p_node, p_resources);
 
     p_node->rend_task->record(p_command_buffer, p_delta);
-
-    if (p_record_present_transition) {
-        // Present waits on this node's terminal semaphore, so the present layout transition must be recorded before it is signaled.
-        record_present_transition(p_command_buffer);
-    }
 
     if (rend_data->rend_plugins != nullptr) {
         for (auto& plugin : *rend_data->rend_plugins) {
@@ -1967,14 +1389,14 @@ void RendGraphVK::record_general_transition(VkCommandBuffer p_command_buffer, Re
     }
 }
 
-void RendGraphVK::record_edge_barriers(VkCommandBuffer p_command_buffer, Ref<RGNode> p_node, const RendResViewVK& p_resources) const {
-    if (p_node->barriers.empty()) {
+void RendGraphVK::record_barriers(VkCommandBuffer p_command_buffer, Ref<RGNode> p_node, const RendResViewVK& p_resources) const {
+    if (p_node->sync.barriers.empty()) {
         return;
     }
     VkMemoryBarrier2 memory_barrier{.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
     Vector<VkBufferMemoryBarrier2, RendAlloc> buffer_barriers(rend_data->alloc);
     Vector<VkImageMemoryBarrier2, RendAlloc> image_barriers(rend_data->alloc);
-    for (const RGBarrierVK& barrier : p_node->barriers) {
+    for (const RGBarrierVK& barrier : p_node->sync.barriers) {
         Ref<IRendObject> resource = resolve_rend_object(p_resources.get(barrier.res_id), rend_data->current_frame_slot);
         if (auto buffer = resource.dynamic_cast_ref<ROBufferVK>(); buffer != MEM_NULL) {
             buffer_barriers.push_back(VkBufferMemoryBarrier2{
@@ -2061,18 +1483,6 @@ void RendGraphVK::record_present_transition(VkCommandBuffer p_command_buffer) {
         .set_new_layout(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
         .set_image(image)
         .apply_barrier(p_command_buffer);
-}
-
-void RendGraphVK::collect_node_semaphores(Ref<RGNode> p_node,
-    uint64_t p_timeline_value,
-    Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_waits,
-    Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_signals) const {
-    for (const RGSemaphoreWaitVK& wait : p_node->semaphore_waits) {
-        p_waits.push_back(wait.semaphore->get_submit_info(wait.wait_stage, p_timeline_value));
-    }
-    if (p_node->signal_semaphore != MEM_NULL) {
-        p_signals.push_back(p_node->signal_semaphore->get_submit_info(p_node->signal_stage, p_timeline_value));
-    }
 }
 
 void RendGraphVK::submit_node(VkCommandBuffer p_command_buffer,
