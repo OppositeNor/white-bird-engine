@@ -12,7 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import hashlib
+import os
 from pathlib import Path
+from typing import Any, IO
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 def to_uint32(x: int) -> int:
     """Convert a uint64 integer to uint32 to match the usage in the C++ file.
@@ -85,3 +92,33 @@ def list_files(dir: str | Path, ignore_dirs: list[str] | None = None) -> list[st
         if not path.is_dir():
             result.append(str(path))
     return result
+
+def lock_file(file: IO[Any]) -> None:
+    """Lock a file for exclusive use.
+
+    Args:
+        file: The open file to lock.
+    """
+    if os.name == "nt":
+        msvcrt.locking(file.fileno(), msvcrt.LK_LOCK, 1)
+    else:
+        fcntl.flock(file.fileno(), fcntl.LOCK_EX)
+
+def unlock_file(file: IO[Any]) -> None:
+    """Unlock a file previously locked with `lock_file`.
+
+    Args:
+        file: The open file to unlock.
+    """
+    if os.name == "nt":
+        msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(file.fileno(), fcntl.LOCK_UN)
+
+def as_posix_path(p_path: str | Path) -> str:
+    """Return a path in forward-slash form for tools that interpret backslashes as escapes.
+
+    Args:
+        p_path: The path to convert.
+    """
+    return Path(p_path).as_posix()

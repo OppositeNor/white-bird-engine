@@ -49,9 +49,53 @@ set_target_properties(ktx PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/lib>"
     RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}/lib>"
 )
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        string(TOUPPER "${config}" config_upper)
+        set_target_properties(ktx PROPERTIES
+            ARCHIVE_OUTPUT_DIRECTORY_${config_upper} "${CMAKE_BINARY_DIR}/lib"
+            LIBRARY_OUTPUT_DIRECTORY_${config_upper} "${CMAKE_BINARY_DIR}/lib"
+            RUNTIME_OUTPUT_DIRECTORY_${config_upper} "${CMAKE_BINARY_DIR}/lib")
+    endforeach()
+endif()
 
 set(PYTHON_EXTENSION_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python/wbe_utils_model_compiler")
 add_subdirectory(${WBE_MODEL_COMPILER_DIR} ${CMAKE_BINARY_DIR}/model_compiler)
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        string(TOUPPER "${config}" config_upper)
+        set_target_properties(_native PROPERTIES
+            LIBRARY_OUTPUT_DIRECTORY_${config_upper} "${PYTHON_EXTENSION_OUTPUT_DIRECTORY}"
+            RUNTIME_OUTPUT_DIRECTORY_${config_upper} "${PYTHON_EXTENSION_OUTPUT_DIRECTORY}")
+    endforeach()
+endif()
+
+if(WIN32 AND DEFINED ENV{VULKAN_SDK})
+    # The Vulkan SDK's SPIRV-Tools config is nested and computes the wrong import prefix.
+    set(_wbe_vulkan_sdk "$ENV{VULKAN_SDK}")
+    set(SPIRV-Tools_DIR "${_wbe_vulkan_sdk}/Lib/cmake/SPIRV-Tools/cmake" CACHE PATH "" FORCE)
+    if(NOT TARGET SPIRV-Tools-static)
+        add_library(SPIRV-Tools-static STATIC IMPORTED)
+        set_target_properties(SPIRV-Tools-static PROPERTIES
+            IMPORTED_LOCATION "${_wbe_vulkan_sdk}/Lib/SPIRV-Tools.lib"
+            INTERFACE_INCLUDE_DIRECTORIES "${_wbe_vulkan_sdk}/Include")
+    endif()
+    if(NOT TARGET SPIRV-Tools-shared)
+        add_library(SPIRV-Tools-shared SHARED IMPORTED)
+        set_target_properties(SPIRV-Tools-shared PROPERTIES
+            IMPORTED_IMPLIB "${_wbe_vulkan_sdk}/Lib/SPIRV-Tools-shared.lib"
+            IMPORTED_LOCATION "${_wbe_vulkan_sdk}/Bin/SPIRV-Tools-shared.dll"
+            INTERFACE_INCLUDE_DIRECTORIES "${_wbe_vulkan_sdk}/Include")
+    endif()
+endif()
 
 set(PYTHON_EXTENSION_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/python/wbe_utils_shader_compiler")
 add_subdirectory(${WBE_SHADER_COMPILER_DIR} ${CMAKE_BINARY_DIR}/shader_compiler)
+if(CMAKE_CONFIGURATION_TYPES)
+    foreach(config IN LISTS CMAKE_CONFIGURATION_TYPES)
+        string(TOUPPER "${config}" config_upper)
+        set_target_properties(wbe_utils_shader_compiler_native PROPERTIES
+            LIBRARY_OUTPUT_DIRECTORY_${config_upper} "${PYTHON_EXTENSION_OUTPUT_DIRECTORY}"
+            RUNTIME_OUTPUT_DIRECTORY_${config_upper} "${PYTHON_EXTENSION_OUTPUT_DIRECTORY}")
+    endforeach()
+endif()

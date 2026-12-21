@@ -56,10 +56,12 @@ public:
     ApplicationGame& operator=(ApplicationGame&&) noexcept = delete;
 
     /**
-     * @brief Run the render and logic threads until the window closes, then drain the renderer's queued jobs.
+     * @brief Run the logic loop on the calling thread and rendering on a render thread until the window closes, then drain
+     * the renderer's queued jobs.
      *
-     * The jobs run after both threads have stopped and before the application is destroyed. Afterwards the renderer refuses
-     * new jobs, so add_rend_job() throws.
+     * The calling thread owns the window and pumps its events, so window messages such as close and input events are handled
+     * on the thread that created the window. The jobs run after the render thread has stopped and before the application is
+     * destroyed. Afterwards the renderer refuses new jobs, so add_rend_job() throws.
      */
     virtual void run() override;
 

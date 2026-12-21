@@ -15,9 +15,13 @@
 #ifndef WBE_FILE_OS_HH
 #define WBE_FILE_OS_HH
 
+#include <cstddef>
+
 namespace WhiteBirdEngine {
 
-#ifdef __unix__
+#if defined(_WIN32)
+using PIDType = unsigned long;
+#elif defined(__unix__)
 #include <unistd.h>
 using PIDType = pid_t;
 #else
@@ -33,6 +37,22 @@ public:
     OS() = delete;
 
     static PIDType get_pid();
+
+    /**
+     * @brief Allocate memory with the requested alignment.
+     *
+     * @param p_alignment The alignment, a power of two.
+     * @param p_size The allocation size in bytes.
+     * @return The allocated memory, or nullptr if the allocation failed.
+     */
+    static void* aligned_alloc(size_t p_alignment, size_t p_size);
+
+    /**
+     * @brief Free memory allocated by aligned_alloc().
+     *
+     * @param p_memory The memory to free.
+     */
+    static void aligned_free(void* p_memory);
 };
 
 } // namespace WhiteBirdEngine

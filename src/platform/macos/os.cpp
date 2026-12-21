@@ -14,8 +14,17 @@
 */
 
 #include "platform/os/os.hh"
+#include <cstdlib>
 
 namespace WhiteBirdEngine {
 // TODO
+
+void* OS::aligned_alloc(size_t p_alignment, size_t p_size) {
+    return std::aligned_alloc(p_alignment, p_size);
+}
+
+void OS::aligned_free(void* p_memory) {
+    std::free(p_memory);
+}
 
 }

@@ -5,8 +5,8 @@ channels:
 dependencies:
   - python=3.14
   # The system toolchain's native ACP modules require GLIBCXX_3.4.35.
-  - libstdcxx-ng>=16
-  - libgcc>=16
+  - sel(linux): libstdcxx-ng>=16
+  - sel(linux): libgcc>=16
   - python-clang
   - gitpython
   - jinja2
@@ -29,7 +29,5 @@ dependencies:
   - scikit-image
   - scikit-learn
   - trimesh
-  - pip
-  - pip:
-    # pip-only; its dependencies above come from conda-forge.
-    - mesh-to-sdf==0.0.15
+  # Installs the pip-only requirements from requirements.txt; see the README.
+  - uv

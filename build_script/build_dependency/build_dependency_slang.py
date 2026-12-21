@@ -72,6 +72,9 @@ class BuildDependencySlang(BuildDependency):
         ]
         if generator is not None:
             configure.extend(["-G", generator])
+        if os.name == "nt":
+            # Slang's sources contain non-ASCII characters that MSVC rejects under some system code pages.
+            configure.extend(["-DCMAKE_C_FLAGS=/utf-8", "-DCMAKE_CXX_FLAGS=/utf-8"])
         subprocess.run(configure, check=True)
         subprocess.run(["cmake", "--build", self._build_dir, "--config", "Release",
             "--target", "slangc", "slang-glslang", "slang-glsl-module", "-j", str(os.cpu_count() or 1)], check=True)

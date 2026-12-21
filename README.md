@@ -23,36 +23,54 @@ cd white-bird-engine
 git submodule update --init --recursive
 ```
 
+Install [Miniforge](https://github.com/conda-forge/miniforge) to manage the build environment with Conda.
+
+### Linux
+
 Install build dependencies:
 
 ```sh
 sudo pacman -S cmake clang ninja spirv-tools
 ```
 
-Install [Miniforge](https://github.com/conda-forge/miniforge) to manage the build environment with Conda.
-
-### Setting up build environment
-
-From the repository root, create and activate the Linux build environment:
+From the repository root, create and activate the build environment:
 
 ```sh
 conda env create -f environment.yml
 conda activate white-bird-engine
+uv pip install --python python -r requirements.txt
 ```
 
-To update an existing environment:
+### Windows
+
+Install Visual Studio 2022 or newer with the "Desktop development with C++" workload, CMake, the Vulkan SDK 1.4.340 or
+newer (required for `VK_EXT_descriptor_heap`), LLVM (clang is used only for the reflection metaparser; the engine itself
+is built with MSVC), and Git for Windows (its Git Bash runs KTX's version script).
+
+From the repository root, create and activate the build environment:
+
+```powershell
+conda env create -f environment.yml
+conda activate white-bird-engine
+uv pip install --python python -r requirements.txt
+```
+
+### Updating the build environment
 
 ```sh
 conda env update -n white-bird-engine -f environment.yml
 conda activate white-bird-engine
+uv pip install --python python -r requirements.txt
 ```
 
-`environment.yml` installs the Python dependencies and requests `libstdcxx-ng>=16` from conda-forge.
+`environment.yml` uses Conda's platform selectors, so the same file works on Linux and Windows. It installs the
+conda-forge Python dependencies and `uv`; `uv` installs the pip-only `mesh-to-sdf` package from `requirements.txt`.
+On Linux it also requests `libstdcxx-ng>=16` from conda-forge.
 The runtime provides `GLIBCXX_3.4.35`, required by the native model compiler when built with the current system toolchain.
 Updating the environment resolves the older Conda `libstdc++.so.6` mismatch without an `LD_PRELOAD` workaround.
 
-The build script builds the local `wbe-utils-model-compiler` and pyktx bindings automatically; no separate pip installation is
-needed. Keep the environment activated when running `build.py`, `./build-debug`, or `validation.py`.
+The build script builds the local `wbe-utils-model-compiler` and pyktx bindings automatically; no separate package
+installation is needed. Keep the environment activated when running `build.py`, `./build-debug`, or `validation.py`.
 
 The first build fetches Slang and its submodules and builds the revision pinned in
 `build_script/build_dependency/build_dependency_slang.py`. All targets share the compiler under
@@ -80,6 +98,11 @@ python ./build.py -t debug-gcc      # Debug target with GCC compiler
 python ./build.py -t release-gcc    # Release target with GCC compiler
 python ./build.py -t deploy         # Deploy target with GCC compiler
 ```
+
+On Windows, the build targets use MSVC (`cl`) through CMake's default Visual Studio generator and build the engine
+statically (Perfetto's SDK does not support DLL data imports); the GCC and Ninja targets are Linux-only. The reflection
+metaparser still uses clang/libclang from the environment. Remove existing build directories created with another CMake
+generator before building.
 
 ### Using the engine from another repository
 

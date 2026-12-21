@@ -11,14 +11,24 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import os
 from pathlib import Path
 from typing import Callable
 
 import pytest
 import slangpy as spy
-from wbe_utils_shader_compiler import WBEUtilsShaderCompiler
 
 import build_config
+from build_script.build_dependency.build_dependency_slang import get_slang_dir
+from build_script.utils import as_posix_path
+
+
+if os.name == "nt":
+    # Python 3.8+ does not search PATH for extension-module dependencies.
+    _slang_dll_directory = os.add_dll_directory(
+        as_posix_path((get_slang_dir(Path(build_config.root_dir) / "build" / build_config.dependency_build_dir) / "bin").resolve()))
+
+from wbe_utils_shader_compiler import WBEUtilsShaderCompiler
 
 
 SHADER_INCLUDE_DIR = Path(build_config.root_dir) / build_config.resource_dir / "assets" / "shaders"

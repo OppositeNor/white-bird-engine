@@ -21,6 +21,7 @@
 #include <deque>
 #include <functional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -67,7 +68,6 @@ struct STLAlloc {
     STLAlloc(const STLAlloc& p_other) : alloc(p_other.alloc) {
     }
     STLAlloc(STLAlloc&& p_other) noexcept : alloc(p_other.alloc) {
-        p_other.alloc = nullptr;
     }
     STLAlloc& operator=(const STLAlloc& p_other) {
         if (this == &p_other) {
@@ -78,12 +78,14 @@ struct STLAlloc {
     }
     STLAlloc& operator=(STLAlloc&& p_other) noexcept {
         alloc = p_other.alloc;
-        p_other.alloc = nullptr;
         return *this;
     }
 
-    bool operator==(const STLAlloc& p_other) {
+    bool operator==(const STLAlloc& p_other) const {
         return alloc == p_other.alloc;
+    }
+    bool operator!=(const STLAlloc& p_other) const {
+        return alloc != p_other.alloc;
     }
 
     /**
@@ -103,6 +105,9 @@ struct STLAlloc {
      * @return The allocated memory.
      */
     T* allocate(size_t p_num) {
+        if (alloc == nullptr) {
+            throw std::runtime_error("Failed to allocate memory: the allocator is null.");
+        }
         return reinterpret_cast<T*>(alloc->allocate(p_num * sizeof(T)));
     }
     /**

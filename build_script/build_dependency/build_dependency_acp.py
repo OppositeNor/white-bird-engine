@@ -22,6 +22,7 @@ from typing import Any
 
 from build_script.build_dependency.build_dependency import BuildDependency
 from build_script.build_dependency.build_dependency_slang import get_slang_dir
+from build_script.utils import as_posix_path
 
 
 class BuildDependencyACP(BuildDependency):
@@ -54,22 +55,23 @@ class BuildDependencyACP(BuildDependency):
         environment = os.environ.copy()
         ccache_dir = self._build_dir / "ccache"
         ccache_dir.mkdir(parents=True, exist_ok=True)
-        environment["CCACHE_DIR"] = ccache_dir.as_posix()
+        environment["CCACHE_DIR"] = as_posix_path(ccache_dir)
         self._discard_cmake_cache_on_generator_change(self._build_dir, self._build_info.get("generator"))
         configure_command = [
             "cmake",
             "-S",
-            self._source_dir.as_posix(),
+            as_posix_path(self._source_dir),
             "-B",
-            self._build_dir.as_posix(),
+            as_posix_path(self._build_dir),
             f"-DCMAKE_BUILD_TYPE={self._build_info['cmake-build-type']}",
-            f"-DKTX_SOFTWARE_DIR={(self._dependencies_dir / 'KTX-Software').as_posix()}",
-            f"-DWBE_MODEL_COMPILER_DIR={(self._dependencies_dir / 'wbe-utils-model-compiler').as_posix()}",
-            f"-DWBE_SLANG_ROOT_DIR:PATH={self._slang_dir.as_posix()}",
+            f"-DKTX_SOFTWARE_DIR={as_posix_path(self._dependencies_dir / 'KTX-Software')}",
+            f"-DWBE_MODEL_COMPILER_DIR={as_posix_path(self._dependencies_dir / 'wbe-utils-model-compiler')}",
+            f"-DWBE_SLANG_ROOT_DIR:PATH={as_posix_path(self._slang_dir)}",
             # find_library caches its result independently of the SDK root.
             "-UWBE_SLANG_COMPILER_LIBRARY",
-            f"-DWBE_SHADER_COMPILER_DIR={(self._dependencies_dir / 'wbe-utils-shader-compiler').as_posix()}",
-            f"-DWBE_DEPENDENCIES_ROOT={self._dependencies_dir.as_posix()}",
+            f"-DWBE_SHADER_COMPILER_DIR={as_posix_path(self._dependencies_dir / 'wbe-utils-shader-compiler')}",
+            f"-DWBE_DEPENDENCIES_ROOT={as_posix_path(self._dependencies_dir)}",
+            f"-DPython3_EXECUTABLE={as_posix_path(sys.executable)}",
         ]
         if self._build_info.get("generator") is not None:
             configure_command.extend(["-G", self._build_info["generator"]])
@@ -77,6 +79,11 @@ class BuildDependencyACP(BuildDependency):
             configure_command.append(f"-DCMAKE_CXX_COMPILER={self._build_info['cpp-compiler']}")
         if self._build_info.get("c-compiler") is not None:
             configure_command.append(f"-DCMAKE_C_COMPILER={self._build_info['c-compiler']}")
+        if os.name == "nt":
+            bash_executable = shutil.which("bash")
+            if bash_executable is None:
+                raise RuntimeError("Failed to find bash for KTX on Windows.")
+            configure_command.append(f"-DBASH_EXECUTABLE={as_posix_path(bash_executable)}")
         if subprocess.run(configure_command, check=False, env=environment).returncode != 0:
             raise RuntimeError("Failed to configure ACP dependencies.")
 
@@ -93,8 +100,8 @@ class BuildDependencyACP(BuildDependency):
             dirs_exist_ok=True,
             ignore=shutil.ignore_patterns("_native*.so", "_native*.pyd", "__pycache__"))
 
-        build_command = ["cmake", "--build", self._build_dir.as_posix(), "--target", "ktx", "_native",
-            "wbe_utils_shader_compiler_native"]
+        build_command = ["cmake", "--build", as_posix_path(self._build_dir), "--config", self._build_info["cmake-build-type"],
+            "--target", "ktx", "_native", "wbe_utils_shader_compiler_native"]
         if os.cpu_count() is not None:
             build_command.extend(["-j", str(os.cpu_count())])
         if subprocess.run(build_command, check=False, env=environment).returncode != 0:
@@ -103,12 +110,15 @@ class BuildDependencyACP(BuildDependency):
         version_path = self._build_dir / "ktx" / "ktx.version"
         if not version_path.is_file():
             raise RuntimeError(f"Failed to locate the built libktx version file: {version_path}.")
-        environment.update({
+        ktx_environment = {
             "LIBKTX_VERSION": version_path.read_text(encoding="utf-8").strip(),
-            "LIBKTX_INCLUDE_DIR": (self._dependencies_dir / "KTX-Software" / "lib" / "include").as_posix(),
-            "DFDUTILS_INCLUDE_DIR": (self._dependencies_dir / "KTX-Software" / "external" / "dfdutils").as_posix(),
-            "LIBKTX_LIB_DIR": self.get_ktx_library_dir().as_posix(),
-        })
+            "LIBKTX_INCLUDE_DIR": as_posix_path(self._dependencies_dir / "KTX-Software" / "lib" / "include"),
+            "DFDUTILS_INCLUDE_DIR": as_posix_path(self._dependencies_dir / "KTX-Software" / "external" / "dfdutils"),
+            "LIBKTX_LIB_DIR": as_posix_path(self.get_ktx_library_dir()),
+        }
+        environment.update(ktx_environment)
+        # pyktx imports in the build process itself need these variables to locate ktx.dll on Windows.
+        os.environ.update(ktx_environment)
         binding_source_dir = self._dependencies_dir / "KTX-Software" / "interface" / "python_binding"
         binding_build_dir = self.get_python_package_dir()
         shutil.copytree(binding_source_dir, binding_build_dir, dirs_exist_ok=True)

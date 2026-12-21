@@ -650,7 +650,7 @@ RendGraphResourceRegistry::ReleaseCallback make_registry_release(const RendConte
             return;
         }
         renderer->register_delay_call(
-            [object = std::move(p_object)] mutable {
+            [object = std::move(p_object)]() mutable {
                 object = MEM_NULL;
             },
             p_rend_data->frames_in_flight);
