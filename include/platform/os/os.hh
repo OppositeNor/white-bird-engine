@@ -16,13 +16,15 @@
 #define WBE_FILE_OS_HH
 
 #include <cstddef>
-
-namespace WhiteBirdEngine {
-
 #if defined(_WIN32)
 using PIDType = unsigned long;
 #elif defined(__unix__)
 #include <unistd.h>
+#endif
+
+namespace WhiteBirdEngine {
+
+#if defined(__unix__)
 using PIDType = pid_t;
 #else
 #error "PID type not declared"
