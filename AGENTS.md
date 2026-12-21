@@ -65,11 +65,20 @@ For non-trivial implementation tasks:
 
 ## Vulkan Render Graph
 
-- Render graphs are built only from resource dependency edges declared with `RendTaskDescVK::connect(next_task_id, resource_id)`;
-  the graph must be a DAG. Edge stages and accesses are derived from the `RendResUsageVK` usages both tasks report for the
-  resource, and both tasks must access it. Declared reads and writes do not create edges. Every read-write,
-  write-read, and write-write conflict on a resource must be ordered by a chain of edges on that same resource; unordered conflicts
-  make graph construction fail. Same-queue edges become pipeline barriers and cross-queue edges use timeline semaphores.
+- Tasks run in insertion order on each physical queue. Different queues may overlap independent work.
+  The compiler resolves aliases, expands resource lists, groups views of the same image and merges each task's accesses.
+  A read depends on the last writer. A write or read-write depends on the last writer and all outstanding readers.
+  Read-only consumers can overlap. Every task must report all uses through `append_accesses()`, including render targets,
+  fixed-function buffers and shader accesses. Invalid usages and undeclared resources fail compilation.
+
+  Within a physical queue, each consuming task records merged barriers before recording its commands. Across queues,
+  it waits for the highest required submission on each producer queue at the union of the consuming stages.
+  Logical queues that share a Vulkan queue share a timeline. The renderer reserves consecutive values for each execution,
+  so frames, rebuilds and graph switches never reuse a signal value. Disabled tasks still submit their synchronization.
+  The compiler analyzes a single execution. Keep explicit full memory barriers for persistent state that spans frames.
+- The first graphics task waits for swap-chain acquisition. A final graphics submission waits for the last signal on
+  each participating asynchronous queue, transitions the image for presentation and signals the per-image binary
+  semaphore and frame fence. This covers trailing compute work even when no draw consumes its output.
 - The graph compiler allocates graph-owned buffers, images, image views, and samplers declared with `RendGraphDescVK::add_buffer()`,
   `add_image()`, `add_image_view()`, and `add_sampler()`. Use `add_resource(id, *bindable)` or `add_resource(id, container)` only
   to import resources owned outside the graph; every import is an `IBindableRendResourceVK` or a `Ref<IRendObjectContainer>`
@@ -130,11 +139,10 @@ For non-trivial implementation tasks:
   definition's static map (type it with a `WBE_REFLECT_SCRIPT` struct when the recipe reads it). Recipes are pure
   descriptions: bind the three authoring modules as `local res = require("rend_graph_utils.res")`,
   `local task = require("rend_graph_utils.task")`, and `local graph = require("rend_graph_utils.graph")`, declare
-  resources with `res` and tasks with `task` as free-standing handles, and return
-  `graph.build({ tasks = { ... }, exports = { ... } })`,
+  resources and task handles, append tasks to `local g = graph.new()` with `g:add_task(handle)`, then return `g:build()`,
   which emits the plain `RendGraphRecipeVK` table (`imports`, `registrations`, `resources`, `tasks`, `exports`; see
-  `rend_graph_recipe_params_vk.hh`). There is no graph object. Creating a handle only describes it; registrations are
-  emitted only by `graph.build()`. Each authoring module implements a declaration module of the same types
+  `rend_graph_recipe_params_vk.hh`). Creating a handle only describes it. Registrations are
+  emitted only by `g:build()`. Each authoring module implements a declaration module of the same types
   (the generated `rend_graph_utils.res_types` and `rend_graph_utils.task_types`, and `rend_graph_utils.graph_types`), and
   their shared handle bookkeeping is the internal `rend_graph_utils.handles`, which recipes do not require.
   `RendGraphScriptVK` runs the recipe and
@@ -156,7 +164,7 @@ For non-trivial implementation tasks:
   declared-but-missing or supplied-but-undeclared import is an error, except that an unsupplied import resolves to a
   bindable object registered on the graph under its name (`res.registered_image()`). Composite imports expose their
   members as `import:member(<member>)`. Recipes cannot set initial data, so buffers that need it are application-owned
-  imports. C++ reaches a recipe-declared resource only through an export: `graph.build{ exports = { <name> = resource } }`
+  imports. C++ reaches a recipe-declared resource only through an export: `g:add_export(name, resource)`
   and `RendGraphVK::acquire_resource(<name>)`.
 - Registered entries are handles that carry their description, never a registration: `res.mesh(key, description?)`,
   `res.compute_pipeline(key, description?)`, `res.graphics_pipeline(key, description?)`,
@@ -165,26 +173,24 @@ For non-trivial implementation tasks:
   `WBE_REFLECT_SCRIPT` description structs annotated `WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` (as
   `RDParamsMeshVK` is `WBE_RECIPE_REGISTRATION(mesh, MeshResourcesVK)`) into `rend_graph_utils.res_types` and the
   installer `rend_graph_utils.rend_graph_res`; a custom description type is annotated the same way, and there is no
-  untyped registration. Without a description a handle names an entry registered elsewhere. `graph.build()` creates the registration, as
+  untyped registration. Without a description a handle names an entry registered elsewhere. `g:build()` creates the registration, as
   `registrations` (`{ key, type, description }`, where `type` is the reflected name of the description struct, resolved
   through `TypeUUIDManager`), when a built task's params or bindings reach its handle; equal registrations of a key merge and
-  different ones fail. They are applied before that level's imports and tasks.
-- Tasks are free-standing handles made by the generated typed constructors, `graph.<constructor>(params, { name?, bindings?,
+  different ones fail. They are applied before imports and tasks.
+- Tasks are free-standing handles made by the generated typed constructors, `task.<constructor>(params, { name?, bindings?,
   trigger?, toggle? })`, by `task.custom(type, params, options)` for a registered type without a constructor (params that
-  name no resource), or by `task.import(<C++ id>)`. `graph.build()` takes the tasks in order, generates their ids
+  name no resource), or by `task.import(<C++ id>)`. `g:build()` takes the tasks in order, generates their ids
   (`<type>-<8 hex>`, like resource ids; imported tasks keep theirs), and emits `name` as the task's debug name
-  (`RendTaskDescVK::debug_name`), which profiles and diagnostics show. A task listed twice, or an edge to a task the build
-  does not list, is an error.
+  (`RendTaskDescVK::debug_name`), which profiles and diagnostics show. Each builder accepts each task once and finalizes once.
 - Shader names bind explicitly: a task's `bindings` (and `task:bind()`, `color_target()`, `depth_target()`) map every name
   its shaders reflect and its render targets use to a resource handle, imports included. Recipe tasks' resource maps are
   strict (`RendTaskResourceMap::require_bindings()`), so an unbound name fails instead of matching a resource by id.
-  Edges come only from explicit connections (`graph.chain()`, `task:connect()`, `connect_all()`, `inputs_from()`),
-  recorded on the task handles and emitted as `connect` entries (`{ to = <task id>, resource = <resource id> }`). An
+  An
   optional `trigger` wraps the task with `RTTriggeredVK`, and an optional `toggle` (`{ event, enabled }`) wraps it with
   `RTToggleVK`, outside any trigger. Rebuilds re-run the recipe, so pass a toggle's current state through the context.
 - A task that records one of several alternatives is a multiplexer (`RTMultiplexerVK`):
   `task.multiplex{ name?, branches = { <typed tasks> }, select = { event, branch }, bindings?, trigger?, toggle? }`. It is
-  one graph node reporting every branch's accesses; the branches share its bindings and one queue family, carry no edges,
+  one graph node reporting every branch’s accesses. Branches share bindings and one queue family, carry no
   triggers, or toggles, and `RTMultiplexerVK::Command` events select the branch. Pass the current branch through the
   context, as for a toggle.
 - Task `pipeline` params are registered pipeline handles.
@@ -198,27 +204,16 @@ For non-trivial implementation tasks:
   descriptor in C++.
 - A C++ feature that contributes to a recipe describes itself with a `configure_recipe()` that serializes the
   `WBE_REFLECT_SCRIPT` parameters struct of its Lua feature module (including the `module` name) into the context and supplies its resources and C++ tasks to the
-  `RendGraphRecipeImportsVK`; the recipe calls `require(params.module).subgraph(name, params, target)`, which returns the
-  feature as a subgraph task. Work that runs once, such as a static
+  `RendGraphRecipeImportsVK`. Call `require(params.module).add_tasks(g, params, target)` with direct resource handles.
+  Work that runs once, such as a static
   build, is a `trigger` activated while it is still pending; the application disables the trigger event after the first
   recorded frame, so later rebuilds create it inactive. Task state that must follow runtime input across rebuilds is a
   `toggle` whose event the application emits and whose current state it passes through the context.
-- A subgraph groups tasks, graph-owned resources, and internal edges under one id (`RendGraphDescVK::add_subgraph()`;
-  in a recipe, `task.subgraph{ name?, tasks = { ... }, ports = { <port> = <enclosing resource> }, trigger?, toggle? }`,
-  whose tasks name the ports with `res.port(<port>)`; it emits a task with a nested recipe in `subgraph` and its bound
-  `ports`). It is flattened when it is added: its task and owned resource ids become `<id>.<name>`, its debug names
-  `<subgraph name>.<name>`, and names inside it resolve to a port's bound resource, else its own resource, else the
-  enclosing graph's. Tasks inside a subgraph reach the enclosing graph's declared resources only through ports; imports stay
-  graph-wide, and the same resource imported again merges. Edges to and from the subgraph id resolve when the graph is
-  built, from the tasks' accesses: an incoming edge on R reaches the members that access R with no edge on R from another
-  member, and an outgoing one leaves the members that access R with no edge on R to another member, so order a subgraph's
-  accesses to its ports with internal edges. Members are ordinary tasks that may be connected directly, and a subgraph
-  task's `trigger` or `toggle` wraps every member. Only the outermost recipe exports.
 - Use `full_memory_barrier` (`RTFullMemoryBarrierVK`) to order a frame's mutation of persistent state after the previous
   frame's consumers, and `run_graphics_pipeline_indirect` for non-mesh indexed indirect draws.
 - Tasks that need application objects (for example the ImGui overlay) are built in C++ and supplied with
   `RendGraphRecipeImportsVK::add_task()`; the recipe references each with `task.import(id)` (emitted as
-  `{ id = <task id>, import = true }`) and connects it like any task. Imported tasks set no `type`, `params`, `trigger`, or
+  `{ id = <task id>, import = true }`) and appends it like any task. Imported tasks set no `type`, `params`, `trigger`, or
   `toggle`; their `bindings` alias the identifiers the C++ task uses to recipe resources, and what they leave unmapped
   resolves to itself. Supplied and imported tasks must match, like resource imports.
 - Recipes and their feature modules are Teal. `templates/teal_types.d.tl.jinja` generates the Teal declarations of the
@@ -247,7 +242,7 @@ For non-trivial implementation tasks:
 
 - Script sources live under `res/assets/scripts/teal/` and are `script` resources declared in
   `res/assets/scripts/teal/lua_scripts.manifest.lua`: recipes in `rend_graphs/`, reusable recipe parts (modules whose
-  `subgraph(id, params, target)` returns a subgraph task) in `rend_graph_utils/features/`, graph helpers in
+  `add_tasks(g, params, target)` appends tasks) in `rend_graph_utils/features/`, graph helpers in
   `rend_graph_utils/`, and general script helpers in `utils/`.
 - A script's resource id is its module name: its path under `scripts/teal/` without its extension, with dots for slashes
   (`rend_graph_utils/res.tl` is `rend_graph_utils.res`). Keep the two in sync, so that

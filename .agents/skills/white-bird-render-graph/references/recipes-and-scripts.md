@@ -11,7 +11,7 @@
 3. `RendGraphRecipeBuilderVK().build(recipe, imports, rend_context, &graph)` returns a `RendGraphDescVK` bound to the
    graph. It first applies the recipe's `registrations` to the graph, then adds tasks through
    `RendTaskRegistryVK::add_task()` (which runs the type's `prepare_graph`), wraps a `trigger` first and a `toggle`
-   outermost, copies imported tasks, and builds subgraphs. A declared-but-missing or supplied-but-undeclared import or task
+   outermost and copies imported tasks. A declared-but-missing or supplied-but-undeclared import or task
    is an error.
 4. `RendGraphVK::build_from_recipe()` runs these steps for the first build and every rebuild. Nothing is added to the
    descriptor in C++: whatever the application owns and a shader names (the deferred test's acceleration structure and
@@ -29,13 +29,15 @@ local task = require("rend_graph_utils.task")
 local graph = require("rend_graph_utils.graph")
 ```
 
-There is no graph object. `res` makes free-standing resource handles, `task` makes task handles, and `graph` orders
-tasks (`chain`) and emits what the listed tasks reach (`build`, plus `enum_name`). Creating a handle only describes it:
-a registered handle carries only its description, and only `graph.build()` registers the entry.
+Create an independent builder with `local g = graph.new()`. Task construction does not schedule work.
+`g:add_task(handle)` appends and returns the handle. Insert producers before consumers, replacing explicit connections
+with insertion order and keeping resource bindings on the tasks. Use `g:add_export(name, resource)` for resources
+C++ acquires by name. Invalid handles, duplicate tasks or export names, repeated builds and changes to a finalized
+builder are errors. Finalize once with `return g:build()`.
 
 Each module exposes its own types: `res.Resource` and the descriptor interfaces (`res.BufferDesc`, `res.ImageDesc`,
-`res.ImageViewDesc`, `res.SamplerDesc`); `task.Task`, `task.TaskOptions`, `task.MultiplexDesc`, `task.SubgraphDesc`, and
-the handle-accepting params interfaces `task.RTParams<Name>VK`; and `graph.BuildDesc`. The types live in declaration
+`res.ImageViewDesc`, `res.SamplerDesc`); `task.Task`, `task.TaskOptions`, `task.MultiplexDesc`, and
+the handle-accepting params interfaces `task.RTParams<Name>VK`; and `graph.Builder`. The types live in declaration
 modules that the implementations fill in: the generated `rend_graph_utils.res_types` and `rend_graph_utils.task_types`,
 and `rend_graph_utils.graph_types`. For types only, import those (`local type res = require("rend_graph_utils.res_types")`).
 The implementations share the internal `rend_graph_utils.handles`, which recipes do not require.
@@ -50,8 +52,7 @@ The implementations share the internal `rend_graph_utils.handles`, which recipes
 | `res.clamp_to_edge_sampler{ name?, ... }` | Graph-owned sampler (`RendSamplerParamsVK`) |
 | `res.import(id)` | A resource C++ supplies under `id` through `RendGraphRecipeImportsVK`; handles of one id denote one import |
 | `import:member(name)` | The member `<id>.<name>` of an imported composite (a mesh entity's transform, an acceleration structure's `top_level`) |
-| `res.port(name)` | A port of a subgraph, bound by `task.subgraph{ ports = ... }` |
-| `res.mesh(key, description?)`, `res.compute_pipeline(key, description?)`, `res.graphics_pipeline(key, description?)`, and every `res.<method>(key, description?)` generated from `WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` | Entry registered on the graph; with a description the handle carries it for the build to register, without one it names an entry registered elsewhere. Usable only in task params, never as an edge or binding |
+| `res.mesh(key, description?)`, `res.compute_pipeline(key, description?)`, `res.graphics_pipeline(key, description?)`, and every `res.<method>(key, description?)` generated from `WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>)` | Entry registered on the graph; with a description the handle carries it for the build to register, without one it names an entry registered elsewhere. Usable only in task params, never as a binding |
 | `res.compute_pipeline_of(shader)` | A compute pipeline compiled from the shader of that key and registered under it |
 | `res.registered_image(key, description)` | Registers a texture and returns an import handle; the builder binds the registered view |
 
@@ -109,35 +110,18 @@ local write_pixels = task.compute({
 
 Task methods return the task, so they chain fluently.
 
-### Edges
-
-Each function below adds one edge per resource between task handles; a resource argument is one handle or a non-empty
-list of them.
-
-- `graph.chain(resources, { a, b, c })` orders adjacent tasks: `a -> b -> c`. Every adjacent pair must access every resource.
-- `a:connect(b, resources)` is a two-task chain.
-- `a:connect_all({ b, c }, resources)` fans out, leaving `b` and `c` unordered with each other.
-- `b:inputs_from(a, { local_name = resource, ... })` binds each name on `b` and adds one `a -> b` edge per distinct
-  resource.
-
-Both tasks of every edge must be in the built task list.
-
 ### Building and the emitted schema
 
-`graph.build({ tasks = { ... }, exports = { <name> = resource } })` takes the tasks in order, which fixes their ids, and
-lowers everything to the plain `RendGraphRecipeVK` tables C++ reads (`rend_graph_recipe_params_vk.hh`); handles never cross
-the Lua/C++ boundary. A task listed twice, or an edge to an unlisted task, fails.
+`g:build()` emits plain `RendGraphRecipeVK` tables. Handles stay in Lua.
 
 - `imports`: every import id the tasks reach.
 - `registrations`: `{ key, type, description }`, where `type` is the reflected name of the description struct, resolved
-  through `TypeUUIDManager`; applied before that level's imports and tasks.
+  through `TypeUUIDManager`; applied before imports and tasks.
 - `resources`: each has an `id`, an optional `name`, and exactly one of `buffer`, `image`, `image_view` (`{ image, view }`),
   or `sampler`.
-- `tasks`: `{ id, name, type, params, aliases, connect = { { to, resource } }, trigger, toggle, branches, select, subgraph,
-  ports }`, where `aliases` is the task's bindings (the C++ `RendTaskDescVK::alias()` map). Imported tasks carry `id`,
-  `import = true`, `aliases`, and `connect`.
+- `tasks` contains ordered task descriptions with aliases and optional triggers, toggles or branch selection.
 - `exports`: export names to resource ids, which `RendGraphVK::acquire_resource(<export name>)` takes, so C++ reaches a
-  resource whose generated id it does not know. Only the outermost recipe exports.
+  resource whose generated id it does not know.
 
 Params are strictly deserialized: unknown keys fail. Enums serialize as canonical names; compare
 `graph.enum_name(value) == "CANONICAL_NAME"`, which also accepts the lowercase aliases.
@@ -163,13 +147,12 @@ Examples: `tests/executable/function/render/pixel_sorting_recipe_context.hh`, `s
   `enable_for(0)` after the first recorded frame, so later rebuilds create it inactive.
 - `toggle = { event, enabled }` wraps it with `RTToggleVK`, outside any trigger, recording every frame while enabled
   (`Command::enable()` / `disable()`). Rebuilds re-run the recipe, so pass the toggle's current state through the context.
-- A trigger or toggle on a subgraph task wraps every member; set it in `task.subgraph{ trigger?, toggle? }`.
-- A multiplexer records one of several branch tasks: build them with the typed constructors, without edges, triggers, or
+- A multiplexer records one of several branch tasks: build them with the typed constructors, without triggers or
   toggles, and pass them to `task.multiplex{ name?, branches = { ... }, select = { event, branch }, bindings?, trigger?,
   toggle? }`, emitted as `branches = { { type, params } }` and `select`. `RTMultiplexerVK` is one graph node: it reports and binds every branch,
   records the selected one, and switches on `RTMultiplexerVK::Command { branch }`; an out-of-range branch throws. Branches
   share one resource map (identical bindings merge, conflicting ones throw) and must run on one queue family, and they set
-  no edges, triggers, or toggles of their own. Pass the current branch through the context.
+  no triggers or toggles of their own. Pass the current branch through the context.
 
 `EventManager` lives in `function/event/event_manager.hh`; CPU readback tasks (`task.cpu_acquire_image()`) also emit
 their results through it under their params' explicit `event` id:
@@ -185,7 +168,7 @@ local acquire_bloom = task.cpu_acquire_image(acquire_params, {
 ## Imported C++ tasks
 
 Build a `RendTaskDescVK` with its factory, supply it with `imports.add_task()`, and reference it in the recipe with
-`task.import(id)`; connect it like any task. An imported task keeps its id and sets no `type`, `params`, `trigger`, or
+`task.import(id)`; append it like any task. An imported task keeps its id and sets no `type`, `params`, `trigger`, or
 `toggle`; `:bind()` aliases the identifiers the C++ task uses to recipe resources (so the resources are reached and
 imported), and what it leaves unmapped resolves to itself:
 
@@ -197,29 +180,15 @@ local draw_imgui = task.import("draw_imgui")
  Examples: `tests/executable/utilities/rt_imgui_vk.hh`, `deferred_rend_graph.cpp`,
 `vulkan_pixel_sorting_test.cpp`.
 
-## Feature subgraph modules
+## Feature modules
 
-A reusable recipe part lives in `rend_graph_utils/features/` and exports `subgraph(name, params, target)`. It names its
-ports with `res.port(<port>)`, declares its own resources and tasks, and returns
-`task.subgraph{ name = name, tasks = { ... }, ports = { <port> = <enclosing resource> }, trigger?, toggle? }`, a task the
-recipe lists in its build and connects like any task. The port map binds every port to an enclosing resource; tasks inside
-reach the enclosing graph's declared resources only through ports, owned resources stay scoped to the subgraph, and debug
-names become `<subgraph name>.<name>`.
-
-```lua
-local color = res.port("color")
--- ... tasks bound to color and the feature's own resources, ordered with graph.chain() ...
-return task.subgraph({
-    name = name,
-    tasks = { copy_source, count_mask, prefix_sum, register_keys, radix_sort, write_pixels },
-    ports = { color = target.color_view },
-    toggle = { event = params.toggle_event, enabled = params.enabled },
-})
-```
+Feature helpers expose `add_tasks(g, parameters, target)`. Pass the builder and typed resource handles directly.
+Append each pass where the feature runs and apply any shared toggle or trigger to each affected task.
+For example, the deferred recipe calls the pixel sort helper after lighting and before bloom.
 
 Its C++ side provides `configure_recipe(DataValue&, RendGraphRecipeImportsVK&)`, which serializes its
 `WBE_REFLECT_SCRIPT` params struct (derived from `RecipeFeatureParams`, including the `module` name) into the context and
-supplies its resources and C++ tasks. The recipe calls `require(params.module).subgraph(name, params, target)`.
+supplies its resources and C++ tasks. The recipe calls `require(params.module).add_tasks(g, params, target)`.
 
 Examples: `features/pixel_sort.tl` with `deferred_test/pixel_sort.{hh,cpp}`, `features/voxel_svo.tl` and
 `features/voxel_octree.tl` with the deferred test's voxel features, and `rend_graphs/deferred.tl`.
@@ -245,7 +214,7 @@ Examples: `features/pixel_sort.tl` with `deferred_test/pixel_sort.{hh,cpp}`, `fe
    the build. The params struct appears in `wbe.d.tl`, its handle-accepting interface in the generated
    `rend_graph_utils.task_types`, and the `task.<method>()` constructor, which creates the type `<name>`, in the
    generated `rend_graph_utils.rend_graph_tasks`. A constructor may not be named after a function of the `task` module
-   (`custom`, `import`, `multiplex`, `subgraph`, `indirect_dispatch`).
+   (`custom`, `import`, `multiplex`, `indirect_dispatch`).
 
 Examples: `rt_full_memory_barrier_vk.hh` (simple), `rt_run_compute_pipeline_vk.hh` (standard), `rt_graphics_draw_mesh_vk.hh`
 (with `prepare_graph`), and `tests/unit/function/rend_task_registry_vk_test_tasks.hh` (test probes).
@@ -278,7 +247,7 @@ longer `compute_sequential` task. `large_prefix_scan` and `dedup_large` likewise
 
 ## Tests
 
-- `tests/unit/function/rend_graph_recipe_builder_vk_test.cpp`: imports, tasks, subgraphs, triggers, toggles.
+- `tests/unit/function/rend_graph_recipe_builder_vk_test.cpp`: imports, tasks, triggers, toggles.
 - `rend_graph_script_vk_test.cpp`: runs `tests.teal_recipe`, `tests.teal_graph_api`, and the shipped recipes with their
   features.
 - `rend_task_registry_vk_test.cpp`, `rend_task_registry_vk_builtin_test.cpp`: registration, params, push constants.

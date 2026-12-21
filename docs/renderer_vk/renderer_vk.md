@@ -35,7 +35,7 @@ callback. Default image views remain available through `image->get_image_view_re
 4. Check the shader-debug buffer (shader-debug builds).
 5. Submit GPU jobs (see below).
 6. If a graph is active: acquire a swap-chain image, set the swap-chain view container's current slot, and execute the graph.
-   Its tasks are recorded and submitted in topological order, each into its own command buffer.
+   Its tasks are recorded and submitted in insertion order, each into its own command buffer.
 7. Capture a frame if `IRenderer::request_frame_capture()` asked for one, present, and wait on the in-flight fence.
 
 The last graphics submission signals a per-swap-chain-image binary semaphore, which `present()` waits on before
@@ -67,8 +67,7 @@ Built-in plugins, enabled through `RendererCapabilities` (`i_renderer.hh`):
 
 - `RayTracingPluginVK` (`ray_tracing`, `ray_query`): acceleration structures, ray-tracing pipelines, and the
   acceleration-structure descriptor arena.
-- `TimestampQueryPluginVK` (`timestamp_query`): per-task GPU timings, written with the graph structure to
-  `gpu_timestamp_report.json`. `python export_rend_graph.py` turns the report into a Mermaid or Graphviz graph.
+- `TimestampQueryPluginVK` (`timestamp_query`) writes flat task and queue timings to `gpu_timestamp_report.json`.
 - `DescSetPluginVK` (`desc_set`): a classic descriptor pool for third-party pipelines such as ImGui.
 
 Other capabilities are `shader_debug` and `conservative_rasterization`.
@@ -201,7 +200,7 @@ registered mesh or loads and compiles it. `Config` sets the default material key
 3. `MeshDrawBatchPlannerVK` groups submeshes into draw batches independently of any pipeline: draws batch together when their
    bindings share a layout, binary, `start % stride` residue, and relative offsets, and the vertex span fits `int32_t`. Batches
    split at `maxDrawIndirectCount`. Each submesh keeps one `VkDrawIndexedIndirectCommand` in a per-category indirect buffer with
-   indirect and storage usage, so a compute task can rewrite it when ordered by edges.
+   indirect and storage usage, so a compute task can rewrite it before its consumers run.
 4. The material sampler is created; material tables are built later per pipeline contract.
 
 Vertex and index bytes keep their original binary layouts; side-band tables tell the shader which submesh and transform each
@@ -295,7 +294,7 @@ Ray-tracing acceleration structures are explicit resources; the renderer keeps n
    requires compiling again.
 3. Import it with `add_resource(key, *acceleration_structure)`, which registers the TLAS as `<key>.top_level`. Record its build
    with an `RTBuildAccelerationStructuresVK` task writing `<key>.top_level`, wrapped in `RTTriggeredVK` to run once, and order
-   consumers after it with edges.
+   consumers after it in the builder.
 
 The deferred test supplies the acceleration structure as the `mesh_acceleration_structure` import and the build task as an
 imported task, which its recipe binds to the TLAS member
