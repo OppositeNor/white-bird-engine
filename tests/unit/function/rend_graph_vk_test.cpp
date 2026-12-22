@@ -13,35 +13,40 @@
    limitations under the License.
 */
 #include "core/alloc/heap_alloc.hh"
-#include "core/core_utils.hh"
 #include "core/alloc/i_alloc.hh"
 #include "core/alloc/stack_alloc.hh"
 #include "core/alloc/stl_alloc.hh"
+#include "core/core_utils.hh"
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/parser/parser_json.hh"
-#include "function/render/i_rend_graph.hh"
-#include "function/render/i_rend_object.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_resource_unit.hh"
-#include "function/render/debug_data.hh"
 #include "function/rend_vk/i_rend_graph_bindings_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/queue_timeline_vk.hh"
 #include "function/rend_vk/rd_params_compute_pipeline_vk.hh"
 #include "function/rend_vk/rd_params_graphics_pipeline_vk.hh"
 #include "function/rend_vk/rd_params_image_vk.hh"
 #include "function/rend_vk/rd_params_mesh_vk.hh"
-#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_sync_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
-#include "function/render/i_rend_object_container.hh"
+#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/rend_resource_list_vk.hh"
+#include "function/rend_vk/rg_node.hh"
+#include "function/rend_vk/rg_resource_history_vk.hh"
+#include "function/rend_vk/rt_toggle_vk.hh"
+#include "function/rend_vk/rt_triggered_vk.hh"
+#include "function/render/debug_data.hh"
+#include "function/render/i_rend_graph.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "function/render/roc_multislots.hh"
 #include "function/render/roc_single.hh"
-#include "function/rend_vk/rt_triggered_vk.hh"
 #include "generated/type_uuid.gen.hh"
 #include "global/global.hh"
 #include "resource/resource_unit/resource_unit.hh"
@@ -72,8 +77,7 @@ constexpr std::string_view TEST_LOGICAL_RESOURCE = "logical";
 constexpr std::string_view TEST_MISSING_RESOURCE = "missing";
 constexpr std::string_view TEST_SHARED_RESOURCE = "shared";
 
-DebugData make_desc_row(
-    std::string_view p_resource_type, std::string_view p_desc_type, std::string_view p_heap, uint32_t p_heap_index) {
+DebugData make_desc_row(std::string_view p_resource_type, std::string_view p_desc_type, std::string_view p_heap, uint32_t p_heap_index) {
     DebugData row;
     row.set_value("resource_type", std::string(p_resource_type));
     row.set_value("desc_type", std::string(p_desc_type));
@@ -85,8 +89,7 @@ DebugData make_desc_row(
 
 class TestDescResourceVK final : public IRendObject {
 public:
-    TestDescResourceVK(const RendContextVK* p_rend_data, DebugDataArray p_rows)
-        : rows(p_rend_data->alloc) {
+    TestDescResourceVK(const RendContextVK* p_rend_data, DebugDataArray p_rows) : rows(p_rend_data->alloc) {
         rows.reserve(p_rows.size());
         for (DebugData& row : p_rows) {
             rows.emplace_back(std::move(row));
@@ -111,8 +114,7 @@ private:
 };
 
 Ref<ROCSingle> make_test_container(RendAlloc* p_alloc, const RendContextVK* p_rend_data) {
-    Ref<IRendObject> resource =
-        make_ref<TestDescResourceVK>(p_alloc, p_rend_data, DebugDataArray{}).dynamic_cast_ref<IRendObject>();
+    Ref<IRendObject> resource = make_ref<TestDescResourceVK>(p_alloc, p_rend_data, DebugDataArray{}).dynamic_cast_ref<IRendObject>();
     return make_ref<ROCSingle>(p_alloc, [resource](uint32_t /*p_slot*/) {
         return resource;
     });
@@ -139,8 +141,7 @@ public:
         }
     }
 
-    virtual void append_accesses(
-        Vector<ResAccessVK, RendAlloc>& /*p_reads*/, Vector<ResAccessVK, RendAlloc>& p_writes) const override {
+    virtual void append_accesses(Vector<ResAccessVK, RendAlloc>& /*p_reads*/, Vector<ResAccessVK, RendAlloc>& p_writes) const override {
         if (write_resource) {
             p_writes.push_back({.res_id = std::string(TEST_LOGICAL_RESOURCE),
                 .usage = RendResUsageVK::STORAGE_BUFFER,
@@ -271,7 +272,7 @@ TEST(WBERendGraphVKTest, RendResViewDescDebugDataAddsResourceIdsAndSortsDetermin
 
     Ref<IRendObject> single_resource = make_ref<TestDescResourceVK>(
         &alloc, &rend_data, DebugDataArray{make_desc_row("ROImageViewVK", "sampled_image", "resource", 7)})
-                                               .template dynamic_cast_ref<IRendObject>();
+                                           .template dynamic_cast_ref<IRendObject>();
     auto single_container = make_ref<ROCSingle>(&alloc, [single_resource](uint32_t /*p_slot*/) {
         return single_resource;
     });
@@ -284,8 +285,7 @@ TEST(WBERendGraphVKTest, RendResViewDescDebugDataAddsResourceIdsAndSortsDetermin
         },
         false);
     per_frame_container->set(0,
-        make_ref<TestDescResourceVK>(
-            &alloc, &rend_data, DebugDataArray{make_desc_row("ROSamplerVK", "sampler", "sampler", 7)})
+        make_ref<TestDescResourceVK>(&alloc, &rend_data, DebugDataArray{make_desc_row("ROSamplerVK", "sampler", "sampler", 7)})
             .template dynamic_cast_ref<IRendObject>());
     per_frame_container->set(1,
         make_ref<TestDescResourceVK>(&alloc,
@@ -414,7 +414,55 @@ TEST(WBERendGraphVKTest, GlobalResourceAccessesConflictAcrossTasks) {
     EXPECT_NE(build_error(graph, desc).find(TEST_VALIDATION_PASSED_MESSAGE), std::string::npos);
 }
 
-TEST(WBERendGraphVKTest, InactiveTriggeredWritesParticipateInSynchronization) {
+TEST(WBERendGraphVKTest, SkippedWriterPreservesLastProducerAndPendingTrigger) {
+    RendAlloc alloc(WBE_KI_B(128));
+    QueueTimelineVK timeline{};
+    RGNode optional(&alloc);
+    auto child = make_unique<RTGraphResourceProbeVK>(&alloc, false, true);
+    auto trigger = make_unique<RTTriggeredVK>(&alloc, std::move(child), true);
+    auto toggle = make_unique<RTToggleVK>(&alloc, std::move(trigger));
+    auto* gate = toggle.get();
+    optional.rend_task = std::move(toggle);
+    optional.queue_index = 1;
+    const RGIndexedAccessVK write{.resource_index = 0,
+        .scope = {.stage = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .reads = 0, .writes = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT}};
+    const RGIndexedAccessVK read{.resource_index = 0,
+        .scope = {.stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, .reads = VK_ACCESS_2_SHADER_STORAGE_READ_BIT}};
+    size_t compilations = 0;
+    const auto compile = [&](const IRendTaskVK&) {
+        ++compilations;
+        Vector<RGIndexedAccessVK, RendAlloc> accesses(&alloc);
+        accesses.push_back(write);
+        return accesses;
+    };
+
+    for (int i = 0; i < 3; ++i) {
+        gate->set_enabled(i != 0);
+        RGResourceHistoryVK history;
+        history.record(0, 1, write.scope);
+        optional.rend_task->prepare_execution(compile);
+        EXPECT_EQ(compilations, i == 0 ? 0U : 1U);
+        const auto* accesses = optional.rend_task->get_resource_access();
+        if (accesses != nullptr) {
+            optional.rend_task->record(VK_NULL_HANDLE, 0.0);
+            history.record(optional.queue_index, timeline.reserve(), accesses->at(0).scope);
+        }
+        RGQueueWaitsVK waits{};
+        auto barrier = history.dependencies(0, read.scope, waits);
+        if (i == 1) {
+            ASSERT_NE(accesses, nullptr);
+            EXPECT_EQ(barrier.srcStageMask, 0U);
+            EXPECT_EQ(waits[1].value, 1U);
+        } else {
+            EXPECT_EQ(accesses, nullptr);
+            EXPECT_EQ(waits[1].value, 0U);
+            EXPECT_EQ(barrier.srcStageMask, write.scope.stage);
+        }
+    }
+    EXPECT_EQ(timeline.value, 1U);
+}
+
+TEST(WBERendGraphVKTest, InactiveTriggeredWritesAreValidatedAtBuildTime) {
     RendAlloc alloc(WBE_KI_B(128));
     RendContextVK rend_data(&alloc);
     RendGraphDescVK desc(&alloc);
@@ -434,8 +482,7 @@ TEST(WBERendGraphVKTest, ResourceListAccessExpandsToIndexedResourcesForSynchroni
     RendAlloc alloc(WBE_KI_B(128));
     RendContextVK rend_data(&alloc);
     auto resource_list = make_ref<RendResourceListVK>(&alloc, &alloc);
-    resource_list->add_resource(
-        make_ref<TestDescResourceVK>(&alloc, &rend_data, DebugDataArray{}).dynamic_cast_ref<IRendObject>());
+    resource_list->add_resource(make_ref<TestDescResourceVK>(&alloc, &rend_data, DebugDataArray{}).dynamic_cast_ref<IRendObject>());
     RendGraphDescVK desc(&alloc);
     desc.add_resource("textures", *resource_list);
     desc.add_task("writer", [&alloc](const RendGraphContextVK& /*p_context*/) {
@@ -474,8 +521,7 @@ TEST(WBERendGraphVKTest, TaskFactoriesReceiveTheContextOfTheRendData) {
     VkExtent2D received_extent{};
     desc.add_task("task", [&alloc, &received_extent](const RendGraphContextVK& p_context) {
         received_extent = p_context.swap_chain_extent;
-        return make_unique<RTGraphAccessProbeVK>(
-            &alloc,
+        return make_unique<RTGraphAccessProbeVK>(&alloc,
             &alloc,
             QueueFamilyVK::GRAPHICS,
             std::vector<std::string>{},
@@ -654,8 +700,7 @@ TEST(WBERendGraphVKTest, HandleRegistrationsRequireLoadedResources) {
     }).find("the texture handle is null"),
         std::string::npos);
     EXPECT_NE(error([&graph, &alloc, pipeline_id] {
-        (void)graph.register_graphics_pipeline(
-            "pipeline", RefRes<RUGraphicsPipeline>(pipeline_id, &alloc), RDParamsGraphicsPipelineVK{});
+        (void)graph.register_graphics_pipeline("pipeline", RefRes<RUGraphicsPipeline>(pipeline_id, &alloc), RDParamsGraphicsPipelineVK{});
     }).find("has no resource key"),
         std::string::npos);
     destroy_obj<RUGraphicsPipeline>(alloc, pipeline_id);

@@ -18,10 +18,11 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_registration.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_desc_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rt_conditional_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <atomic>
 #include <string>
 #include <string_view>
@@ -32,8 +33,8 @@ namespace WhiteBirdEngine {
 /**
  * @class RTToggleVK
  * @brief Owns a task and records it on every frame while it is enabled. Neither copyable nor movable.
- * @details Binding, queue selection and resource declarations always reach the child. Disabled frames record no child
- * commands; the graph still submits its synchronization and any required layout transitions. Unlike RTTriggeredVK, the
+ * @details Binding, queue selection and resource declarations always reach the child. Disabled frames skip the
+ * entire submission, including synchronization and layout transitions. Unlike RTTriggeredVK, the
  * state persists until it is changed instead of counting down.
  *
  * A task constructed with an event id is controlled through the EventManager: emit a Command under that id, from any
@@ -43,7 +44,7 @@ namespace WhiteBirdEngine {
  * when wrapping. set_enabled() and is_enabled() are atomic and may also be called from any thread. Every other method
  * follows the render-thread confinement of render tasks.
  */
-class RTToggleVK final : public IRendTaskVK {
+class RTToggleVK final : public RTConditionalVK {
 public:
     /**
      * @struct Command
@@ -70,6 +71,10 @@ public:
     };
 
     RTToggleVK() = delete;
+
+    /**
+     * @brief End any event subscription before releasing the owned child.
+     */
     virtual ~RTToggleVK() override = default;
     RTToggleVK(const RTToggleVK&) = delete;
     RTToggleVK(RTToggleVK&&) noexcept = delete;
@@ -130,10 +135,14 @@ public:
         return enabled.load(std::memory_order_acquire);
     }
 
+    /**
+     * @brief Snapshot the toggle and leave a disabled child unprepared so pending triggers survive.
+     * @param p_compile Graph callback forwarded only to the selected path, or empty for direct recording.
+     */
+    virtual void prepare_execution(const ResourceAccessCompiler& p_compile = {}) override;
     virtual QueueFamilyVK queue_family() const override;
     virtual void append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const override;
     virtual void bind_resources(const RendResViewVK& p_resources) override;
-    virtual void record(VkCommandBuffer p_command_buffer, double p_delta) override;
 
 private:
     Unique<IRendTaskVK> task;

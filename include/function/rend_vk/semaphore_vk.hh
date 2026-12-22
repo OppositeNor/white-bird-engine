@@ -15,125 +15,93 @@
 #ifndef WBE_FILE_SEMAPHORE_VK_HH
 #define WBE_FILE_SEMAPHORE_VK_HH
 
-#include "function/rend_vk/debug_utils_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include <cstdint>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
+
+class RendContextVK;
+
 /**
  * @class SemaphoreVK
- * @brief Vulkan semaphore container.
- *
+ * @brief Provides common submission and lifetime operations for binary and timeline semaphores.
+ * Use the rendering thread for creation, naming and release. Share ownership through Ref.
+ * Copying and moving are disabled. Keep the native semaphore alive until all submitted operations complete.
  */
 class SemaphoreVK {
 public:
     SemaphoreVK() = delete;
-    ~SemaphoreVK() {
-        // Deallocate resource after frames in flight.
-        rend_data->register_delayed_call(
-            [rend_data = rend_data, semaphore = semaphore]() {
-                // Semaphores are created one per in-flight frame; however, just
-                // in case it is used elsewhere, we are still delaying this.
-                vkDestroySemaphore(rend_data->logic_device, semaphore, rend_data->allocation_callbacks);
-            },
-            rend_data->frames_in_flight);
-    }
-
-    SemaphoreVK(const SemaphoreVK&) = delete;
-    SemaphoreVK(SemaphoreVK&&) noexcept = delete;
-    SemaphoreVK& operator=(const SemaphoreVK&) = delete;
-    SemaphoreVK& operator=(SemaphoreVK&&) noexcept = delete;
 
     /**
-     * @brief Constructor.
-     *
-     * @param p_rend_data The render data.
-     * @param p_binary Should the semaphore be a binary semaphore or timeline
-     * semaphore. True then it will be binary, false then it will be timeline.
+     * @brief Schedule native destruction through the renderer after the frames in flight.
      */
-    SemaphoreVK(const RendContextVK* p_rend_data, bool p_binary = false)
-        : rend_data(p_rend_data), is_binary(p_binary) {
-        VkSemaphoreCreateInfo create_info{};
-        create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-        VkSemaphoreTypeCreateInfo type_create_info{};
-        if (!p_binary) {
-            // Create timeline semaphore
-            type_create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO;
-            type_create_info.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
-            type_create_info.initialValue = 0;
-            create_info.pNext = &type_create_info;
-        }
-        if (vkCreateSemaphore(rend_data->logic_device, &create_info, rend_data->allocation_callbacks, &semaphore) != VK_SUCCESS) {
-            throw std::runtime_error("Failed to create semaphore.");
-        }
-    }
+    virtual ~SemaphoreVK();
+    SemaphoreVK(const SemaphoreVK&) = delete;
+    SemaphoreVK(SemaphoreVK&&) = delete;
+    SemaphoreVK& operator=(const SemaphoreVK&) = delete;
+    SemaphoreVK& operator=(SemaphoreVK&&) = delete;
 
     /**
-     * @brief Is this a binary semaphore.
-     *
-     * @return True if this is a binary semaphore, false if this is a binary
-     * semaphore.
+     * @brief Identify which wait and signal rules apply.
+     * @return True for a binary semaphore and false for a timeline semaphore.
      */
     bool binary() const {
-        return is_binary;
+        return type == VK_SEMAPHORE_TYPE_BINARY;
     }
 
     /**
-     * @brief Get semaphore.
-     *
-     * @return The vulkan semaphore instance.
+     * @brief Borrow the native semaphore for Vulkan operations.
+     * @return A handle owned by this object.
      */
     VkSemaphore get_semaphore() const {
         return semaphore;
     }
 
     /**
-     * @brief Name the Vulkan semaphore for debuggers and validation messages, as IRendObject::set_debug_name() does.
-     *
-     * The name is recorded even when the device has no debug-utils object naming. Call on the rendering thread.
-     *
-     * @param p_name The name.
+     * @brief Store a diagnostic name and publish it to Vulkan when debug utilities are available.
+     * @param p_name Name copied on the rendering thread.
      */
-    void set_debug_name(std::string_view p_name) {
-        debug_name = p_name;
-        set_debug_object_name_vk(rend_data, VK_OBJECT_TYPE_SEMAPHORE, semaphore, debug_name);
-    }
+    void set_debug_name(std::string_view p_name);
 
     /**
-     * @brief Get the name last given through set_debug_name().
-     * @return The name, or an empty string if the semaphore has not been named.
+     * @brief Read the most recent diagnostic name.
+     * @return A borrowed string, initially empty.
      */
     const std::string& get_debug_name() const {
         return debug_name;
     }
 
     /**
-     * @brief Get the semaphore's submit info.
-     *
-     * @param p_pipeline_stage The stage that the semaphore is applied on.
-     * @param p_value The value to wait/signal if this semaphore is a timeline
-     * semaphore. If not, this value is ignored.
-     * @return The semaphore's create info.
+     * @brief Describe one wait or signal without submitting it.
+     * @param p_pipeline_stage Stages that wait or must complete before signaling.
+     * @param p_value Timeline counter target. Binary semaphores ignore it.
+     * @return A submission descriptor that borrows the native semaphore.
      */
-    VkSemaphoreSubmitInfo get_submit_info(VkPipelineStageFlags2 p_pipeline_stage, uint64_t p_value = 0) const {
-        VkSemaphoreSubmitInfo submit_info{};
-        submit_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-        submit_info.semaphore = semaphore;
-        submit_info.stageMask = p_pipeline_stage;
-        submit_info.value = p_value;
-        return submit_info;
-    }
+    VkSemaphoreSubmitInfo get_submit_info(VkPipelineStageFlags2 p_pipeline_stage, uint64_t p_value = 0) const;
+
+protected:
+    /**
+     * @brief Create the native semaphore for a concrete implementation.
+     * @param p_type Vulkan semaphore type selected by the derived class.
+     * @param p_rend_data Context that must outlive the semaphore and deferred destruction.
+     * @throws std::invalid_argument if the context or device is null.
+     * @throws std::runtime_error if Vulkan cannot create the semaphore.
+     */
+    SemaphoreVK(const RendContextVK* p_rend_data, VkSemaphoreType p_type);
+
+    /**
+     * @brief Borrowed context used for counter queries and deferred destruction.
+     */
+    const RendContextVK* const rend_data;
 
 private:
     VkSemaphore semaphore = VK_NULL_HANDLE;
-    const RendContextVK* rend_data;
-    bool is_binary;
+    VkSemaphoreType type;
     std::string debug_name;
 };
+
 } // namespace WhiteBirdEngine
 
 #endif

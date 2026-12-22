@@ -17,9 +17,12 @@
 
 #include "core/alloc/stl_alloc.hh"
 #include "core/reflection/reflection_defs.hh"
+#include "function/rend_vk/rend_graph_sync_vk.hh"
 #include "function/render/i_rend_task.hh"
 #include "function/render/rend_defs.hh"
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vulkan/vulkan_core.h>
 
@@ -48,31 +51,57 @@ class RendResViewVK;
  * @brief Task-facing resource usage categories translated privately by the render graph into Vulkan synchronization scopes.
  */
 enum class RendResUsageVK : uint32_t {
-    /** Shader-sampled image read. */
+    /**
+     * @brief Shader-sampled image read.
+     */
     SAMPLED_IMAGE,
-    /** Color attachment read or write. */
+    /**
+     * @brief Color attachment read or write.
+     */
     COLOR_ATTACHMENT,
-    /** Depth/stencil attachment read or write. */
+    /**
+     * @brief Depth/stencil attachment read or write.
+     */
     DEPTH_ATTACHMENT,
-    /** Shader storage image read or write. */
+    /**
+     * @brief Shader storage image read or write.
+     */
     STORAGE_IMAGE,
-    /** Uniform buffer read. */
+    /**
+     * @brief Uniform buffer read.
+     */
     UNIFORM_BUFFER,
-    /** Shader storage buffer read or write. */
+    /**
+     * @brief Shader storage buffer read or write.
+     */
     STORAGE_BUFFER,
-    /** Acceleration-structure build write or shader read. */
+    /**
+     * @brief Acceleration-structure build write or shader read.
+     */
     ACCELERATION_STRUCTURE,
-    /** Transfer source read. */
+    /**
+     * @brief Transfer source read.
+     */
     TRANSFER_SRC,
-    /** Transfer destination write. */
+    /**
+     * @brief Transfer destination write.
+     */
     TRANSFER_DST,
-    /** Indirect command buffer read. */
+    /**
+     * @brief Indirect command buffer read.
+     */
     INDIRECT_BUFFER,
-    /** Vertex buffer read. */
+    /**
+     * @brief Vertex buffer read.
+     */
     VERTEX_BUFFER,
-    /** Index buffer read. */
+    /**
+     * @brief Index buffer read.
+     */
     INDEX_BUFFER,
-    /** Conservative read or write by any command at any stage, e.g. a task recording its own full memory barrier. */
+    /**
+     * @brief Conservative read or write by any command at any stage, e.g. a task recording its own full memory barrier.
+     */
     ALL_COMMANDS,
 };
 
@@ -81,12 +110,16 @@ enum class RendResUsageVK : uint32_t {
  * @brief Compact resource access reported by a Vulkan render task through IRendTaskVK::append_accesses().
  */
 struct ResAccessVK {
-    /** Resource identifier used by the graph. */
+    /**
+     * @brief Resource identifier used by the graph.
+     */
     std::string res_id;
-    /** Task-facing usage translated internally to Vulkan access and stage masks. */
+    /**
+     * @brief Task-facing usage translated internally to Vulkan access and stage masks.
+     */
     RendResUsageVK usage = RendResUsageVK::SAMPLED_IMAGE;
     /**
-     * Shader pipeline stages that access the resource, taken from the task's pipeline. Required for shader usages
+     * @brief Shader stages that access the resource. Required for shader usages
      * (SAMPLED_IMAGE, STORAGE_IMAGE, UNIFORM_BUFFER, STORAGE_BUFFER, and ACCELERATION_STRUCTURE reads), where it must hold
      * only shader stages valid on the task's queue; the render graph rejects such an access without it. Ignored otherwise.
      */
@@ -101,11 +134,31 @@ struct ResAccessVK {
  * other tasks according to their reported resource accesses.
  */
 struct IRendTaskVK : public IRendTask {
+    /**
+     * @brief Start with no compiled accesses until the graph prepares the task.
+     */
     IRendTaskVK() = default;
+    /**
+     * @brief Release the compiled accesses and invalidate any views borrowed from this task.
+     */
     virtual ~IRendTaskVK() = default;
+    /**
+     * @brief Copy the compiled declarations, preserving borrowed references to the same graph resources.
+     */
     IRendTaskVK(const IRendTaskVK&) = default;
+    /**
+     * @brief Transfer compiled storage without taking ownership of graph resources.
+     */
     IRendTaskVK(IRendTaskVK&&) noexcept = default;
+    /**
+     * @brief Replace the compiled declarations with a copy bound to the same graph resources.
+     * @return This task.
+     */
     IRendTaskVK& operator=(const IRendTaskVK&) = default;
+    /**
+     * @brief Replace the compiled storage by moving it from another task.
+     * @return This task.
+     */
     IRendTaskVK& operator=(IRendTaskVK&&) noexcept = default;
 
     /**
@@ -143,6 +196,24 @@ struct IRendTaskVK : public IRendTask {
     virtual void append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const = 0;
 
     /**
+     * @brief Resolves one recording task's declarations through the owning node's resource map.
+     */
+    using ResourceAccessCompiler = std::function<Vector<RGIndexedAccessVK, RendAlloc>(const IRendTaskVK&)>;
+
+    /**
+     * @brief Prepare the selected path and compile its resource accesses for this execution.
+     * @param p_compile Synchronous graph callback, omitted for direct recording without synchronization.
+     */
+    virtual void prepare_execution(const ResourceAccessCompiler& p_compile = {});
+
+    /**
+     * @brief Read the prepared path without consuming another trigger or changing branches.
+     * @return Borrowed accesses valid through post-task synchronization. Null skips submission. An empty set still records.
+     * @throws std::logic_error if the recording task has no compiled accesses.
+     */
+    virtual const Vector<RGIndexedAccessVK, RendAlloc>* get_resource_access() const;
+
+    /**
      * @brief Record this task's commands into the given command buffer. The
      * command buffer has already been begun by the graph and will be ended by
      * the graph after this call returns. Barriers and timeline-semaphore waits
@@ -154,6 +225,9 @@ struct IRendTaskVK : public IRendTask {
      * @param p_delta     The frame delta in seconds.
      */
     virtual void record(VkCommandBuffer p_command_buffer, double p_delta) = 0;
+
+private:
+    std::optional<Vector<RGIndexedAccessVK, RendAlloc>> resource_access;
 };
 
 } // namespace WhiteBirdEngine

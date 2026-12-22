@@ -20,15 +20,9 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/i_rend_graph.hh"
-#include "function/render/i_rend_object.hh"
-#include "function/render/i_rend_task.hh"
-#include "function/render/i_resource_description.hh"
-#include "function/render/i_resource_registrator.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_graph_resource_registry.hh"
-#include "function/render/rend_task_resource_map.hh"
-#include "function/render/debug_data.hh"
+#include "function/rend_vk/barrier_vk.hh"
+#include "function/rend_vk/binary_semaphore_vk.hh"
+#include "function/rend_vk/command_buffer_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/rd_params_compute_pipeline_vk.hh"
 #include "function/rend_vk/rd_params_graphics_pipeline_vk.hh"
@@ -37,9 +31,20 @@
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_sync_vk.hh"
-#include "function/render/i_rend_object_container.hh"
+#include "function/rend_vk/rend_res_view_vk.hh"
 #include "function/rend_vk/rend_resource_list_vk.hh"
-#include "function/rend_vk/semaphore_vk.hh"
+#include "function/rend_vk/rg_node.hh"
+#include "function/rend_vk/rg_resource_history_vk.hh"
+#include "function/render/debug_data.hh"
+#include "function/render/i_rend_graph.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/i_rend_task.hh"
+#include "function/render/i_resource_description.hh"
+#include "function/render/i_resource_registrator.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_graph_resource_registry.hh"
+#include "function/render/rend_task_resource_map.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include "utils/utils.hh"
 #include <cstddef>
@@ -47,7 +52,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
@@ -67,22 +71,6 @@ struct RendBufferDeclVK;
 struct RendImageDeclVK;
 struct RendImageViewDeclVK;
 struct RendSamplerDeclVK;
-struct RGNode;
-
-/**
- * @class RendResVK
- * @brief A Vulkan resource binding stored in the render graph.
- */
-struct RendResVK {
-    // The id used to look this resource up.
-    std::string res_id;
-    // The runtime type id of the underlying resource (TypeUUID<T>::UUID).
-    RendResTID res_type_id = 0;
-    // The resource container bound during graph construction.
-    Ref<IRendObjectContainer> container;
-    // Aggregate CPU-side resource list. Aggregate accesses expand to its indexed graph resources.
-    Ref<RendResourceListVK> resource_list;
-};
 
 class IRendGraphBindingsVK;
 struct RUScript;
@@ -93,97 +81,25 @@ struct RUScript;
  * parameters (RURendGraph), and the instance's bindings. Copyable and movable; copies share the recipe and the bindings.
  */
 struct RendGraphRecipeSourceVK {
-    /** The recipe script; the resource chunk that holds it must outlive the graph. */
+    /**
+     * @brief The recipe script; the resource chunk that holds it must outlive the graph.
+     */
     RefRes<RUScript> recipe;
-    /** The recipe's static parameters, a map passed to `build(context, parameters)`. */
+    /**
+     * @brief The recipe's static parameters, a map passed to `build(context, parameters)`.
+     */
     DataValue parameters = DataValue::make_map();
-    /** The bindings, which prepare the recipe's context and imports for each build; the graph retains them. */
+    /**
+     * @brief The bindings, which prepare the recipe's context and imports for each build; the graph retains them.
+     */
     Ref<IRendGraphBindingsVK> bindings;
-};
-
-/**
- * @class RendResViewVK
- * @brief Read-only lookup of stable resource bindings for a Vulkan render graph.
- */
-class RendResViewVK {
-public:
-    RendResViewVK() = delete;
-
-    /**
-     * @brief Construct a view over a graph resource map.
-     *
-     * The maps are non-owning and must outlive this view.
-     *
-     * @param p_resources The resource map to view.
-     * @param p_resource_map Optional task resource map; lookups resolve task-local identifiers through it first.
-     */
-    explicit RendResViewVK(const Map<std::string, Ref<RendResVK>, RendAlloc>* p_resources,
-        const RendTaskResourceMap* p_resource_map = nullptr)
-        : resources(p_resources), resource_map(p_resource_map) {
-    }
-
-    /**
-     * @brief Check whether a stable resource binding is declared under an id.
-     *
-     * @param p_resource_id The resource id to query.
-     * @return True when the resource binding is declared, otherwise false.
-     */
-    bool contains(std::string_view p_resource_id) const;
-
-    /**
-     * @brief Get a stable resource binding by id.
-     *
-     * @param p_resource_id The resource id to query.
-     *
-     * @return The resource binding stored under the id.
-     */
-    const RendResVK& get(std::string_view p_resource_id) const;
-
-    /**
-     * @brief Return structured descriptor-debug rows for all declared graph resources.
-     *
-     * Each row is annotated with its graph resource id and deterministically sorted.
-     *
-     * @return Descriptor-debug rows for this resource view.
-     */
-    DebugDataRows desc_debug_data() const;
-
-private:
-    const Map<std::string, Ref<RendResVK>, RendAlloc>* resources;
-    const RendTaskResourceMap* resource_map;
-
-    std::string_view resolve(std::string_view p_resource_id) const;
-};
-
-/**
- * @class RGNode
- * @brief A node of the render graph.
- */
-struct RGNode {
-    explicit RGNode(RendAlloc* p_alloc)
-        : resource_map(p_alloc), reads(p_alloc), writes(p_alloc), sync(p_alloc) {
-    }
-    // The render task that should be performed during this node. Unique ownership.
-    Unique<IRendTaskVK> rend_task;
-    // String identifier copied from the graph descriptor for diagnostics.
-    RendTaskID task_id;
-    // The name diagnostics show for the task: its debug name, or its id when it has none.
-    std::string name;
-    // Task resource map copied from the descriptor; the graph resolves every task-local identifier through it.
-    RendTaskResourceMap resource_map;
-    // Resource accesses reported by the task, resolved to graph resource identifiers.
-    Vector<ResAccessVK, RendAlloc> reads;
-    Vector<ResAccessVK, RendAlloc> writes;
-    RGTaskSyncVK sync;
-    // The queue family where this node lives (graphics/compute/...).
-    QueueFamilyVK in_queue = QueueFamilyVK::GRAPHICS;
 };
 
 /**
  * @class RendGraphVK
  * @brief Vulkan-specific render graph. Manages per-task command buffers on
- * the appropriate queue family. Insertion order defines resource dependencies. The compiler derives barriers and
- * timeline waits from task accesses, grouping logical queues that share a physical queue.
+ * the appropriate queue family. Insertion order defines resource dependencies. Each execution derives barriers and
+ * timeline waits from active task accesses, grouping logical queues that share a physical queue.
  *
  * An instance is compiled from a recipe source (build_from_recipe(), which RendererVK::acquire_rend_graph() calls): every
  * build runs the recipe and builds the RendGraphDescVK it describes; thereafter, execute() may be called every frame. The
@@ -200,6 +116,10 @@ struct RGNode {
 class WBE_META(WBE_REND_OBJECT) RendGraphVK final : public IRendGraph {
 public:
     RendGraphVK() = delete;
+
+    /**
+     * @brief Wait for the device to finish before freeing any allocated graph command buffers.
+     */
     virtual ~RendGraphVK() override;
     RendGraphVK(const RendGraphVK&) = delete;
     RendGraphVK(RendGraphVK&&) noexcept = delete;
@@ -239,7 +159,7 @@ public:
     /**
      * @brief Build the graph from a fixed descriptor, which every rebuild builds again; for focused tests of the compiler.
      *
-     * Derives barriers and semaphore waits from the ordered tasks and allocates the
+     * Compiles the resource accesses of each recording task and allocates the
      * command buffers. After this call, the graph is ready to execute(). The descriptor's resource and task factories are
      * evaluated against the context of each build. Each rebuild diffs the new descriptor against the current graph (see
      * RendGraphResourceDiffVK): a graph-owned resource whose id, kind, per-frame layout, and configuration are unchanged
@@ -258,8 +178,8 @@ public:
      *
      * Compiles the graph's source for p_context and applies the result as build_from_desc() describes: unchanged
      * resources are kept, changed ones are recreated,
-     * and reallocated resources lose their content. Then every task is recreated from its factory, and the dependency
-     * synchronization, and command buffers are rebuilt for the new tasks. Does nothing when p_context equals the
+     * and reallocated resources lose their content. Then every task is recreated from its factory, and the access declarations
+     * and command buffers are rebuilt for the new tasks. Does nothing when p_context equals the
      * current context. Must be called on the rendering thread while none of the graph's submitted work is pending;
      * execute() calls it before recording when the context changes.
      *
@@ -364,6 +284,8 @@ public:
     /**
      * @brief Register a compute pipeline from a variant of a shader the ResourceManager loaded; see
      * register_mesh(std::string_view, RefRes<RUMesh3D>, RDParamsMeshVK).
+     * @param p_key Registration key in this graph.
+     * @param p_shader Borrowed shader handle with a resource key assigned by the resource manager.
      * @param p_variant Name of the shader's variant; empty selects the default variant.
      * @return The registered pipeline.
      */
@@ -410,7 +332,7 @@ public:
      *
      * @return The terminal semaphore for the current swap-chain image.
      */
-    Ref<SemaphoreVK> get_terminal_semaphore() const;
+    Ref<BinarySemaphoreVK> get_terminal_semaphore() const;
 
     /**
      * @brief Return descriptors owned by declared graph resources as structured debug data.
@@ -421,6 +343,12 @@ public:
      */
     DebugData list_descs() const;
 
+    /**
+     * @brief Look up the diagnostic name of a task in the current graph build.
+     * @param p_task_id Task identifier from the graph descriptor.
+     * @return A view valid until the graph is rebuilt or destroyed.
+     * @throws std::runtime_error if the graph has no task with this identifier.
+     */
     std::string_view task_name(std::string_view p_task_id) const;
 
     /**
@@ -444,7 +372,8 @@ private:
     RendGraphResourceRegistry registry;
 
     Vector<Ref<RGNode>, RendAlloc> nodes;
-    RGFrameSyncVK frame_sync;
+    Vector<RGResourceHistoryVK, RendAlloc> history;
+    Vector<const RendResVK*, RendAlloc> sync_resources;
     // All resources known to the graph, keyed by res_id.
     Map<std::string, Ref<RendResVK>, RendAlloc> all_resources;
     // The context the graph-owned resources were last built for.
@@ -454,14 +383,12 @@ private:
     struct RebuildState;
     Unique<RebuildState> rebuild_state;
 
-    // Per-node primary command buffer (parallel to `nodes`).
-    Vector<VkCommandBuffer, RendAlloc> command_buffers;
-    // Per-node source command pool (parallel to `nodes`).
-    Vector<VkCommandPool, RendAlloc> command_buffer_pools;
+    // One primary command buffer per task and one for completion in each frame slot.
+    Vector<CommandBufferVK, RendAlloc> command_buffers;
 
     // Binary semaphores signaled by the last graphics submit; consumed by
     // present. One per swap-chain image.
-    Vector<Ref<SemaphoreVK>, RendAlloc> terminal_semaphores;
+    Vector<Ref<BinarySemaphoreVK>, RendAlloc> terminal_semaphores;
 
     // Release the current build and reset the context before a first build.
     void reset_build();
@@ -486,20 +413,20 @@ private:
     Ref<IRendObjectContainer> create_container(
         std::string_view p_resource_id, bool p_per_frame, IRendObjectContainer::Factory p_factory) const;
     void build_tasks(const Vector<RendTaskDescVK, RendAlloc>& p_tasks);
+    using ResourceIndices = HashMap<const void*, size_t, RendAlloc>;
     void instantiate_tasks(const Vector<RendTaskDescVK, RendAlloc>& p_tasks);
-    void normalize_task_accesses(Ref<RGNode> p_node) const;
+    Ref<RGNode> instantiate_task(const RendTaskDescVK& p_desc);
+    void bind_task_accesses(RGNode& p_node, ResourceIndices& p_identities);
+    size_t index_sync_resource(const RendResVK& p_resource, ResourceIndices& p_identities);
     Vector<std::string, RendAlloc> expand_resource_id(std::string_view p_resource_id) const;
-    void build_synchronization();
-    void record_node(Ref<RGNode> p_node, VkCommandBuffer p_command_buffer, const RendResViewVK& p_resources, double p_delta);
-    void record_general_transition(VkCommandBuffer p_command_buffer, Ref<RGNode> p_node, const RendResViewVK& p_resources);
-    void record_barriers(VkCommandBuffer p_command_buffer, Ref<RGNode> p_node, const RendResViewVK& p_resources) const;
+    CommandBufferVK& node_command_buffer(size_t p_node_index);
+    void record_node(Ref<RGNode> p_node, CommandBufferVK& p_command, std::span<const RGIndexedAccessVK> p_accesses, double p_delta);
+    void apply_pre_task_sync(CommandBufferVK& p_command, size_t p_queue, std::span<const RGIndexedAccessVK> p_accesses);
+    uint64_t apply_post_task_sync(CommandBufferVK& p_command, size_t p_queue, std::span<const RGIndexedAccessVK> p_accesses);
+    void wait_on_queues(CommandBufferVK& p_command, const RGQueueWaitsVK& p_waits) const;
+    void record_general_transition(VkCommandBuffer p_command_buffer, std::span<const RGIndexedAccessVK> p_accesses);
+    void add_resource_barrier(BarrierVK& p_batch, size_t p_index, const VkMemoryBarrier2& p_barrier) const;
     void record_present_transition(VkCommandBuffer p_command_buffer);
-    VkCommandBuffer acquire_node_command_buffer(size_t p_node_index);
-    void submit_node(VkCommandBuffer p_command_buffer,
-        QueueFamilyVK p_queue_family,
-        const Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_waits,
-        const Vector<VkSemaphoreSubmitInfo, RendAlloc>& p_signals,
-        VkFence p_fence);
 };
 
 } // namespace WhiteBirdEngine

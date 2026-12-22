@@ -23,16 +23,13 @@
 #include "core/profiling/profiler.hh"
 #include "function/engine_function.hh"
 #include "function/function_utils.hh"
-#include "function/render/global_rend_cache.hh"
-#include "function/render/i_rend_graph.hh"
-#include "function/render/i_rend_graph_bindings.hh"
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_graph_instance_cache.hh"
-#include "function/render/rend_resource_unit.hh"
-#include "function/render/shader_debug.hh"
+#include "function/rend_vk/binary_semaphore_vk.hh"
+#include "function/rend_vk/command_pool_vk.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/i_rend_graph_bindings_vk.hh"
 #include "function/rend_vk/ktx_vulkan_device_info_vk.hh"
+#include "function/rend_vk/queue_timeline_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_plugin_vk.hh"
 #include "function/rend_vk/rend_vk_defs.hh"
@@ -43,8 +40,16 @@
 #include "function/rend_vk/ro_fense_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/rend_vk/ro_image_vk.hh"
-#include "function/render/roc_multislots.hh"
+#include "function/rend_vk/timeline_semaphore_vk.hh"
 #include "function/rend_vk/vma_vk.hh"
+#include "function/render/global_rend_cache.hh"
+#include "function/render/i_rend_graph.hh"
+#include "function/render/i_rend_graph_bindings.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_graph_instance_cache.hh"
+#include "function/render/rend_resource_unit.hh"
+#include "function/render/roc_multislots.hh"
+#include "function/render/shader_debug.hh"
 #include "function/window/i_window.hh"
 #include "generated/enum_reflection.gen.hh"
 #include "generated/type_uuid.gen.hh"
@@ -156,10 +161,9 @@ ExtensionSupportQueryResult collect_unsupported_extensions(std::span<const char*
 } // namespace
 
 RendererVK::RendererVK(AllocType* p_alloc, Ref<IWindow> p_window, Ref<JobBufferRingMPSC> p_job_buffer, RendererCapabilities& p_capabilities)
-    : job_buffer(p_job_buffer), alloc(p_alloc), rend_cache(make_ref<GlobalRendCache>(p_alloc, p_alloc)),
-      window(p_window), capture_png_path(p_alloc), in_flight_fences(p_alloc),
-      image_available_semaphores(p_alloc), rend_context(p_alloc), registered_plugins(p_alloc),
-      running_gpu_jobs(p_alloc), running_gpu_job_fenses(p_alloc) {
+    : job_buffer(p_job_buffer), alloc(p_alloc), rend_cache(make_ref<GlobalRendCache>(p_alloc, p_alloc)), window(p_window),
+      capture_png_path(p_alloc), in_flight_fences(p_alloc), image_available_semaphores(p_alloc), rend_context(p_alloc),
+      registered_plugins(p_alloc), running_gpu_jobs(p_alloc), running_gpu_job_fenses(p_alloc) {
     WBE_DEBUG_ASSERT(p_job_buffer != MEM_NULL);
     WBE_DEBUG_ASSERT(p_window != MEM_NULL);
     WBE_DEBUG_ASSERT(p_alloc != nullptr);
@@ -174,6 +178,17 @@ RendererVK::RendererVK(AllocType* p_alloc, Ref<IWindow> p_window, Ref<JobBufferR
 RendererVK::~RendererVK() {
     terminate();
     singleton = nullptr;
+}
+
+void RendererVK::register_delay_call(std::function<void()>&& p_task, uint32_t p_delayed_frames) {
+    for (auto& delayed_call : delayed_calls) {
+        if (delayed_call.second < 0) {
+            delayed_call.first = std::move(p_task);
+            delayed_call.second = static_cast<int32_t>(p_delayed_frames);
+            return;
+        }
+    }
+    throw std::runtime_error("Failed to register delay call: buffer overflow.");
 }
 
 void RendererVK::tick(double p_delta) {
@@ -265,7 +280,7 @@ void RendererVK::init(RendererCapabilities& p_capabilities) {
     rend_context.graph_timelines = &graph_timelines;
     for (VkQueue queue : {graphics_queue, compute_queue_1, compute_queue_2}) {
         if (std::ranges::find(graph_timelines, queue, &QueueTimelineVK::queue) == graph_timelines.end()) {
-            graph_timelines.push_back({queue, make_ref<SemaphoreVK>(alloc, &rend_context, false)});
+            graph_timelines.push_back({.queue = queue, .semaphore = make_ref<TimelineSemaphoreVK>(alloc, &rend_context)});
         }
     }
     create_desc_heap_alloc();
@@ -276,7 +291,7 @@ void RendererVK::init(RendererCapabilities& p_capabilities) {
     refresh_swap_chain_image_view_container();
     image_available_semaphores.reserve(frames_in_flight);
     for (size_t i = 0; i < frames_in_flight; ++i) {
-        image_available_semaphores.emplace_back(make_ref<SemaphoreVK>(alloc, &rend_context, true));
+        image_available_semaphores.emplace_back(make_ref<BinarySemaphoreVK>(alloc, &rend_context));
     }
     stdout_log(WBE_CHANNEL_DEBUG)->message("Vulkan renderer initialized.");
 }
@@ -311,14 +326,17 @@ void RendererVK::terminate() {
     // destruction is delayed, so flush again.
     graph_timelines.clear();
     gpu_job_semaphore = MEM_NULL;
-    rend_context.in_flight_fence = VK_NULL_HANDLE;
+    rend_context.in_flight_fence = nullptr;
     in_flight_fences.clear();
     flush_delayed_calls();
     rend_context.desc_heap_alloc = nullptr;
     desc_heap_alloc.reset();
     ktx_vulkan_device_info.reset();
-    vkDestroyCommandPool(logical_device, compute_command_pool, get_allocation_callbacks());
-    vkDestroyCommandPool(logical_device, graphics_command_pool, get_allocation_callbacks());
+    rend_context.ktx_vulkan_device_info = nullptr;
+    // The graphics pool releases the GPU-job buffer after all jobs and libktx uploads have completed.
+    gpu_job_command_buffer = VK_NULL_HANDLE;
+    rend_context.compute_command_pool = MEM_NULL;
+    rend_context.graphics_command_pool = MEM_NULL;
     vkDestroySwapchainKHR(logical_device, swap_chain, get_allocation_callbacks());
     vkDestroySurfaceKHR(vk_instance, surface, nullptr);
     vmaDestroyAllocator(vma_allocator);
@@ -338,7 +356,7 @@ void RendererVK::init_vulkan(RendererCapabilities& p_capabilities) {
     create_swap_chain();
     create_command_pools();
     create_ktx_vulkan_device_info();
-    create_gpu_job_command_buffer();
+    gpu_job_command_buffer = rend_context.graphics_command_pool->allocate_primary();
 }
 
 void RendererVK::recreate_swap_chain() {
@@ -359,17 +377,13 @@ void RendererVK::setup_rend_context() {
     rend_context.vma_allocator = vma_allocator;
     rend_context.swap_chain_format = swap_chain_image_format;
     rend_context.swap_chain_extent = swap_chain_extent;
-    rend_context.swap_chain_aspect_ratio =
-        static_cast<float>(swap_chain_extent.width) / static_cast<float>(swap_chain_extent.height);
-    rend_context.allocation_callbacks = get_allocation_callbacks();
+    rend_context.swap_chain_aspect_ratio = static_cast<float>(swap_chain_extent.width) / static_cast<float>(swap_chain_extent.height);
     rend_context.graphics_queue = graphics_queue;
     rend_context.compute_queue_1 = compute_queue_1;
     rend_context.compute_queue_2 = compute_queue_2;
     rend_context.graphics_queue_family_index = queue_family_indices.get_graphics();
     rend_context.viewport = viewport;
     rend_context.scissor = scissor;
-    rend_context.graphics_command_pool = graphics_command_pool;
-    rend_context.compute_command_pool = compute_command_pool;
     rend_context.ktx_vulkan_device_info = ktx_vulkan_device_info.get();
     rend_context.desc_heap_alloc = desc_heap_alloc.get();
     rend_context.desc_heap_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT;
@@ -383,9 +397,9 @@ void RendererVK::setup_rend_context() {
         plugin->update_rend_context(&rend_context, physical_device);
     }
     if (!in_flight_fences.empty()) {
-        rend_context.in_flight_fence = in_flight_fences[0]->get_fense();
+        rend_context.in_flight_fence = in_flight_fences[0].get();
     } else {
-        rend_context.in_flight_fence = VK_NULL_HANDLE;
+        rend_context.in_flight_fence = nullptr;
     }
     rend_context.current_swap_chain_index = 0;
     rend_context.swap_chain_images_count = swap_chain_images_count;
@@ -700,39 +714,13 @@ void RendererVK::refresh_swap_chain_image_view_container() {
 }
 
 void RendererVK::create_command_pools() {
-    VkCommandPoolCreateInfo graphics_pool_create_info{};
-    graphics_pool_create_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    graphics_pool_create_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    graphics_pool_create_info.queueFamilyIndex = queue_family_indices.get_graphics();
-    auto result = vkCreateCommandPool(logical_device, &graphics_pool_create_info, get_allocation_callbacks(), &graphics_command_pool);
-    if (result != VK_SUCCESS) {
-        throw std::runtime_error(std::format("Failed to create graphics command pool: {}.", string_VkResult(result)));
-    }
-    VkCommandPoolCreateInfo compute_pool_create_info{};
-    compute_pool_create_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
-    compute_pool_create_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-    compute_pool_create_info.queueFamilyIndex = queue_family_indices.get_compute();
-    result = vkCreateCommandPool(logical_device, &compute_pool_create_info, get_allocation_callbacks(), &compute_command_pool);
-    if (result != VK_SUCCESS) {
-        throw std::runtime_error(std::format("Failed to create compute command pool: {}.", string_VkResult(result)));
-    }
+    rend_context.graphics_command_pool = CommandPoolVK::create(rend_context, queue_family_indices.get_graphics());
+    rend_context.compute_command_pool = CommandPoolVK::create(rend_context, queue_family_indices.get_compute());
 }
 
 void RendererVK::create_ktx_vulkan_device_info() {
     ktx_vulkan_device_info = make_unique<KTXVulkanDeviceInfoVK>(
-        alloc, vk_instance, physical_device, logical_device, graphics_queue, graphics_command_pool, get_allocation_callbacks());
-}
-
-void RendererVK::create_gpu_job_command_buffer() {
-    VkCommandBufferAllocateInfo allocate_info{};
-    allocate_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    allocate_info.commandPool = graphics_command_pool;
-    allocate_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-    allocate_info.commandBufferCount = 1;
-    auto result = vkAllocateCommandBuffers(logical_device, &allocate_info, &gpu_job_command_buffer);
-    if (result != VK_SUCCESS) {
-        throw std::runtime_error(std::format("Failed to allocate GPU-job command buffer: {}.", string_VkResult(result)));
-    }
+        alloc, vk_instance, physical_device, logical_device, graphics_queue, rend_context.graphics_command_pool->get_command_pool(), get_allocation_callbacks());
 }
 
 void RendererVK::create_desc_heap_alloc() {
@@ -760,8 +748,8 @@ void RendererVK::create_desc_heap_alloc() {
             .alignment = properties.samplerHeapAlignment,
         },
     };
-    const VkDeviceSize buffer_offset = configs[0].reserve_arena_bytes(
-        BUFFER_DESC_CAPACITY, properties.bufferDescriptorSize, properties.bufferDescriptorAlignment);
+    const VkDeviceSize buffer_offset =
+        configs[0].reserve_arena_bytes(BUFFER_DESC_CAPACITY, properties.bufferDescriptorSize, properties.bufferDescriptorAlignment);
     const VkDeviceSize sampled_image_offset = configs[0].reserve_arena_bytes(
         SAMPLED_IMAGE_DESC_CAPACITY, properties.imageDescriptorSize, properties.imageDescriptorAlignment);
     const VkDeviceSize storage_image_offset = configs[0].reserve_arena_bytes(
@@ -1027,8 +1015,9 @@ void RendererVK::create_logical_device() { // NOLINT
     if (rend_context.command_set_vertex_input == nullptr) {
         throw std::runtime_error("Failed to load vkCmdSetVertexInputEXT.");
     }
-    // Objects created before setup_rend_context(), such as the swap-chain images, are named with this device.
+    // Command pools and swap-chain images are created before setup_rend_context().
     rend_context.logic_device = logical_device;
+    rend_context.allocation_callbacks = get_allocation_callbacks();
     if (debug_utils_enabled) {
         // An instance-level command; set_debug_object_name_vk() does nothing while it stays null.
         rend_context.set_debug_utils_object_name =
@@ -1463,7 +1452,7 @@ std::optional<uint32_t> RendererVK::acquire_swapchain_next_image(VkSemaphore p_i
 uint32_t RendererVK::advance_frame_slot() {
     WBE_START_PROFILE(PROFILE_CATEGORY_RENDER, "RendererVK::advance_frame_slot");
     const uint32_t frame_slot = (rend_context.current_frame_slot + 1) % frames_in_flight;
-    rend_context.in_flight_fence = in_flight_fences[frame_slot]->get_fense();
+    rend_context.in_flight_fence = in_flight_fences[frame_slot].get();
     rend_context.current_frame_slot = frame_slot;
 
     in_flight_fences[frame_slot]->wait();
@@ -1545,7 +1534,7 @@ void RendererVK::run_gpu_jobs() {
     }
     // A timeline semaphore, because every compute queue waits on it and a binary semaphore allows only one waiter.
     if (gpu_job_semaphore == MEM_NULL) {
-        gpu_job_semaphore = make_ref<SemaphoreVK>(alloc, &rend_context, false);
+        gpu_job_semaphore = make_ref<TimelineSemaphoreVK>(alloc, &rend_context);
     }
     ++gpu_job_semaphore_value;
     submit_gpu_job_command_buffer(completion_fenses, submission_promises, gpu_job_semaphore_value);
@@ -1646,7 +1635,7 @@ void RendererVK::submit_gpu_job_command_buffer(const Vector<Ref<ROFenseVK>, Allo
     submit_info.pSignalSemaphoreInfos = &signal_info;
     WBE_DEBUG_ASSERT(!p_completion_fenses.empty());
     WBE_DEBUG_ASSERT(p_completion_fenses.size() == p_submission_promises.size());
-    result = vkQueueSubmit2(graphics_queue, 1, &submit_info, p_completion_fenses.front()->get_fense());
+    result = vkQueueSubmit2(graphics_queue, 1, &submit_info, p_completion_fenses.front()->get_fence());
     if (result != VK_SUCCESS) {
         throw std::runtime_error(std::format("Failed to submit GPU jobs: {}", string_VkResult(result)));
     }
@@ -1654,7 +1643,7 @@ void RendererVK::submit_gpu_job_command_buffer(const Vector<Ref<ROFenseVK>, Allo
     VkSubmitInfo2 empty_submit_info{};
     empty_submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
     for (size_t i = 1; i < p_completion_fenses.size(); ++i) {
-        result = vkQueueSubmit2(graphics_queue, 1, &empty_submit_info, p_completion_fenses[i]->get_fense());
+        result = vkQueueSubmit2(graphics_queue, 1, &empty_submit_info, p_completion_fenses[i]->get_fence());
         if (result != VK_SUCCESS) {
             throw std::runtime_error(std::format("Failed to submit GPU-job completion fense: {}.", string_VkResult(result)));
         }

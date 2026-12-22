@@ -30,31 +30,31 @@ ROFenseVK::ROFenseVK(const RendContextVK* p_rend_data, bool p_signaled) : rend_d
     if (p_signaled) {
         create_info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
     }
-    VkResult result = vkCreateFence(rend_data->logic_device, &create_info, rend_data->allocation_callbacks, &fense);
+    VkResult result = vkCreateFence(rend_data->logic_device, &create_info, rend_data->allocation_callbacks, &fence);
     if (result != VK_SUCCESS) {
-        throw std::runtime_error(std::format("Failed to create fense: {}.", string_VkResult(result)));
+        throw std::runtime_error(std::format("Failed to create fence: {}.", string_VkResult(result)));
     }
 }
 
 ROFenseVK::~ROFenseVK() {
     rend_data->register_delayed_call(
-        [rend_data = rend_data, fense = fense]() {
-            vkDestroyFence(rend_data->logic_device, fense, rend_data->allocation_callbacks);
+        [rend_data = rend_data, fence = fence] {
+            vkDestroyFence(rend_data->logic_device, fence, rend_data->allocation_callbacks);
         },
         rend_data->frames_in_flight);
 }
 
 void ROFenseVK::wait() const {
-    VkResult result = vkWaitForFences(rend_data->logic_device, 1, &fense, VK_TRUE, UINT64_MAX);
+    VkResult result = vkWaitForFences(rend_data->logic_device, 1, &fence, VK_TRUE, UINT64_MAX);
     if (result != VK_SUCCESS) {
-        throw std::runtime_error(std::format("Failed to wait for fense: {}.", string_VkResult(result)));
+        throw std::runtime_error(std::format("Failed to wait for fence: {}.", string_VkResult(result)));
     }
 }
 
 void ROFenseVK::reset() {
-    VkResult result = vkResetFences(rend_data->logic_device, 1, &fense);
+    VkResult result = vkResetFences(rend_data->logic_device, 1, &fence);
     if (result != VK_SUCCESS) {
-        throw std::runtime_error(std::format("Failed to reset fense: {}.", string_VkResult(result)));
+        throw std::runtime_error(std::format("Failed to reset fence: {}.", string_VkResult(result)));
     }
 }
 

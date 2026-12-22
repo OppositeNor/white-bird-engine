@@ -19,10 +19,11 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_registration.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_desc_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rt_conditional_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -34,17 +35,16 @@ namespace WhiteBirdEngine {
 /**
  * @class RTMultiplexerVK
  * @brief Owns several branch tasks and records only the selected one on every frame. Neither copyable nor movable.
- * @details The multiplexer is one graph node: it reports the union of every branch's accesses, binds the resources of
- * every branch, and runs on the queue all branches share, so the graph orders and synchronizes it for whichever branch is
- * selected. Branches share the node's resource map, so a task-local id means the same graph resource in every branch.
- * A task constructed with an event id is controlled through the EventManager: emit a Command under that id, from any
- * thread, instead of holding the task. Several tasks may share one id, so one command selects their branches together;
- * emit from the rendering thread between frames so they observe it on the same recording. A recreated task, for example
- * after a graph rebuild, starts on the branch it is constructed with, so pass the current branch when wrapping.
- * set_branch() and get_branch() are atomic and may also be called from any thread. Every other method follows the
- * render-thread confinement of render tasks.
+ * @details The multiplexer is one graph node: it binds and validates all branches on their shared queue.
+ * Only the selected branch contributes synchronization and layout transitions. Branches share the node's resource map, so a
+ * task-local id means the same graph resource in every branch. A task constructed with an event id is controlled through the
+ * EventManager: emit a Command under that id, from any thread, instead of holding the task. Several tasks may share one id,
+ * so one command selects their branches together; emit from the rendering thread between frames so they observe it on the
+ * same recording. A recreated task, for example after a graph rebuild, starts on the branch it is constructed with, so pass
+ * the current branch when wrapping. set_branch() and get_branch() are atomic and may also be called from any thread. Every
+ * other method follows the render-thread confinement of render tasks.
  */
-class RTMultiplexerVK final : public IRendTaskVK {
+class RTMultiplexerVK final : public RTConditionalVK {
 public:
     /**
      * @struct Command
@@ -59,6 +59,10 @@ public:
     };
 
     RTMultiplexerVK() = delete;
+
+    /**
+     * @brief End any event subscription before releasing the owned branches.
+     */
     virtual ~RTMultiplexerVK() override = default;
     RTMultiplexerVK(const RTMultiplexerVK&) = delete;
     RTMultiplexerVK(RTMultiplexerVK&&) noexcept = delete;
@@ -126,6 +130,11 @@ public:
         return static_cast<uint32_t>(branches.size());
     }
 
+    /**
+     * @brief Snapshot the selected branch for synchronization and recording. Later changes apply on the next preparation.
+     * @param p_compile Graph callback forwarded only to the selected path, or empty for direct recording.
+     */
+    virtual void prepare_execution(const ResourceAccessCompiler& p_compile = {}) override;
     virtual QueueFamilyVK queue_family() const override;
     /**
      * @brief Report the accesses of every branch, whichever is selected.
@@ -135,10 +144,6 @@ public:
      * @brief Bind the resources of every branch.
      */
     virtual void bind_resources(const RendResViewVK& p_resources) override;
-    /**
-     * @brief Record the selected branch only.
-     */
-    virtual void record(VkCommandBuffer p_command_buffer, double p_delta) override;
 
 private:
     Vector<Unique<IRendTaskVK>, RendAlloc> branches;

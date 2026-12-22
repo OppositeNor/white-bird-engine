@@ -99,16 +99,40 @@ Each slot applies the newest bytes when it is next used. Publish on the renderin
 ## Order and synchronization
 
 Tasks run in insertion order on each physical queue. Different queues may overlap independent work.
-The compiler resolves aliases, expands resource lists, groups views of the same image and merges each task's accesses.
+At build time the graph validates every branch, resolves aliases, expands resource lists and groups views of the same image.
+Each frame, as the graph reaches a node, `prepare_execution()` selects a path and merges its accesses by resource identity.
+The graph uses `get_resource_access()` to resolve dependencies against earlier submissions.
+A change from an earlier task can affect a later task in the same frame. Once prepared, a wrapper uses the same child
+for synchronization and recording. A change to that wrapper takes effect the next time it is prepared.
+A null access set skips the submission and its transitions. An empty access set still records commands.
+A disabled outer toggle leaves a pending trigger untouched.
 A read depends on the last writer. A write or read-write depends on the last writer and all outstanding readers.
 Read-only consumers can overlap. Every task must report all uses through `append_accesses()`, including render targets,
 fixed-function buffers and shader accesses. Invalid usages and undeclared resources fail compilation.
 
 Within a physical queue, each consuming task records merged barriers before recording its commands. Across queues,
 it waits for the highest required submission on each producer queue at the union of the consuming stages.
-Logical queues that share a Vulkan queue share a timeline. The renderer reserves consecutive values for each execution,
-so frames, rebuilds and graph switches never reuse a signal value. Disabled tasks still submit their synchronization.
-The compiler analyzes a single execution. Keep explicit full memory barriers for persistent state that spans frames.
+Logical queues that share a Vulkan queue share a timeline. Each active submission reserves one signal value.
+The queue keeps its sequence across frames, rebuilds and graph switches.
+Access history resets each execution. Keep explicit full memory barriers for persistent state that spans frames.
+
+The render context holds a graphics pool and a compute pool shared by both compute queues.
+Each `CommandBufferVK` retains a `Ref<CommandPoolVK>` until it frees its native buffer.
+The graphics pool also supplies libktx and the renderer's GPU-job buffer. After GPU work completes and
+libktx shuts down, the renderer releases both pools before destroying the device.
+
+The graph owns one `CommandBufferVK` per task per frame slot and one for frame completion in each slot.
+After the slot fence completes, `begin_record()` clears the previous submission's waits and signals.
+`apply_pre_task_sync()` appends timeline waits and records the transitions and barriers for the task.
+`add_barrier()` records a `BarrierVK` batch immediately, so its position relative to task commands matters.
+`apply_post_task_sync()` appends the task's timeline signal and records its value in each accessed resource's history. After `end_record()`, `QueueVK::submit()`
+submits the command buffer with all accumulated semaphore operations and an optional `ROFenseVK`.
+The final graphics submission joins the other queues, signals the presentation semaphore and completes the frame fence.
+
+Both `BinarySemaphoreVK` and `TimelineSemaphoreVK` use the `SemaphoreVK` wait and signal API on command buffers.
+Swap-chain acquisition and presentation use binary semaphores. Queue and GPU-job submissions use timeline semaphores.
+`TimelineSemaphoreVK::get_counter_value()` queries the current Vulkan counter without waiting for pending signals.
+`QueueTimelineVK::reserve()` can reserve later values while the counter still reflects earlier work.
 
 Tasks report every access themselves through `IRendTaskVK::append_accesses()`: reflected shader resources, render targets,
 and fixed-function buffers. Map task-local identifiers to graph resources with
@@ -287,7 +311,8 @@ return g:build()
 - `toggle = { event, enabled }` wraps it with `RTToggleVK`, outside any trigger. Rebuilds re-run the recipe, so pass a
   toggle's current state through the context.
 - `task.multiplex{ name?, branches = { ... }, select = { event, branch }, bindings?, trigger?, toggle? }` records one of
-  several typed branch tasks (`RTMultiplexerVK`). It is one graph node reporting every branch's accesses; the branches share
+  several typed branch tasks (`RTMultiplexerVK`). The graph validates every branch and synchronizes only the selected one.
+  The branches share
   its bindings and one queue family, carry no triggers or toggles, and `RTMultiplexerVK::Command` events select the
   branch. Pass the current branch through the context.
 

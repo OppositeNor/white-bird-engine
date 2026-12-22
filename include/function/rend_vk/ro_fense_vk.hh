@@ -30,6 +30,10 @@ namespace WhiteBirdEngine {
 class ROFenseVK final {
 public:
     ROFenseVK() = delete;
+
+    /**
+     * @brief Schedule native fence destruction on the renderer after the frames in flight.
+     */
     ~ROFenseVK();
     ROFenseVK(const ROFenseVK&) = delete;
     ROFenseVK(ROFenseVK&&) noexcept = delete;
@@ -37,9 +41,10 @@ public:
     ROFenseVK& operator=(ROFenseVK&&) noexcept = delete;
 
     /**
-     * @brief Create a fence.
-     * @param p_rend_data Renderer data that owns the Vulkan device and delayed-destruction queue.
-     * @param p_signaled Whether the fence starts in the signaled state.
+     * @brief Create a fence for GPU completion tracking.
+     * @param p_rend_data Context that must outlive the fence and deferred destruction.
+     * @param p_signaled Whether the first wait can complete before any submission.
+     * @throws std::runtime_error if Vulkan cannot create the fence.
      */
     explicit ROFenseVK(const RendContextVK* p_rend_data, bool p_signaled = false);
 
@@ -62,13 +67,13 @@ public:
      * @brief Get the wrapped Vulkan fence for queue submission.
      * @return The wrapped fence.
      */
-    VkFence get_fense() const {
-        return fense;
+    VkFence get_fence() const {
+        return fence;
     }
 
 private:
     const RendContextVK* rend_data = nullptr;
-    VkFence fense = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
 };
 
 } // namespace WhiteBirdEngine

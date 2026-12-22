@@ -17,31 +17,21 @@
 
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/rend_vk/command_pool_vk.hh"
+#include "function/rend_vk/ktx_vulkan_device_info_vk.hh"
+#include "function/rend_vk/queue_timeline_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
+#include "function/rend_vk/vma_vk.hh"
 #include "function/render/global_rend_cache.hh"
 #include "function/render/i_renderer.hh"
 #include "function/render/rend_defs.hh"
-#include "function/rend_vk/ktx_vulkan_device_info_vk.hh"
-#include "function/rend_vk/rend_vk_defs.hh"
-#include "function/rend_vk/vma_vk.hh"
 #include <cstdint>
 #include <functional>
 #include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
 
-class SemaphoreVK;
-
-struct QueueTimelineVK {
-    VkQueue queue;
-    Ref<SemaphoreVK> semaphore;
-    uint64_t value = 0;
-
-    uint64_t reserve(uint64_t p_count) {
-        const uint64_t base = value;
-        value += p_count;
-        return base;
-    }
-};
+class ROFenseVK;
 
 class ROBufferVK;
 class ROImageVK;
@@ -75,6 +65,10 @@ struct ComputePipelineDescVK;
 class RendContextVK {
 public:
     RendContextVK() = delete;
+
+    /**
+     * @brief Release retained resources. The renderer owns the device and must drain pending work first.
+     */
     ~RendContextVK() = default;
     RendContextVK(const RendContextVK&) = delete;
     RendContextVK(RendContextVK&&) = delete;
@@ -172,111 +166,205 @@ public:
      * @brief Non-owning render allocator used by resource factories.
      */
     RendAlloc* alloc = nullptr;
-    // The global render cache.
+    /**
+     * @brief Borrowed cache shared by the renderer and its graphs.
+     */
     GlobalRendCache* rend_cache = nullptr;
-    /** Capabilities negotiated when the renderer was constructed. */
+    /**
+     * @brief Capabilities negotiated when the renderer was constructed.
+     */
     RendererCapabilities renderer_capabilities{};
 
-    // The logic device.
+    /**
+     * @brief Logical device borrowed from the renderer for resource creation and submission.
+     */
     VkDevice logic_device = VK_NULL_HANDLE;
-    // The physical device that owns the renderer queues and resources.
+    /**
+     * @brief Physical device selected for the renderer and its queues.
+     */
     VkPhysicalDevice physical_device = VK_NULL_HANDLE;
-    /** Command for setting dynamic vertex input state. */
+    /**
+     * @brief Command for setting dynamic vertex input state.
+     */
     PFN_vkCmdSetVertexInputEXT command_set_vertex_input = nullptr;
-    /** Command for naming Vulkan objects (VK_EXT_debug_utils); null when the extension is unavailable. */
+    /**
+     * @brief Command for naming Vulkan objects (VK_EXT_debug_utils); null when the extension is unavailable.
+     */
     PFN_vkSetDebugUtilsObjectNameEXT set_debug_utils_object_name = nullptr;
-    /** The VMA allocator used for owned Vulkan buffers and images. */
+    /**
+     * @brief The VMA allocator used for owned Vulkan buffers and images.
+     */
     VmaAllocator vma_allocator = VK_NULL_HANDLE;
-    /** The image format of the swap chain. */
+    /**
+     * @brief The image format of the swap chain.
+     */
     VkFormat swap_chain_format = VK_FORMAT_UNDEFINED;
-    /** The size of the swap chain. */
+    /**
+     * @brief The size of the swap chain.
+     */
     VkExtent2D swap_chain_extent{};
-    /** The aspect ratio of the swap chain. */
+    /**
+     * @brief The aspect ratio of the swap chain.
+     */
     float swap_chain_aspect_ratio = 1.0F;
-    /** Callback for allocator. */
+    /**
+     * @brief Callback for allocator.
+     */
     VkAllocationCallbacks* allocation_callbacks = nullptr;
-    // One entry per physical queue, shared by all graphs on the rendering thread.
+    /**
+     * @brief Renderer-owned timelines shared by all graphs on the rendering thread, one per physical queue.
+     */
     Vector<QueueTimelineVK, RendAlloc>* graph_timelines = nullptr;
-    /** Graphics queue family. */
+    /**
+     * @brief Graphics queue family.
+     */
     VkQueue graphics_queue = VK_NULL_HANDLE;
-    /** First compute queue, used by QueueFamilyVK::COMPUTE_1. It may equal graphics_queue when no other queue is available. */
+    /**
+     * @brief First compute queue, used by QueueFamilyVK::COMPUTE_1. It may equal graphics_queue when no other queue is
+     * available.
+     */
     VkQueue compute_queue_1 = VK_NULL_HANDLE;
-    /** Second compute queue, used by QueueFamilyVK::COMPUTE_2. It may equal another queue when no other queue is available. */
+    /**
+     * @brief Second compute queue, used by QueueFamilyVK::COMPUTE_2. It may equal another queue when no other queue is
+     * available.
+     */
     VkQueue compute_queue_2 = VK_NULL_HANDLE;
-    /** The queue family index of graphics_queue. */
+    /**
+     * @brief The queue family index of graphics_queue.
+     */
     uint32_t graphics_queue_family_index = UINT32_MAX;
-    /** The viewport for the final presentation. */
+    /**
+     * @brief The viewport for the final presentation.
+     */
     VkViewport viewport{};
-    /** The scissor for the final presentation. */
+    /**
+     * @brief The scissor for the final presentation.
+     */
     VkRect2D scissor{};
 
-    /** Graphics command pool. */
-    VkCommandPool graphics_command_pool = VK_NULL_HANDLE;
-    /** Compute command pool shared by both compute queues. */
-    VkCommandPool compute_command_pool = VK_NULL_HANDLE;
-    /** Non-owning libktx Vulkan upload context owned by RendererVK. */
+    /**
+     * @brief Graphics pool shared by graph command buffers, GPU jobs and texture uploads.
+     */
+    Ref<CommandPoolVK> graphics_command_pool;
+    /**
+     * @brief Pool shared by both logical compute queues and their command buffers.
+     */
+    Ref<CommandPoolVK> compute_command_pool;
+    /**
+     * @brief Non-owning libktx Vulkan upload context owned by RendererVK.
+     */
     KTXVulkanDeviceInfoVK* ktx_vulkan_device_info = nullptr;
-    /** Descriptor-heap properties reported by the physical device. */
+    /**
+     * @brief Descriptor-heap properties reported by the physical device.
+     */
     VkPhysicalDeviceDescriptorHeapPropertiesEXT desc_heap_properties{
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_HEAP_PROPERTIES_EXT,
     };
-    /** Renderer-owned resource descriptor heap. */
+    /**
+     * @brief Renderer-owned resource descriptor heap.
+     */
     DescHeapIDVK resource_desc_heap_id = UINT32_MAX;
-    /** Renderer-owned sampler descriptor heap. */
+    /**
+     * @brief Renderer-owned sampler descriptor heap.
+     */
     DescHeapIDVK sampler_desc_heap_id = UINT32_MAX;
-    /** Renderer-owned buffer descriptor arena. */
+    /**
+     * @brief Renderer-owned buffer descriptor arena.
+     */
     DescArenaLocationVK buffer_desc_arena{};
-    /** Renderer-owned sampled-image descriptor arena. */
+    /**
+     * @brief Renderer-owned sampled-image descriptor arena.
+     */
     DescArenaLocationVK sampled_image_desc_arena{};
-    /** Number of slots in the sampled-image descriptor arena. */
+    /**
+     * @brief Number of slots in the sampled-image descriptor arena.
+     */
     uint32_t sampled_image_desc_capacity = 0;
-    /** Renderer-owned storage-image descriptor arena. */
+    /**
+     * @brief Renderer-owned storage-image descriptor arena.
+     */
     DescArenaLocationVK storage_image_desc_arena{};
-    /** Renderer-owned sampler descriptor arena. */
+    /**
+     * @brief Renderer-owned sampler descriptor arena.
+     */
     DescArenaLocationVK sampler_desc_arena{};
-    /** Stride used by sampler descriptors. */
+    /**
+     * @brief Stride used by sampler descriptors.
+     */
     VkDeviceSize sampler_desc_stride = 0;
-    /** Non-owning renderer descriptor-heap allocator. */
+    /**
+     * @brief Non-owning renderer descriptor-heap allocator.
+     */
     DescHeapAllocVK* desc_heap_alloc = nullptr;
-    /** Host command for encoding resource descriptors. */
+    /**
+     * @brief Host command for encoding resource descriptors.
+     */
     PFN_vkWriteResourceDescriptorsEXT write_resource_descs = nullptr;
-    /** Host command for encoding sampler descriptors. */
+    /**
+     * @brief Host command for encoding sampler descriptors.
+     */
     PFN_vkWriteSamplerDescriptorsEXT write_sampler_descs = nullptr;
-    /** Command for binding the resource descriptor heap. */
+    /**
+     * @brief Command for binding the resource descriptor heap.
+     */
     PFN_vkCmdBindResourceHeapEXT command_bind_resource_heap = nullptr;
-    /** Command for binding the sampler descriptor heap. */
+    /**
+     * @brief Command for binding the sampler descriptor heap.
+     */
     PFN_vkCmdBindSamplerHeapEXT command_bind_sampler_heap = nullptr;
-    /** Command for uploading descriptor indices and other pipeline push data. */
+    /**
+     * @brief Command for uploading descriptor indices and other pipeline push data.
+     */
     PFN_vkCmdPushDataEXT command_push_data = nullptr;
-    /** Maximum indexed-indirect draws accepted by one Vulkan draw call. */
+    /**
+     * @brief Maximum indexed-indirect draws accepted by one Vulkan draw call.
+     */
     uint32_t max_draw_indirect_count = 1;
-    /** The fence that blocks every render tick. */
-    VkFence in_flight_fence = VK_NULL_HANDLE;
-    /** The current swap chain index. This is useful to trach which frame in
-     * flight it is right now. */
+    /**
+     * @brief Borrowed frame-slot fence signaled by the final graphics submission. Null when unavailable.
+     */
+    const ROFenseVK* in_flight_fence = nullptr;
+    /**
+     * @brief Index of the swap-chain image acquired for presentation.
+     */
     uint32_t current_swap_chain_index = 0;
-    /** The number of images owned by the current swap chain. */
+    /**
+     * @brief The number of images owned by the current swap chain.
+     */
     uint32_t swap_chain_images_count = 0;
-    /** The current frame-in-flight slot (matches `in_flight_fence` slot index). */
+    /**
+     * @brief The current frame-in-flight slot (matches `in_flight_fence` slot index).
+     */
     uint32_t current_frame_slot = 0;
-    /** Frames in flight. */
+    /**
+     * @brief Frames in flight.
+     */
     uint32_t frames_in_flight = 0;
 
-    /** The current number of frames. */
+    /**
+     * @brief The current number of frames.
+     */
     uint64_t current_frame = 0;
-    /** Elapsed renderer update time in seconds. */
+    /**
+     * @brief Elapsed renderer update time in seconds.
+     */
     double time = 0.0;
 
-    /** The queue family indices. */
+    /**
+     * @brief The queue family indices.
+     */
     Set<uint32_t, RendAlloc> queue_family_indices;
 
-    /** Non-owning list of the renderer's enabled plugins, or null when no renderer owns this data. */
+    /**
+     * @brief Non-owning list of the renderer's enabled plugins, or null when no renderer owns this data.
+     */
     Vector<Ref<RendPluginVK>, RendAlloc>* rend_plugins = nullptr;
 
-    /** Function to register a delayed call. */
+    /**
+     * @brief Function to register a delayed call.
+     */
     std::function<void(std::function<void()>&& p_function, uint32_t p_delayed_frames)> register_delayed_call;
 };
-
 
 } // namespace WhiteBirdEngine
 

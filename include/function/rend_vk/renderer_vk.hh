@@ -20,13 +20,10 @@
 #include "core/job/job_buffer_ring_mpsc.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/global_rend_cache.hh"
-#include "function/render/i_rend_graph.hh"
-#include "function/render/i_rend_graph_bindings.hh"
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_defs.hh"
+#include "function/rend_vk/binary_semaphore_vk.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/ktx_vulkan_device_info_vk.hh"
+#include "function/rend_vk/queue_timeline_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_plugin_vk.hh"
@@ -35,9 +32,14 @@
 #include "function/rend_vk/ro_fense_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/rend_vk/ro_image_vk.hh"
-#include "function/render/roc_multislots.hh"
-#include "function/rend_vk/semaphore_vk.hh"
+#include "function/rend_vk/timeline_semaphore_vk.hh"
 #include "function/rend_vk/vma_vk.hh"
+#include "function/render/global_rend_cache.hh"
+#include "function/render/i_rend_graph.hh"
+#include "function/render/i_rend_graph_bindings.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/roc_multislots.hh"
 #include "function/window/i_window.hh"
 #include "utils/defs.hh"
 
@@ -62,11 +64,15 @@ static constexpr std::string_view REND_RES_SWAP_CHAIN = "swap_chain";
 
 /**
  * @class RendererVK
- * @brief Vulkan renderer.
- *
+ * @brief Owns the Vulkan device, queues and frame resources for one window.
+ * Create, use and destroy the renderer on the rendering thread unless a method permits cross-thread calls.
+ * The renderer is neither copyable nor movable. Release graph instances before shutdown.
  */
 class RendererVK final : public IRenderer, public ThisRef<RendererVK> {
 public:
+    /**
+     * @brief Allocator shared by render resources and submission data.
+     */
     using AllocType = RendAlloc;
 
     /**
@@ -75,11 +81,18 @@ public:
     static constexpr uint32_t VULKAN_API_VERSION = VK_API_VERSION_1_4;
 
     /**
-     * @brief The number of jobs that would be runned per frame.
+     * @brief Upper bound on queued jobs processed during one frame.
      */
     static constexpr size_t RUN_MAX_JOBS_PER_FRAME = std::numeric_limits<size_t>::max();
+
+    /**
+     * @brief Capacity of the renderer's deferred callback list.
+     */
     static constexpr size_t MAX_DELAYED_CALLS = WBE_KI_B(5);
 
+    /**
+     * @brief Drain queued work and release GPU resources before destroying the Vulkan device.
+     */
     virtual ~RendererVK() override;
     RendererVK(const RendererVK&) = delete;
     RendererVK(RendererVK&&) = delete;
@@ -87,7 +100,7 @@ public:
     RendererVK& operator=(RendererVK&&) = delete;
 
     /**
-     * @brief Constructor.
+     * @brief Initialize the device, swap chain and rendering resources for the supplied window.
      *
      * @param p_alloc The allocator that the render resources will be
      * allocated on. This will also be the allocator for Vulkan.
@@ -98,12 +111,25 @@ public:
      */
     RendererVK(AllocType* p_alloc, Ref<IWindow> p_window, Ref<JobBufferRingMPSC> p_job_buffer, RendererCapabilities& p_capabilities);
 
+    /**
+     * @brief Report the worker count for the render loop.
+     * @return One worker serializes device submissions.
+     */
     virtual uint32_t get_worker_nums() override {
         return 1;
     }
 
+    /**
+     * @brief Advance renderer time and execute the active graph on the rendering thread.
+     * @param p_delta Elapsed time in seconds.
+     */
     virtual void tick(double p_delta) override;
 
+    /**
+     * @brief Request PNG capture of the next presented frame on the rendering thread.
+     * @param p_path Output path copied by the renderer.
+     * @throws std::runtime_error for an invalid path, unsupported swap chain or pending request.
+     */
     virtual void request_frame_capture(std::string_view p_path) override;
 
     /**
@@ -125,6 +151,10 @@ public:
      */
     virtual void activate_rend_graph(Ref<IRendGraph> p_graph) override;
 
+    /**
+     * @brief Access the cache shared by this renderer's graph instances.
+     * @return A shared reference to the renderer's cache.
+     */
     virtual Ref<GlobalRendCache> get_global_rend_cache() override {
         return rend_cache;
     }
@@ -216,18 +246,10 @@ public:
      * delayed calls will be called together at once.
      *
      * @param p_task The task to be called.
-     * @param p_delayed_frames The number of frames to be delayed.
+     * @param p_delayed_frames Number of frames before the callback becomes due.
+     * @throws std::runtime_error if no callback slot is available.
      */
-    void register_delay_call(std::function<void()>&& p_task, uint32_t p_delayed_frames) {
-        for (auto& delayed_call : delayed_calls) {
-            if (delayed_call.second < 0) {
-                delayed_call.first = std::move(p_task);
-                delayed_call.second = static_cast<int32_t>(p_delayed_frames);
-                return;
-            }
-        }
-        throw std::runtime_error("Failed to register delay call: buffer overflow.");
-    }
+    void register_delay_call(std::function<void()>&& p_task, uint32_t p_delayed_frames);
 
 private:
     Ref<JobBufferRingMPSC> job_buffer;
@@ -276,9 +298,6 @@ private:
     VkViewport viewport{};
     VkRect2D scissor{};
 
-    VkCommandPool graphics_command_pool = VK_NULL_HANDLE;
-    VkCommandPool compute_command_pool = VK_NULL_HANDLE;
-
     Unique<DescHeapAllocVK> desc_heap_alloc;
     Ref<ROCMultislots> swap_chain_image_view_container;
     Ref<ROBufferVK> shader_debug_buffer;
@@ -287,7 +306,7 @@ private:
     std::array<std::pair<std::function<void()>, int32_t>, MAX_DELAYED_CALLS> delayed_calls;
 
     // Per-frame-in-flight binary semaphore signaled by vkAcquireNextImageKHR.
-    Vector<Ref<SemaphoreVK>, AllocType> image_available_semaphores;
+    Vector<Ref<BinarySemaphoreVK>, AllocType> image_available_semaphores;
 
     // The graph tick() executes, retained until another graph is activated or the activation is cleared.
     Ref<RendGraphVK> active_graph;
@@ -386,7 +405,7 @@ private:
     // Every GPU-job batch signals the next value of this timeline semaphore. The compute queues wait on it in batches
     // without a fence, so it is kept until termination rather than replaced per batch, which would destroy it while those
     // waits may be pending.
-    Ref<SemaphoreVK> gpu_job_semaphore;
+    Ref<TimelineSemaphoreVK> gpu_job_semaphore;
     Vector<QueueTimelineVK, RendAlloc> graph_timelines{alloc};
     uint64_t gpu_job_semaphore_value = 0;
 
@@ -406,7 +425,6 @@ private:
     void clean_up_swap_chain();
     void create_command_pools();
     void create_ktx_vulkan_device_info();
-    void create_gpu_job_command_buffer();
     void refresh_swap_chain_image_view_container();
     void create_desc_heap_alloc();
     void create_shader_debug_buffer();

@@ -13,18 +13,21 @@
    limitations under the License.
 */
 #include "core/alloc/stl_alloc.hh"
+#include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_manager.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_sync_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rt_toggle_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "global/global.hh"
 #include "test_global.hh"
 #include "utils/defs.hh"
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <memory>
 #include <stdexcept>
@@ -107,6 +110,59 @@ TEST(WBERTToggleVKTest, StatePersistsUntilChanged) {
     EXPECT_EQ(state.recordings, 3);
 }
 
+TEST(WBERTToggleVKTest, MissingCompilationOrPreparationIsNotASkippedTask) {
+    RendAlloc alloc(WBE_KI_B(64));
+    ToggleProbeState state;
+    RTToggleVK toggle(make_unique<RTToggleProbeVK>(&alloc, state), true);
+    EXPECT_THROW(toggle.get_resource_access(), std::logic_error);
+    toggle.prepare_execution();
+    EXPECT_THROW(toggle.get_resource_access(), std::logic_error);
+}
+
+TEST(WBERTToggleVKTest, RepeatedSelectionRecompilesAndDirectPreparationClearsAccesses) {
+    RendAlloc alloc(WBE_KI_B(64));
+    ToggleProbeState state;
+    RTToggleVK toggle(make_unique<RTToggleProbeVK>(&alloc, state), true);
+    for (size_t frame = 0; frame < 2; ++frame) {
+        toggle.prepare_execution([&](const IRendTaskVK&) {
+            Vector<RGIndexedAccessVK, RendAlloc> accesses(&alloc);
+            accesses.push_back({.resource_index = frame, .scope = {}});
+            return accesses;
+        });
+        const auto* accesses = toggle.get_resource_access();
+        ASSERT_NE(accesses, nullptr);
+        EXPECT_EQ(accesses->at(0).resource_index, frame);
+        toggle.record(VK_NULL_HANDLE, 0.0);
+    }
+    toggle.prepare_execution();
+    EXPECT_THROW(toggle.get_resource_access(), std::logic_error);
+}
+
+TEST(WBERTToggleVKTest, PreparedStateSurvivesChangesUntilRecording) {
+    RendAlloc alloc(WBE_KI_B(64));
+    ToggleProbeState state;
+    RTToggleVK toggle(make_unique<RTToggleProbeVK>(&alloc, state));
+    size_t compilations = 0;
+    const auto compile = [&](const IRendTaskVK&) {
+        ++compilations;
+        return Vector<RGIndexedAccessVK, RendAlloc>(&alloc);
+    };
+    toggle.prepare_execution(compile);
+    EXPECT_EQ(compilations, 0U);
+    toggle.set_enabled(true);
+    EXPECT_EQ(toggle.get_resource_access(), nullptr);
+    toggle.record(VK_NULL_HANDLE, 0.0);
+    EXPECT_EQ(state.recordings, 0);
+
+    toggle.prepare_execution(compile);
+    EXPECT_EQ(compilations, 1U);
+    toggle.set_enabled(false);
+    ASSERT_NE(toggle.get_resource_access(), nullptr);
+    EXPECT_TRUE(toggle.get_resource_access()->empty());
+    toggle.record(VK_NULL_HANDLE, 0.0);
+    EXPECT_EQ(state.recordings, 1);
+}
+
 TEST(WBERTToggleVKTest, StartsInTheConstructedState) {
     RendAlloc alloc(WBE_KI_B(64));
     ToggleProbeState state;
@@ -125,7 +181,7 @@ TEST(WBERTToggleVKTest, DisabledWrapperForwardsSetupAndOwnsChild) {
         Vector<ResAccessVK, RendAlloc> reads(&alloc);
         Vector<ResAccessVK, RendAlloc> writes(&alloc);
         toggle.append_accesses(reads, writes);
-        // Accesses are reported while disabled, so the graph keeps ordering the task.
+        // Accesses are reported while disabled, so the graph can validate every variant.
         EXPECT_EQ(reads.size(), 1U);
         EXPECT_EQ(writes.size(), 1U);
         Map<std::string, Ref<RendResVK>, RendAlloc> resources(&alloc);

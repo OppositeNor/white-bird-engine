@@ -18,10 +18,11 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_registration.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_desc_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rt_conditional_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -34,8 +35,8 @@ namespace WhiteBirdEngine {
  * @class RTTriggeredVK
  * @brief Owns a task and records it while it has remaining enabled frames. Neither copyable nor movable.
  * @details Binding, initialization, queue selection and resource declarations always reach the child.
- * Inactive frames record no child commands; the graph still submits its synchronization and any
- * required layout transitions. Each recording of an enabled frame consumes one remaining frame before
+ * Inactive frames skip the entire submission, including synchronization and layout transitions.
+ * Preparing an enabled child consumes one remaining frame before
  * recording the child, so a request made during recording applies to later recordings. Repeated triggers
  * coalesce into one frame, not a queue.
  *
@@ -45,7 +46,7 @@ namespace WhiteBirdEngine {
  * recording. trigger(), enabled_for(), and get_remaining_frames() are atomic and may also be called from any thread. Every
  * other method follows the render-thread confinement of render tasks.
  */
-class RTTriggeredVK final : public IRendTaskVK {
+class RTTriggeredVK final : public RTConditionalVK {
 public:
     /**
      * @struct Command
@@ -90,6 +91,10 @@ public:
     };
 
     RTTriggeredVK() = delete;
+
+    /**
+     * @brief End any event subscription before releasing the owned child.
+     */
     virtual ~RTTriggeredVK() override = default;
     RTTriggeredVK(const RTTriggeredVK&) = delete;
     RTTriggeredVK(RTTriggeredVK&&) noexcept = delete;
@@ -158,10 +163,14 @@ public:
         return remaining_frames.load(std::memory_order_acquire);
     }
 
+    /**
+     * @brief Consume one available frame and prepare its child, or skip the subtree when no frames remain.
+     * @param p_compile Graph callback forwarded only to the selected path, or empty for direct recording.
+     */
+    virtual void prepare_execution(const ResourceAccessCompiler& p_compile = {}) override;
     virtual QueueFamilyVK queue_family() const override;
     virtual void append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const override;
     virtual void bind_resources(const RendResViewVK& p_resources) override;
-    virtual void record(VkCommandBuffer p_command_buffer, double p_delta) override;
 
 private:
     void apply(const Command& p_command);

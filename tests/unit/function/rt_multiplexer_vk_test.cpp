@@ -14,18 +14,24 @@
 */
 
 #include "core/alloc/stl_alloc.hh"
+#include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_manager.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_sync_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rg_node.hh"
+#include "function/rend_vk/rg_resource_history_vk.hh"
 #include "function/rend_vk/rt_multiplexer_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "global/global.hh"
 #include "test_global.hh"
 #include "utils/defs.hh"
+#include <array>
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <memory>
 #include <stdexcept>
@@ -75,11 +81,10 @@ private:
     QueueFamilyVK family;
 };
 
-Vector<Unique<IRendTaskVK>, RendAlloc> make_branches(
-    RendAlloc& p_alloc, MultiplexerProbeState& p_first, MultiplexerProbeState& p_second) {
+Vector<Unique<IRendTaskVK>, RendAlloc> make_branches(RendAlloc& p_alloc, MultiplexerProbeState& p_first, MultiplexerProbeState& p_second) {
     Vector<Unique<IRendTaskVK>, RendAlloc> branches(&p_alloc);
-    branches.push_back(make_unique<RTMultiplexerProbeVK>(&p_alloc, p_first, "first_output"));
-    branches.push_back(make_unique<RTMultiplexerProbeVK>(&p_alloc, p_second, "second_output"));
+    branches.emplace_back(make_unique<RTMultiplexerProbeVK>(&p_alloc, p_first, "first_output"));
+    branches.emplace_back(make_unique<RTMultiplexerProbeVK>(&p_alloc, p_second, "second_output"));
     return branches;
 }
 
@@ -119,6 +124,45 @@ TEST(WBERTMultiplexerVKTest, RecordsOnlyTheSelectedBranch) {
     record_frames(multiplexer, 3);
     EXPECT_EQ(first.recordings, 2);
     EXPECT_EQ(second.recordings, 3);
+}
+
+TEST(WBERTMultiplexerVKTest, OnlySelectedBranchContributesDependenciesAndRecords) {
+    RendAlloc alloc(WBE_KI_B(64));
+    MultiplexerProbeState first;
+    MultiplexerProbeState second;
+    RGNode node(&alloc);
+    auto multiplexer = make_unique<RTMultiplexerVK>(&alloc, make_branches(alloc, first, second));
+    auto* selector = multiplexer.get();
+    node.rend_task = std::move(multiplexer);
+    size_t compilations = 0;
+    const auto compile = [&](const IRendTaskVK& p_task) {
+        ++compilations;
+        Vector<RGIndexedAccessVK, RendAlloc> accesses(&alloc);
+        Vector<ResAccessVK, RendAlloc> reads(&alloc), writes(&alloc);
+        p_task.append_accesses(reads, writes);
+        const size_t index = writes.at(0).res_id == "first_output" ? 0 : 1;
+        accesses.push_back({.resource_index = index,
+            .scope = {.stage = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, .reads = 0, .writes = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT}});
+        return accesses;
+    };
+    const RGAccessVK read{.stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, .reads = VK_ACCESS_2_SHADER_STORAGE_READ_BIT};
+    for (size_t branch = 0; branch < 2; ++branch) {
+        std::array<RGResourceHistoryVK, 2> history{};
+        node.rend_task->prepare_execution(compile);
+        EXPECT_EQ(compilations, branch + 1);
+        selector->set_branch(1);
+        const auto* accesses = node.rend_task->get_resource_access();
+        ASSERT_NE(accesses, nullptr);
+        const auto& access = accesses->at(0);
+        ASSERT_EQ(access.resource_index, branch);
+        node.rend_task->record(VK_NULL_HANDLE, 0.0);
+        history[access.resource_index].record(0, 1, access.scope);
+        RGQueueWaitsVK waits{};
+        auto barrier = history[0].dependencies(0, read, waits);
+        EXPECT_EQ(barrier.srcStageMask, branch == 0 ? access.scope.stage : 0U);
+        EXPECT_EQ(first.recordings, 1);
+        EXPECT_EQ(second.recordings, branch == 0 ? 0 : 1);
+    }
 }
 
 TEST(WBERTMultiplexerVKTest, StartsOnTheConstructedBranch) {
@@ -170,12 +214,12 @@ TEST(WBERTMultiplexerVKTest, RejectsInvalidBranches) {
     MultiplexerProbeState state;
     EXPECT_THROW(RTMultiplexerVK(Vector<Unique<IRendTaskVK>, RendAlloc>(&alloc)), std::runtime_error);
     Vector<Unique<IRendTaskVK>, RendAlloc> with_null(&alloc);
-    with_null.push_back(make_unique<RTMultiplexerProbeVK>(&alloc, state, "output"));
+    with_null.emplace_back(make_unique<RTMultiplexerProbeVK>(&alloc, state, "output"));
     with_null.emplace_back();
     EXPECT_THROW(RTMultiplexerVK(std::move(with_null)), std::runtime_error);
     Vector<Unique<IRendTaskVK>, RendAlloc> mixed_queues(&alloc);
-    mixed_queues.push_back(make_unique<RTMultiplexerProbeVK>(&alloc, state, "output"));
-    mixed_queues.push_back(make_unique<RTMultiplexerProbeVK>(&alloc, state, "output", QueueFamilyVK::GRAPHICS));
+    mixed_queues.emplace_back(make_unique<RTMultiplexerProbeVK>(&alloc, state, "output"));
+    mixed_queues.emplace_back(make_unique<RTMultiplexerProbeVK>(&alloc, state, "output", QueueFamilyVK::GRAPHICS));
     EXPECT_THROW(RTMultiplexerVK(std::move(mixed_queues)), std::runtime_error);
 }
 
@@ -213,10 +257,10 @@ TEST_F(WBERTMultiplexerVKEventTest, CombinedFactoriesCreateMultiplexersOnTheGive
     MultiplexerProbeState first;
     MultiplexerProbeState second;
     Vector<RendTaskFactoryVK, RendAlloc> factories(&alloc);
-    factories.push_back([&](const RendGraphContextVK&) -> Unique<IRendTaskVK> {
+    factories.emplace_back([&](const RendGraphContextVK&) -> Unique<IRendTaskVK> {
         return make_unique<RTMultiplexerProbeVK>(&alloc, first, "first_output");
     });
-    factories.push_back([&](const RendGraphContextVK&) -> Unique<IRendTaskVK> {
+    factories.emplace_back([&](const RendGraphContextVK&) -> Unique<IRendTaskVK> {
         return make_unique<RTMultiplexerProbeVK>(&alloc, second, "second_output");
     });
     const RendTaskFactoryVK factory = RTMultiplexerVK::combine_factories(factories, "probe.combined", &rend_data, 1);
@@ -236,7 +280,7 @@ TEST_F(WBERTMultiplexerVKEventTest, CombineFactoriesRejectsInvalidInputs) {
     RendContextVK rend_data(&alloc);
     MultiplexerProbeState state;
     Vector<RendTaskFactoryVK, RendAlloc> factories(&alloc);
-    factories.push_back([&](const RendGraphContextVK&) -> Unique<IRendTaskVK> {
+    factories.emplace_back([&](const RendGraphContextVK&) -> Unique<IRendTaskVK> {
         return make_unique<RTMultiplexerProbeVK>(&alloc, state, "output");
     });
     EXPECT_THROW(RTMultiplexerVK::combine_factories(Vector<RendTaskFactoryVK, RendAlloc>(&alloc), "probe.invalid", &rend_data),

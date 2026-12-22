@@ -17,11 +17,11 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_manager.hh"
+#include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/render/rend_defs.hh"
-#include "function/rend_vk/i_rend_task_vk.hh"
 #include <atomic>
 #include <cstdint>
 #include <stdexcept>
@@ -109,13 +109,11 @@ void RTTriggeredVK::bind_resources(const RendResViewVK& p_resources) {
     task->bind_resources(p_resources);
 }
 
-void RTTriggeredVK::record(VkCommandBuffer p_command_buffer, double p_delta) {
+void RTTriggeredVK::prepare_execution(const ResourceAccessCompiler& p_compile) {
     uint32_t frames = remaining_frames.load(std::memory_order_acquire);
     while (frames > 0 && !remaining_frames.compare_exchange_weak(frames, frames - 1, std::memory_order_acq_rel)) {
     }
-    if (frames > 0) {
-        task->record(p_command_buffer, p_delta);
-    }
+    prepare_child(frames > 0 ? task.get() : nullptr, p_compile);
 }
 
 } // namespace WhiteBirdEngine

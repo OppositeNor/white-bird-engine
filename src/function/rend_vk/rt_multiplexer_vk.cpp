@@ -18,11 +18,13 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_manager.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/rend_defs.hh"
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <stdexcept>
@@ -66,10 +68,8 @@ RTMultiplexerVK::RTMultiplexerVK(Vector<Unique<IRendTaskVK>, RendAlloc> p_branch
     });
 }
 
-RendTaskFactoryVK RTMultiplexerVK::combine_factories(Vector<RendTaskFactoryVK, RendAlloc> p_branch_factories,
-    std::string p_event_id,
-    const RendContextVK* p_rend_data,
-    uint32_t p_branch) {
+RendTaskFactoryVK RTMultiplexerVK::combine_factories(
+    Vector<RendTaskFactoryVK, RendAlloc> p_branch_factories, std::string p_event_id, const RendContextVK* p_rend_data, uint32_t p_branch) {
     if (p_branch_factories.empty()) {
         throw std::runtime_error("RTMultiplexerVK: at least one branch factory is required.");
     }
@@ -104,7 +104,8 @@ RendTaskFactoryVK RTMultiplexerVK::combine_factories(Vector<RendTaskFactoryVK, R
 
 void RTMultiplexerVK::set_branch(uint32_t p_branch) {
     if (p_branch >= branches.size()) {
-        throw std::runtime_error(std::format("RTMultiplexerVK: branch {} is out of range for {} branches.", p_branch, branches.size()));
+        throw std::runtime_error(
+            std::format("RTMultiplexerVK: branch {} is out of range for {} branches.", p_branch, branches.size()));
     }
     branch.store(p_branch, std::memory_order_release);
 }
@@ -125,8 +126,8 @@ void RTMultiplexerVK::bind_resources(const RendResViewVK& p_resources) {
     }
 }
 
-void RTMultiplexerVK::record(VkCommandBuffer p_command_buffer, double p_delta) {
-    branches[get_branch()]->record(p_command_buffer, p_delta);
+void RTMultiplexerVK::prepare_execution(const ResourceAccessCompiler& p_compile) {
+    prepare_child(branches[get_branch()].get(), p_compile);
 }
 
 } // namespace WhiteBirdEngine

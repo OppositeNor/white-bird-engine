@@ -17,14 +17,15 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_manager.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_sync_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_task_registry_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rt_triggered_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "global/global.hh"
 #include "rend_task_registry_vk_test_tasks.hh"
 #include "test_global.hh"
@@ -117,6 +118,25 @@ TEST(WBERTTriggeredVKTest, ConsumesOneActivationAndCanBeRearmed) {
     task.trigger();
     task.record(VK_NULL_HANDLE, 4.0);
     EXPECT_EQ(state.recordings, 2);
+}
+
+TEST(WBERTTriggeredVKTest, PreparationConsumesOneFrameAndLeavesNewTriggersPending) {
+    RendAlloc alloc(WBE_KI_B(64));
+    TriggerProbeState state;
+    RTTriggeredVK task(make_unique<RTTriggerProbeVK>(&alloc, state), true);
+    task.prepare_execution([&](const IRendTaskVK&) {
+        return Vector<RGIndexedAccessVK, RendAlloc>(&alloc);
+    });
+    EXPECT_EQ(task.get_remaining_frames(), 0U);
+    task.trigger();
+    ASSERT_NE(task.get_resource_access(), nullptr);
+    EXPECT_NE(task.get_resource_access(), nullptr);
+    task.record(VK_NULL_HANDLE, 0.0);
+    EXPECT_EQ(state.recordings, 1);
+    EXPECT_EQ(task.get_remaining_frames(), 1U);
+    task.record(VK_NULL_HANDLE, 0.0);
+    EXPECT_EQ(state.recordings, 2);
+    EXPECT_EQ(task.get_remaining_frames(), 0U);
 }
 
 TEST(WBERTTriggeredVKTest, ActivationDuringRecordingRemainsPending) {

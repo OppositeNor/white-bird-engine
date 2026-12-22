@@ -17,11 +17,11 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_manager.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -88,10 +88,8 @@ void RTToggleVK::bind_resources(const RendResViewVK& p_resources) {
     task->bind_resources(p_resources);
 }
 
-void RTToggleVK::record(VkCommandBuffer p_command_buffer, double p_delta) {
-    if (is_enabled()) {
-        task->record(p_command_buffer, p_delta);
-    }
+void RTToggleVK::prepare_execution(const ResourceAccessCompiler& p_compile) {
+    prepare_child(is_enabled() ? task.get() : nullptr, p_compile);
 }
 
 } // namespace WhiteBirdEngine

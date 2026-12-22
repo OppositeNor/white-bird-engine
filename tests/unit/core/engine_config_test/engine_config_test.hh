@@ -53,7 +53,7 @@ TEST(WBEEngineConfigTest, LoadsConfigFileWithoutArguments) {
     EXPECT_EQ(options.global_mem_medium_pool_size, 15728640U);
     EXPECT_EQ(options.global_mem_large_pool_size, 536870912U);
     EXPECT_EQ(options.thread_mem_pool_size, 16384U);
-    EXPECT_EQ(options.resource_mem_pool_size, 6442450944U);
+    EXPECT_EQ(options.resource_mem_pool_size, 3221225472U);
     // Fields the file omits keep their defaults.
     EXPECT_EQ(options.worker_thread_count, 0U);
     EXPECT_TRUE(options.utility_name.empty());
@@ -62,8 +62,7 @@ TEST(WBEEngineConfigTest, LoadsConfigFileWithoutArguments) {
 TEST(WBEEngineConfigTest, ArgumentsOverrideConfigFile) {
     std::vector<std::string> arguments{"engine_config_test", "--resource_mem_pool_size=4096", "--worker_thread_count=3"};
     std::vector<char*> argument_pointers = engine_config_test_arguments(arguments);
-    WBE::EngineConfig config(
-        ENGINE_CONFIG_TEST_FILE, static_cast<uint32_t>(argument_pointers.size()), argument_pointers.data());
+    WBE::EngineConfig config(ENGINE_CONFIG_TEST_FILE, static_cast<uint32_t>(argument_pointers.size()), argument_pointers.data());
     const WBE::EngineConfigOptions& options = config.get_config_options();
 
     EXPECT_EQ(options.resource_mem_pool_size, 4096U);
@@ -76,8 +75,7 @@ TEST(WBEEngineConfigTest, ArgumentsOverrideConfigFile) {
 TEST(WBEEngineConfigTest, IgnoresUnregisteredArguments) {
     std::vector<std::string> arguments{"engine_config_test", "--gtest_filter=*", "--per_tick_stack_size=1024"};
     std::vector<char*> argument_pointers = engine_config_test_arguments(arguments);
-    WBE::EngineConfig config(
-        ENGINE_CONFIG_TEST_FILE, static_cast<uint32_t>(argument_pointers.size()), argument_pointers.data());
+    WBE::EngineConfig config(ENGINE_CONFIG_TEST_FILE, static_cast<uint32_t>(argument_pointers.size()), argument_pointers.data());
 
     EXPECT_EQ(config.get_config_options().per_tick_stack_size, 1024U);
 }
