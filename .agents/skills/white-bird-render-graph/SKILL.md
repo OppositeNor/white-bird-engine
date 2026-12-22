@@ -1,11 +1,11 @@
 ---
 name: white-bird-render-graph
-description: Build, extend, and diagnose White Bird Engine's Vulkan render graphs and their Teal recipes. Apply when defining a render graph resource, acquiring or activating a graph instance and writing its bindings, writing or changing a render-graph recipe or feature subgraph module, declaring graph resources, imports, and task edges, adding or registering an IRendTaskVK type and its RTParams struct, using triggers, toggles, imported C++ tasks, or subgraphs, choosing queues, or debugging render-graph synchronization, rebuild diffing, or lifecycle behavior.
+description: Build, extend, and diagnose White Bird Engine's Vulkan render graphs and their Teal recipes. Apply when defining a render graph resource, acquiring or activating a graph instance and writing its bindings, writing or changing a render-graph recipe or feature module, declaring graph resources, imports, and task order, adding or registering an IRendTaskVK type and its RTParams struct, using triggers, toggles, imported C++ tasks, or choosing queues, or debugging render-graph synchronization, rebuild diffing, or lifecycle behavior.
 ---
 
 # White Bird Render Graph
 
-A render graph is a DAG of `IRendTaskVK` nodes connected by resource dependency edges. Applications never build a graph
+A render graph is an ordered sequence of `IRendTaskVK` tasks. Applications never build a graph
 directly: a manifest **definition** (`type = "rend_graph"`) names a Teal **recipe** and its static parameters, and the
 application acquires an **instance** of it with **bindings** that supply runtime resources and native tasks. The graph
 re-runs the recipe for its first build and every rebuild; applications never return or patch descriptors.
@@ -56,8 +56,7 @@ renderer->activate_rend_graph(graph);
 ## Write the recipe
 
 A recipe is a Teal `script` resource under `res/assets/scripts/teal/rend_graphs/` whose `build(context, parameters)`
-declares resource handles with `rend_graph_utils.res`, task handles with `rend_graph_utils.task`, and returns
-`graph.build({ tasks = { ... } })` from `rend_graph_utils.graph`. There is no graph object:
+declares handles with `rend_graph_utils.res` and `rend_graph_utils.task` and adds them to a `graph.Builder`.
 
 ```lua
 local type wbe = require("wbe")
@@ -83,7 +82,9 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
         name = "draw_material_variants",
         bindings = { camera_info = res.import("camera_info") },
     }):color_target(0, res.import("swap_chain"))
-    return graph.build({ tasks = { draw } })
+    local g = graph.new()
+    g:add_task(draw)
+    return g:build()
 end
 
 return exports
@@ -94,14 +95,17 @@ return exports
   descriptor?)`, `res.clamp_to_edge_sampler{}`); imports are `res.import(id)` and `import:member(name)`. The build
   generates ids (`<kind>-<8 hex>`, stable across rebuilds) and emits only what tasks reach; names become Vulkan debug
   names, so name every resource. C++ reaches a declared resource only through
-  `graph.build{ exports = { <name> = resource } }` and `RendGraphVK::acquire_resource(<name>)`.
+  `g:add_export(name, resource)` and `RendGraphVK::acquire_resource(<name>)`.
 - **Typed constructors.** `task.compute()`, `task.draw()`, `task.draw_mesh()`, ... are generated from the task classes
   and type-check their params. Each takes `(params, { name?, bindings?, trigger?, toggle? })` and returns a task handle;
   `name` is the debug name profiles and diagnostics show, and the build generates task ids (`<type>-<8 hex>`).
 - **Explicit bindings.** `bindings` (and `task:bind()`, `:color_target()`, `:depth_target()`) map every name the task's
   shaders and render targets use, imports included; recipe task maps are strict, so an unbound name fails.
-- **Explicit edges.** Order tasks with `graph.chain(resource, { a, b, c })`, `a:connect(b, resource)`,
-  `a:connect_all({ b, c }, resource)`, or `b:inputs_from(a, { local_name = resource })`. Bindings never add edges.
+- Create an independent builder with `local g = graph.new()`. Task construction does not schedule work.
+  `g:add_task(handle)` appends and returns the handle. Insert producers before consumers, replacing explicit connections
+  with insertion order and keeping resource bindings on the tasks. Use `g:add_export(name, resource)` for resources
+  C++ acquires by name. Invalid handles, duplicate tasks or export names, repeated builds and changes to a finalized
+  builder are errors. Finalize once with `return g:build()`.
 - **C++ pieces.** Tasks that need application objects (ImGui, acceleration-structure builds) are supplied with
   `RendGraphRecipeImportsVK::add_task()` by the bindings and referenced with `task.import(id)`, whose `:bind()`
   aliases the identifiers the C++ task uses. Everything else the application owns (buffers, acceleration structures,
@@ -136,9 +140,7 @@ installed by `rend_graph_utils.rend_graph_res`; a missing registrator still fail
 
 ## Core rules
 
-- **Edges are the only ordering.** Each edge carries one resource, and both tasks must access it; stages and accesses are
-  derived from the `RendResUsageVK` usages both report. Every read-write, write-read, and write-write conflict on a resource
-  must be ordered by a chain of edges on that same resource, or construction fails. Read-read pairs do not conflict.
+- **Submission order** determines hazards. Append producers before consumers and pass handles directly to feature helpers.
 - **Tasks report their own accesses** through `append_accesses()`: reflected shader resources (`wbe::desc` access),
   render targets, and fixed-function buffers. Aliases only map task-local ids to graph resources; graphics tasks render to
   `rend_target_colors[<index>]` and `rend_target_depth`. Unused aliases are rejected, and recipe tasks' maps resolve
@@ -154,15 +156,14 @@ installed by `rend_graph_utils.rend_graph_res`; a missing registrator still fail
   `pipeline = { default = ..., foliage = ... }`; a material without `pipeline_variant` is `default`. Draws batch per variant;
   an unmapped variant throws, and the pipelines must share render targets and one material texture contract.
 - **Queues.** Compute tasks default to `GRAPHICS`; set `queue_family = "compute_1"` or `"compute_2"` to run asynchronously.
-  Same-queue edges become pipeline barriers; cross-queue edges use timeline semaphores. Every task on another queue must
-  reach a graphics task.
+  Physical queues share a timeline across executions. The final graphics submission joins all participating queues.
 - **Threading.** Render objects and backend helpers are rendering-thread-confined. Submit cross-thread work through
   `IRenderer::add_job()`; do not add locks.
 - **Descriptors.** The graph binds the renderer-owned descriptor heaps before recording each task; pipeline-run tasks push
   their reflected descriptor indices. Do not reintroduce descriptor sets or pipeline layouts.
 
-Read [references/system-and-usage.md](references/system-and-usage.md) before changing edge validation, synchronization,
-queue behavior, descriptor binding, rebuild diffing, subgraph flattening, registration, or presentation, or when choosing
+Read [references/system-and-usage.md](references/system-and-usage.md) before changing synchronization,
+queue behavior, descriptor binding, rebuild diffing, registration, or presentation, or when choosing
 among the built-in task types.
 
 ## Validate

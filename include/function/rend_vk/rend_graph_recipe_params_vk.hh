@@ -51,7 +51,7 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT
  */
 struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT) RendRecipeResourceVK {
     /**
-     * @brief Graph resource id, which the recipe's tasks, edges, and exports name the resource by. The Teal
+     * @brief Graph resource id, which the recipe's tasks and exports name the resource by. The Teal
      * `rend_graph_utils` library generates it.
      */
     WBE_META(WBE_REFLECT, WBE_REFLECT_REQUIRED)
@@ -81,24 +81,6 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT
      */
     WBE_META(WBE_REFLECT)
     std::optional<RendSamplerParamsVK> sampler;
-};
-
-/**
- * @class RendRecipeEdgeVK
- * @brief A resource dependency edge from a recipe task to a later task; see RendTaskDescVK::connect(). Copyable and
- * movable; strict.
- */
-struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT) RendRecipeEdgeVK {
-    /**
-     * @brief Id of the later task.
-     */
-    WBE_META(WBE_REFLECT, WBE_REFLECT_REQUIRED)
-    std::string to;
-    /**
-     * @brief Graph resource id the edge orders.
-     */
-    WBE_META(WBE_REFLECT, WBE_REFLECT_REQUIRED)
-    std::string resource;
 };
 
 /**
@@ -179,8 +161,7 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT
  * @brief A task of a render graph recipe. Copyable and movable; strict.
  *
  * A task either has a registered `type` and its `params`, or is an import (`import = true`): a task the caller supplies
- * through RendGraphRecipeImportsVK::add_task() under the same id, which the recipe can only `connect`, or is a subgraph
- * (`subgraph`): a nested recipe added with RendGraphDescVK::add_subgraph(), which other tasks connect to by this id, or
+ * through RendGraphRecipeImportsVK::add_task() under the same id, or
  * is a multiplexer (`branches`): an RTMultiplexerVK of the branch tasks, which records the branch its `select` chooses.
  */
 struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT) RendRecipeTaskVK {
@@ -192,12 +173,11 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT
     std::string id;
     /**
      * @brief Debug name of the task, which diagnostics and profiles show (RendTaskDescVK::debug_name); empty shows its id.
-     * A subgraph's names its members.
      */
     WBE_META(WBE_REFLECT)
     std::string name;
     /**
-     * @brief A task type name registered in RendTaskRegistryVK; required unless the task is an import, a subgraph, or a
+     * @brief A task type name registered in RendTaskRegistryVK; required unless the task is an import, or a
      * multiplexer.
      */
     WBE_META(WBE_REFLECT)
@@ -221,11 +201,6 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT
     WBE_META(WBE_REFLECT)
     DataValue aliases;
     /**
-     * @brief Resource dependency edges to later tasks.
-     */
-    WBE_META(WBE_REFLECT)
-    std::vector<RendRecipeEdgeVK> connect;
-    /**
      * @brief Set to make the task event-triggered.
      */
     WBE_META(WBE_REFLECT)
@@ -237,18 +212,7 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT
     WBE_META(WBE_REFLECT)
     std::optional<RendRecipeToggleVK> toggle;
     /**
-     * @brief A nested RendGraphRecipeVK that makes this task a subgraph, which sets no type, params, aliases, or import. Its
-     * trigger and toggle apply to every task of the subgraph.
-     */
-    WBE_META(WBE_REFLECT)
-    DataValue subgraph;
-    /**
-     * @brief Map from each port of the subgraph to the resource it is bound to; see RendGraphDescVK::add_subgraph().
-     */
-    WBE_META(WBE_REFLECT)
-    DataValue ports;
-    /**
-     * @brief The branches that make this task a multiplexer, which sets no type, params, import, or subgraph. The branches
+     * @brief The branches that make this task a multiplexer, which sets no type, params, or import. The branches
      * share the task's aliases and must run on one queue family; its trigger and toggle gate the multiplexer as a whole.
      */
     WBE_META(WBE_REFLECT)
@@ -313,14 +277,7 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT
     WBE_META(WBE_REFLECT)
     std::vector<RendRecipeTaskVK> tasks;
     /**
-     * @brief The ports of a recipe used as a subgraph: resource ids its tasks use for resources of the enclosing graph.
-     * Only a nested recipe sets them.
-     */
-    WBE_META(WBE_REFLECT)
-    std::vector<std::string> ports;
-    /**
-     * @brief Map from export name to the graph resource id it exports; see RendGraphDescVK::add_export(). Only the
-     * outermost recipe exports.
+     * @brief Map from export name to the graph resource id it exports; see RendGraphDescVK::add_export().
      */
     WBE_META(WBE_REFLECT)
     DataValue exports;

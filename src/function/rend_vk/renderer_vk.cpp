@@ -262,13 +262,15 @@ void RendererVK::init(RendererCapabilities& p_capabilities) {
     setup_rend_context();
     // Fence creation needs the device and delayed-destruction callback published by setup_rend_context().
     create_async_objects();
+    rend_context.graph_timelines = &graph_timelines;
+    for (VkQueue queue : {graphics_queue, compute_queue_1, compute_queue_2}) {
+        if (std::ranges::find(graph_timelines, queue, &QueueTimelineVK::queue) == graph_timelines.end()) {
+            graph_timelines.push_back({queue, make_ref<SemaphoreVK>(alloc, &rend_context, false)});
+        }
+    }
     create_desc_heap_alloc();
     create_shader_debug_buffer();
-    // current_frame is a monotonic counter that drives the per-frame timeline
-    // semaphore values. It must be initialized exactly once here, NOT in
-    // setup_rend_context() (which is also re-invoked on swap chain
-    // recreation) — otherwise the timeline value would regress and
-    // re-signal a value already reached, breaking VUID-VkSubmitInfo2-semaphore-03882.
+    // Frame numbering survives swap-chain recreation. Queue timelines advance independently.
     rend_context.current_frame = 1;
     init_swap_chain_image_views();
     refresh_swap_chain_image_view_container();
@@ -307,6 +309,7 @@ void RendererVK::terminate() {
     synchronize_gpu_and_flush_delayed_calls();
     // The in-flight fences and the GPU-job semaphore are released after the synchronization waits on them; their
     // destruction is delayed, so flush again.
+    graph_timelines.clear();
     gpu_job_semaphore = MEM_NULL;
     rend_context.in_flight_fence = VK_NULL_HANDLE;
     in_flight_fences.clear();

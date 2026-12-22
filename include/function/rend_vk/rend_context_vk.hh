@@ -29,6 +29,20 @@
 
 namespace WhiteBirdEngine {
 
+class SemaphoreVK;
+
+struct QueueTimelineVK {
+    VkQueue queue;
+    Ref<SemaphoreVK> semaphore;
+    uint64_t value = 0;
+
+    uint64_t reserve(uint64_t p_count) {
+        const uint64_t base = value;
+        value += p_count;
+        return base;
+    }
+};
+
 class ROBufferVK;
 class ROImageVK;
 class ROImageViewVK;
@@ -181,6 +195,8 @@ public:
     float swap_chain_aspect_ratio = 1.0F;
     /** Callback for allocator. */
     VkAllocationCallbacks* allocation_callbacks = nullptr;
+    // One entry per physical queue, shared by all graphs on the rendering thread.
+    Vector<QueueTimelineVK, RendAlloc>* graph_timelines = nullptr;
     /** Graphics queue family. */
     VkQueue graphics_queue = VK_NULL_HANDLE;
     /** First compute queue, used by QueueFamilyVK::COMPUTE_1. It may equal graphics_queue when no other queue is available. */

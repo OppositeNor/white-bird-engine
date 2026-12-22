@@ -14,7 +14,7 @@
 
 -- The task handles of render-graph recipes, declared in the generated rend_graph_utils.task_types: typed tasks (the
 -- generated constructors, which rend_graph_utils.rend_graph_tasks installs, and custom()), tasks C++ supplies,
--- multiplexers, and subgraphs. Tasks are free-standing descriptions; graph.build() generates their ids.
+-- multiplexers. Tasks are free-standing descriptions; g:build() generates their ids.
 
 local type wbe = require("wbe")
 local type res_types = require("rend_graph_utils.res_types")
@@ -29,13 +29,10 @@ local validate_name = handles.validate_name
 local validate_graph_resource = handles.validate_graph_resource
 local validate_task = handles.validate_task
 local validate_list = handles.validate_list
-local connection_resources = handles.connection_resources
-local append_edge = handles.append_edge
 
 local function new_task(task_handle: Task): Task
     handles.validate_optional_name(task_handle.name)
     task_handle.bindings = task_handle.bindings or {}
-    task_handle.edges = {}
     handles.add_task(task_handle)
 
     function task_handle:bind(binding_name: string, resource_handle: Resource): Task
@@ -45,53 +42,6 @@ local function new_task(task_handle: Task): Task
             error("rend_graph: task-local resource '" .. binding_name .. "' is bound more than once.", 2)
         end
         self.bindings[binding_name] = resource_handle
-        return self
-    end
-
-    local function connect(self: Task, next_task: Task, resources: any): Task
-        validate_task(next_task)
-        for _, resource in ipairs(connection_resources(resources)) do
-            append_edge(self, next_task, resource)
-        end
-        return self
-    end
-    task_handle.connect = connect
-
-    local function connect_all(self: Task, next_tasks: {Task}, resources: any): Task
-        validate_list(next_tasks, "target task", false)
-        for _, next_task in ipairs(next_tasks) do
-            validate_task(next_task)
-        end
-        for _, resource in ipairs(connection_resources(resources)) do
-            for _, next_task in ipairs(next_tasks) do
-                append_edge(self, next_task, resource)
-            end
-        end
-        return self
-    end
-    task_handle.connect_all = connect_all
-
-    function task_handle:inputs_from(producer: Task, resource_bindings: {string:Resource}): Task
-        validate_task(producer)
-        if type(resource_bindings) ~= "table" or next(resource_bindings) == nil then
-            error("rend_graph: input bindings must be a non-empty map of task-local names to resources.", 2)
-        end
-        for local_name, resource in pairs(resource_bindings) do
-            validate_name(local_name, "a task-local resource name")
-            validate_graph_resource(resource)
-            if self.bindings[local_name] ~= nil then
-                error("rend_graph: task-local resource '" .. local_name .. "' is bound more than once.", 2)
-            end
-        end
-        local connected: {Resource:boolean} = {}
-        for _, local_name in ipairs(handles.sorted_keys(resource_bindings)) do
-            local resource = resource_bindings[local_name]
-            self.bindings[local_name] = resource
-            if not connected[resource] then
-                append_edge(producer, self, resource)
-                connected[resource] = true
-            end
-        end
         return self
     end
 
@@ -201,7 +151,7 @@ function task.import(identifier: string): Task
     return new_task({ kind = "import", key = identifier })
 end
 
--- A task that records the selected one of its branches: typed tasks without edges, triggers, or toggles. The branches
+-- A task that records the selected one of its branches: typed tasks without triggers, or toggles. The branches
 -- share the multiplexer's bindings, and must run on one queue family.
 function task.multiplex(desc: task.MultiplexDesc): Task
     validate_list(desc.branches, "branch", false)
@@ -214,8 +164,8 @@ function task.multiplex(desc: task.MultiplexDesc): Task
         if branch.kind ~= "typed" then
             error("rend_graph: multiplexer branch " .. index .. " is not a typed task.", 2)
         end
-        if #branch.edges ~= 0 or branch.trigger ~= nil or branch.toggle ~= nil then
-            error("rend_graph: multiplexer branch " .. index .. " connects, triggers, or toggles; set those on the multiplexer.", 2)
+        if branch.trigger ~= nil or branch.toggle ~= nil then
+            error("rend_graph: multiplexer branch " .. index .. " triggers, or toggles; set those on the multiplexer.", 2)
         end
         branches[index] = branch
     end
@@ -225,25 +175,6 @@ function task.multiplex(desc: task.MultiplexDesc): Task
         branch_tasks = branches,
         select = handles.snapshot(desc.select) as wbe.RendRecipeSelectVK,
         bindings = handles.copy_bindings(desc.bindings),
-        trigger = handles.snapshot(desc.trigger) as wbe.RendRecipeTriggerVK,
-        toggle = handles.snapshot(desc.toggle) as wbe.RendRecipeToggleVK,
-    })
-end
-
--- The tasks of descriptor as one subgraph task, whose ports map each port name its tasks use to a resource of the
--- enclosing graph. Its trigger and toggle gate every member.
-function task.subgraph(desc: task.SubgraphDesc): Task
-    validate_list(desc.tasks, "task", true)
-    local subgraph_tasks: {Task} = {}
-    for index, member in ipairs(desc.tasks) do
-        validate_task(member)
-        subgraph_tasks[index] = member
-    end
-    return new_task({
-        kind = "subgraph",
-        name = desc.name,
-        subgraph_tasks = subgraph_tasks,
-        ports = handles.copy_bindings(desc.ports),
         trigger = handles.snapshot(desc.trigger) as wbe.RendRecipeTriggerVK,
         toggle = handles.snapshot(desc.toggle) as wbe.RendRecipeToggleVK,
     })

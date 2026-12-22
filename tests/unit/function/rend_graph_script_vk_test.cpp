@@ -52,7 +52,6 @@ function exports.build(context)
     for i = 1, context.frames_in_flight do
         tasks[#tasks + 1] = { id = "probe_" .. i, type = "registry_probe", params = { label = context.swap_chain_format } }
     end
-    tasks[1].connect = { { to = "probe_2", resource = "shared" } }
     return {
         resources = { { id = "shared", sampler = { min_filter = "nearest" } } },
         tasks = tasks,
@@ -132,7 +131,7 @@ TEST(WBERendGraphScriptVKTest, RunsBuildAndTheRecipeBuilds) {
         "test_recipe", TEST_RECIPE_SCRIPT, RendGraphScriptVK::make_context(rend_data, RendGraphContextVK{}));
     RendGraphDescVK graph = RendGraphRecipeBuilderVK().build(recipe, RendGraphRecipeImportsVK{}, &rend_data, nullptr);
     ASSERT_EQ(graph.tasks.size(), 2U);
-    EXPECT_EQ(graph.get_task("probe_1").next.size(), 1U);
+    EXPECT_EQ(graph.tasks.front().task_id, "probe_1");
     EXPECT_EQ(graph.samplers.size(), 1U);
 }
 
@@ -220,7 +219,7 @@ local constructors = require("rend_graph_utils.rend_graph_tasks")
 assert(type(constructors.install) == "function")
 local registrations = require("rend_graph_utils.rend_graph_res")
 assert(type(registrations.install) == "function")
-assert(res_types.buffer == nil and task_types.compute == nil and graph_types.build == nil)
+assert(res_types.buffer == nil and task_types.compute == nil and graph_types.new == nil)
 assert(res_types.mesh == nil)
 local res = require("rend_graph_utils.res")
 local task = require("rend_graph_utils.task")
@@ -234,7 +233,9 @@ assert(require("rend_graph_utils.rend_graph_tasks") == constructors)
 assert(res.registered_resource == nil)
 return { build = function()
     local compute = task.compute({ pipeline = res.compute_pipeline("pipeline") }, { name = "compute" })
-    return graph.build({ tasks = { compute } })
+    local g = graph.new()
+    g:add_task(compute)
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -248,7 +249,7 @@ end }
     EXPECT_TRUE(recipe.get_entry("imports").as_list().empty());
 }
 
-TEST_F(WBERendGraphScriptVKResourceTest, CollectsHandleBindingsEdgesAndImageDependencies) {
+TEST_F(WBERendGraphScriptVKResourceTest, CollectsHandleBindingsAndImageDependencies) {
     const DataValue recipe = RendGraphScriptVK::run("handle_resources",
         R"(
 local res = require("rend_graph_utils.res")
@@ -264,8 +265,10 @@ return { build = function()
     local write = task.custom("registry_probe", { label = "write" }, { name = "write", bindings = { scratch = scratch } })
     local read = task.custom("registry_probe", { label = "read" }, { name = "read" })
     read:bind("input", view):bind("sampler", sampler)
-    write:connect(read, view)
-    return graph.build({ tasks = { write, read } })
+    local g = graph.new()
+    g:add_task(write)
+    g:add_task(read)
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -281,8 +284,6 @@ end }
     EXPECT_THROW((void)find_named_resource(recipe, "unused"), std::runtime_error);
     const auto& tasks = recipe.get_entry("tasks").as_list();
     ASSERT_EQ(tasks.size(), 2U);
-    EXPECT_EQ(tasks[0].get_entry("connect").as_list()[0].get_value<std::string>("resource"), view);
-    EXPECT_EQ(tasks[0].get_entry("connect").as_list()[0].get_value<std::string>("to"), named_task_id(recipe, "read"));
     EXPECT_EQ(tasks[0].get_entry("aliases").get_value<std::string>("scratch"), named_id(recipe, "scratch"));
     EXPECT_EQ(tasks[1].get_entry("aliases").get_value<std::string>("input"), view);
     RendAlloc alloc(WBE_KI_B(64));
@@ -317,7 +318,9 @@ return { build = function(context)
     probe:bind("first", res.storage_buffer({ name = "shared", size = 16 }))
     probe:bind("second", res.storage_buffer({ name = "shared", size = 32 }))
     probe:bind("named", res.storage_buffer({ name = "named", size = 64 }))
-    return graph.build({ tasks = tasks })
+    local g = graph.new()
+    for _, handle in ipairs(tasks) do g:add_task(handle) end
+    return g:build()
 end }
 )";
     DataValue context = DataValue::make_map();
@@ -346,56 +349,38 @@ end }
     }
 }
 
-TEST_F(WBERendGraphScriptVKResourceTest, BuildsOnlyTheListedTasksOnce) {
-    const auto build_error = [](std::string_view p_script) {
-        try {
-            (void)RendGraphScriptVK::run("listed_tasks", p_script, DataValue::make_map());
-        } catch (const std::runtime_error& error) {
-            return std::string(error.what());
-        }
-        return std::string();
-    };
-    // An edge to a task outside the build fails.
-    EXPECT_NE(build_error(R"(
-local res = require("rend_graph_utils.res")
-local task = require("rend_graph_utils.task")
-local graph = require("rend_graph_utils.graph")
-return { build = function()
-    local buffer = res.storage_buffer({ size = 16 })
-    local first = task.custom("registry_probe", { label = "first" }, { bindings = { buffer = buffer } })
-    local second = task.custom("registry_probe", { label = "second" }, { bindings = { buffer = buffer } })
-    first:connect(second, buffer)
-    return graph.build({ tasks = { first } })
-end }
-)")
-                  .find("an edge leaves the built tasks"),
-        std::string::npos);
-    // A task listed twice fails.
-    EXPECT_NE(build_error(R"(
-local task = require("rend_graph_utils.task")
-local graph = require("rend_graph_utils.graph")
-return { build = function()
-    local probe = task.custom("registry_probe", { label = "task" })
-    return graph.build({ tasks = { probe, probe } })
-end }
-)")
-                  .find("is listed twice"),
-        std::string::npos);
-    // A task that is not listed is not built, and neither are the resources only it reaches.
-    const DataValue recipe = RendGraphScriptVK::run("unlisted_tasks",
+TEST_F(WBERendGraphScriptVKResourceTest, BuildersAreIndependentAndFinalizeOnce) {
+    const DataValue result = RendGraphScriptVK::run("builder",
         R"(
-local res = require("rend_graph_utils.res")
-local task = require("rend_graph_utils.task")
 local graph = require("rend_graph_utils.graph")
+local task = require("rend_graph_utils.task")
+local res = require("rend_graph_utils.res")
 return { build = function()
-    local listed = task.custom("registry_probe", { label = "listed" })
-    task.custom("registry_probe", { label = "unlisted" }, { bindings = { buffer = res.storage_buffer({ size = 16 }) } })
-    return graph.build({ tasks = { listed } })
+    local g, other = graph.new(), graph.new()
+    local a, b = task.import("a"), task.import("b")
+    local buffer = res.storage_buffer({ size = 16 })
+    assert(g:add_task(b) == b)
+    assert(not pcall(function() g:add_task(b) end))
+    assert(not pcall(function() g:add_task(task.import("b")) end))
+    assert(not pcall(function() g:add_task(buffer) end))
+    assert(not pcall(function() g:add_export("bad", a) end))
+    g:add_task(a)
+    g:add_export("output", buffer)
+    assert(not pcall(function() g:add_export("output", buffer) end))
+    local recipe = g:build()
+    assert(not pcall(function() g:build() end))
+    assert(not pcall(function() g:add_task(task.import("c")) end))
+    assert(not pcall(function() g:add_export("late", buffer) end))
+    other:add_task(a)
+    assert(#other:build().tasks == 1)
+    return recipe
 end }
 )",
         DataValue::make_map());
-    EXPECT_EQ(recipe.get_entry("tasks").as_list().size(), 1U);
-    EXPECT_TRUE(recipe.get_entry("resources").as_list().empty());
+    const auto& tasks = result.get_entry("tasks").as_list();
+    ASSERT_EQ(tasks.size(), 2U);
+    EXPECT_EQ(tasks[0].get_value<std::string>("id"), "b");
+    EXPECT_EQ(tasks[1].get_value<std::string>("id"), "a");
 }
 
 TEST_F(WBERendGraphScriptVKResourceTest, ExportsNameResourcesForCAndRejectDuplicates) {
@@ -406,9 +391,12 @@ local graph = require("rend_graph_utils.graph")
 return { build = function()
     local image = res.image({ name = "output", usage = "image_read_write", format = "r16g16b16a16_sfloat" })
     local unused = res.storage_buffer({ size = 16 })
-    assert(not pcall(function() graph.build({ tasks = {}, exports = { mesh = res.mesh("mesh") } }) end))
-    assert(not pcall(function() graph.build({ tasks = {}, exports = { [""] = unused } }) end))
-    return graph.build({ tasks = {}, exports = { output_image = image, scratch = unused } })
+    local g = graph.new()
+    assert(not pcall(function() g:add_export("mesh", res.mesh("mesh")) end))
+    assert(not pcall(function() g:add_export("", unused) end))
+    g:add_export("output_image", image)
+    g:add_export("scratch", unused)
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -423,62 +411,6 @@ end }
     EXPECT_EQ(graph.exports.find("output_image")->second, named_id(recipe, "output"));
 }
 
-TEST_F(WBERendGraphScriptVKResourceTest, SubgraphsBuildNestedRecipesWithTheirPorts) {
-    const DataValue recipe = RendGraphScriptVK::run("handle_ports",
-        R"(
-local res = require("rend_graph_utils.res")
-local task = require("rend_graph_utils.task")
-local graph = require("rend_graph_utils.graph")
-return { build = function()
-    local target_image = res.storage_image({ name = "target_image", format = "r16g16b16a16_sfloat", extent = { width = 16, height = 8 } })
-    local target = res.image_view(target_image, { name = "target" })
-    local input = res.import("input")
-    local member = input:member("member")
-    assert(not pcall(function() member:member("nested") end))
-    assert(not pcall(function() target:member("member") end))
-    local color = res.port("color")
-    local scratch = res.storage_buffer({ name = "scratch", size = 16 })
-    local draw = task.custom("registry_probe", { label = "draw" }, { name = "draw", bindings = { output = color, scratch = scratch } })
-    local resolve = task.custom("registry_probe", { label = "resolve" }, { bindings = { scratch = scratch } })
-    draw:connect(resolve, scratch)
-    local prepare = task.custom("registry_probe", { label = "prepare" }, { name = "prepare", bindings = { input = input, member = member } })
-    local effect = task.subgraph({
-        name = "effect",
-        tasks = { draw, resolve },
-        ports = { unused = target, color = target },
-        toggle = { event = "effect_toggle", enabled = true },
-    })
-    graph.chain(target, { prepare, effect })
-    return graph.build({ tasks = { prepare, effect } })
-end }
-)",
-        DataValue::make_map());
-    EXPECT_EQ(recipe.get_entry("resources").as_list().size(), 2U);
-    const auto& imports = recipe.get_entry("imports").as_list();
-    ASSERT_EQ(imports.size(), 1U);
-    EXPECT_EQ(imports[0].as_string(), "input");
-    const DataValue& prepare = find_named_task(recipe, "prepare");
-    EXPECT_EQ(prepare.get_entry("aliases").get_value<std::string>("input"), "input");
-    EXPECT_EQ(prepare.get_entry("aliases").get_value<std::string>("member"), "input.member");
-    const DataValue& effect = find_named_task(recipe, "effect");
-    EXPECT_TRUE(is_generated_id(effect.get_value<std::string>("id"), "subgraph"));
-    EXPECT_EQ(prepare.get_entry("connect").as_list()[0].get_value<std::string>("to"), effect.get_value<std::string>("id"));
-    EXPECT_TRUE(effect.get_entry("toggle").get_value<bool>("enabled"));
-    const std::string target = named_id(recipe, "target");
-    EXPECT_EQ(effect.get_entry("ports").get_value<std::string>("color"), target);
-    EXPECT_EQ(effect.get_entry("ports").get_value<std::string>("unused"), target);
-    // The nested recipe declares its own resources and tasks, with ids of its own, and every port, used or not.
-    const auto& nested = effect.get_entry("subgraph");
-    EXPECT_EQ(nested.get_entry("resources").as_list().size(), 1U);
-    EXPECT_TRUE(nested.get_entry("imports").as_list().empty());
-    ASSERT_EQ(nested.get_entry("ports").as_list().size(), 2U);
-    EXPECT_EQ(nested.get_entry("ports").as_list()[0].as_string(), "color");
-    EXPECT_EQ(nested.get_entry("ports").as_list()[1].as_string(), "unused");
-    const DataValue& draw = find_named_task(nested, "draw");
-    EXPECT_EQ(draw.get_entry("aliases").get_value<std::string>("output"), "color");
-    EXPECT_EQ(draw.get_entry("connect").as_list()[0].get_value<std::string>("resource"), named_id(nested, "scratch"));
-}
-
 TEST_F(WBERendGraphScriptVKResourceTest, RejectsCyclicHandleDependencies) {
     EXPECT_THROW((void)RendGraphScriptVK::run("cyclic_handles",
                      R"(
@@ -488,7 +420,9 @@ local graph = require("rend_graph_utils.graph")
 return { build = function()
     local resource = res.storage_buffer({ size = 16 })
     resource.dependencies = { resource }
-    return graph.build({ tasks = { task.custom("registry_probe", nil, { bindings = { input = resource } }) } })
+    local g = graph.new()
+    g:add_task(task.custom("registry_probe", nil, { bindings = { input = resource } }))
+    return g:build()
 end }
 )",
                      DataValue::make_map()),
@@ -506,11 +440,12 @@ return { build = function()
     local first = task.custom("registry_probe", nil, { bindings = { input = shared, again = shared } })
     local second = task.custom("registry_probe", nil)
     local third = task.custom("registry_probe", nil, { bindings = { input = shared } })
-    return {
-        first = graph.build({ tasks = { first } }),
-        second = graph.build({ tasks = { second } }),
-        third = graph.build({ tasks = { third } }),
-    }
+    local function build(handle)
+        local g = graph.new()
+        g:add_task(handle)
+        return g:build()
+    end
+    return { first = build(first), second = build(second), third = build(third) }
 end }
 )",
         DataValue::make_map());
@@ -521,7 +456,7 @@ end }
     EXPECT_EQ(named_id(result.get_entry("first"), "shared"), named_id(result.get_entry("third"), "shared"));
 }
 
-TEST_F(WBERendGraphScriptVKResourceTest, TaskAliasesResolveIndependentlyAndConnectionsLowerHandles) {
+TEST_F(WBERendGraphScriptVKResourceTest, TaskAliasesResolveIndependently) {
     const DataValue recipe = RendGraphScriptVK::run("task_handles",
         R"(
 local res = require("rend_graph_utils.res")
@@ -534,8 +469,10 @@ return { build = function()
     local second = task.custom("registry_probe", nil, { name = "second" })
     assert(first:bind("input", first_resource) == first)
     assert(second:bind("input", second_resource) == second)
-    assert(first:connect(second, first_resource) == first)
-    return graph.build({ tasks = { first, second } })
+    local g = graph.new()
+    g:add_task(first)
+    g:add_task(second)
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -543,9 +480,6 @@ end }
     ASSERT_EQ(tasks.size(), 2U);
     EXPECT_EQ(tasks[0].get_entry("aliases").get_value<std::string>("input"), named_id(recipe, "first_resource"));
     EXPECT_EQ(tasks[1].get_entry("aliases").get_value<std::string>("input"), named_id(recipe, "second_resource"));
-    const auto& edge = tasks[0].get_entry("connect").as_list()[0];
-    EXPECT_EQ(edge.get_value<std::string>("to"), named_task_id(recipe, "second"));
-    EXPECT_EQ(edge.get_value<std::string>("resource"), named_id(recipe, "first_resource"));
     for (const auto& task : tasks) {
         EXPECT_FALSE(task.contains("alias"));
         EXPECT_FALSE(task.contains("bindings"));
@@ -568,7 +502,10 @@ return { build = function()
     local second = task.custom("registry_probe", nil, { bindings = bindings })
     first:bind("extra", extra)
     assert(bindings.extra == nil)
-    return graph.build({ tasks = { first, second } })
+    local g = graph.new()
+    g:add_task(first)
+    g:add_task(second)
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -577,190 +514,17 @@ end }
     EXPECT_FALSE(tasks[1].get_entry("aliases").contains("extra"));
 }
 
-TEST_F(WBERendGraphScriptVKResourceTest, BatchedConnectionsLowerEachResourceAndPreserveSingleResourceCalls) {
-    const DataValue recipe = RendGraphScriptVK::run("batched_connections",
-        R"(
-local res = require("rend_graph_utils.res")
-local task = require("rend_graph_utils.task")
-local graph = require("rend_graph_utils.graph")
-local function compute(key)
-    return task.compute({ pipeline = res.compute_pipeline(key) }, { name = key })
-end
-return { build = function()
-    local color = res.storage_buffer({ name = "color", size = 16 })
-    local depth = res.storage_buffer({ name = "depth", size = 32 })
-    local first = compute("first")
-    local second = compute("second")
-    local third = compute("third")
-    local last = compute("last")
-    local sink = compute("sink")
-    graph.chain({ color, depth }, { first, second, third })
-    assert(third:connect(last, { color, depth }) == third)
-    graph.chain(color, {})
-    graph.chain(depth, { last })
-    last:connect(sink, color)
-    return graph.build({ tasks = { first, second, third, last, sink } })
-end }
-)",
-        DataValue::make_map());
-    const std::string color = named_id(recipe, "color");
-    const std::string depth = named_id(recipe, "depth");
-    const auto& tasks = recipe.get_entry("tasks").as_list();
-    ASSERT_EQ(tasks.size(), 5U);
-    for (size_t i = 0; i < 3; ++i) {
-        const auto& edges = tasks[i].get_entry("connect").as_list();
-        ASSERT_EQ(edges.size(), 2U);
-        EXPECT_EQ(edges[0].get_value<std::string>("to"), tasks[i + 1].get_value<std::string>("id"));
-        EXPECT_EQ(edges[1].get_value<std::string>("to"), tasks[i + 1].get_value<std::string>("id"));
-        EXPECT_EQ(edges[0].get_value<std::string>("resource"), color);
-        EXPECT_EQ(edges[1].get_value<std::string>("resource"), depth);
-    }
-    EXPECT_EQ(tasks[3].get_entry("connect").as_list().size(), 1U);
-    EXPECT_EQ(tasks[3].get_entry("connect").as_list()[0].get_value<std::string>("resource"), color);
-    EXPECT_FALSE(tasks[4].contains("connect"));
-    EXPECT_EQ(recipe.get_entry("resources").as_list().size(), 2U);
-}
-
-TEST_F(WBERendGraphScriptVKResourceTest, ConnectionFanOutLeavesConsumersUnordered) {
-    const DataValue recipe = RendGraphScriptVK::run("connection_fan_out",
-        R"(
-local res = require("rend_graph_utils.res")
-local task = require("rend_graph_utils.task")
-local graph = require("rend_graph_utils.graph")
-local function compute(key)
-    return task.compute({ pipeline = res.compute_pipeline(key) }, { name = key })
-end
-return { build = function()
-    local color = res.storage_buffer({ name = "color", size = 16 })
-    local depth = res.storage_buffer({ name = "depth", size = 32 })
-    local producer = compute("producer")
-    local first = compute("first")
-    local second = compute("second")
-    assert(producer:connect_all({ first, second }, { color, depth }) == producer)
-    return graph.build({ tasks = { producer, first, second } })
-end }
-)",
-        DataValue::make_map());
-    const std::string color = named_id(recipe, "color");
-    const std::string depth = named_id(recipe, "depth");
-    const std::string first = named_task_id(recipe, "first");
-    const std::string second = named_task_id(recipe, "second");
-    const auto& tasks = recipe.get_entry("tasks").as_list();
-    const auto& edges = tasks[0].get_entry("connect").as_list();
-    ASSERT_EQ(edges.size(), 4U);
-    EXPECT_EQ(edges[0].get_value<std::string>("to"), first);
-    EXPECT_EQ(edges[0].get_value<std::string>("resource"), color);
-    EXPECT_EQ(edges[1].get_value<std::string>("to"), second);
-    EXPECT_EQ(edges[1].get_value<std::string>("resource"), color);
-    EXPECT_EQ(edges[2].get_value<std::string>("to"), first);
-    EXPECT_EQ(edges[2].get_value<std::string>("resource"), depth);
-    EXPECT_EQ(edges[3].get_value<std::string>("to"), second);
-    EXPECT_EQ(edges[3].get_value<std::string>("resource"), depth);
-    EXPECT_FALSE(tasks[1].contains("connect"));
-    EXPECT_FALSE(tasks[2].contains("connect"));
-}
-
-TEST_F(WBERendGraphScriptVKResourceTest, InputsFromBindsTaskLocalNamesAndConnectsEachHandleOnce) {
-    const DataValue recipe = RendGraphScriptVK::run("input_connections",
-        R"(
-local res = require("rend_graph_utils.res")
-local task = require("rend_graph_utils.task")
-local graph = require("rend_graph_utils.graph")
-local function compute(key)
-    return task.compute({ pipeline = res.compute_pipeline(key) }, { name = key })
-end
-return { build = function()
-    local color = res.storage_buffer({ name = "color", size = 16 })
-    local normal = res.storage_buffer({ name = "normal", size = 32 })
-    local other = res.storage_buffer({ name = "other", size = 64 })
-    local producer = compute("producer")
-    local first = compute("first")
-    local second = compute("second")
-    assert(first:inputs_from(producer, { normal = normal, albedo = color, albedo_again = color }) == first)
-    second:inputs_from(producer, { albedo = other })
-    return graph.build({ tasks = { producer, first, second } })
-end }
-)",
-        DataValue::make_map());
-    const std::string color = named_id(recipe, "color");
-    const std::string normal = named_id(recipe, "normal");
-    const std::string other = named_id(recipe, "other");
-    const auto& tasks = recipe.get_entry("tasks").as_list();
-    const auto& edges = tasks[0].get_entry("connect").as_list();
-    ASSERT_EQ(edges.size(), 3U);
-    // Each task's inputs connect in the order of their sorted task-local names.
-    EXPECT_EQ(edges[0].get_value<std::string>("to"), named_task_id(recipe, "first"));
-    EXPECT_EQ(edges[0].get_value<std::string>("resource"), color);
-    EXPECT_EQ(edges[1].get_value<std::string>("to"), named_task_id(recipe, "first"));
-    EXPECT_EQ(edges[1].get_value<std::string>("resource"), normal);
-    EXPECT_EQ(edges[2].get_value<std::string>("to"), named_task_id(recipe, "second"));
-    EXPECT_EQ(edges[2].get_value<std::string>("resource"), other);
-    const auto& first_aliases = tasks[1].get_entry("aliases");
-    EXPECT_EQ(first_aliases.get_value<std::string>("albedo"), color);
-    EXPECT_EQ(first_aliases.get_value<std::string>("albedo_again"), color);
-    EXPECT_EQ(first_aliases.get_value<std::string>("normal"), normal);
-    EXPECT_EQ(tasks[2].get_entry("aliases").get_value<std::string>("albedo"), other);
-    EXPECT_FALSE(tasks[1].contains("connect"));
-    EXPECT_FALSE(tasks[2].contains("connect"));
-    EXPECT_FALSE(tasks[1].contains("inputs_from"));
-    EXPECT_FALSE(tasks[0].contains("connect_all"));
-    EXPECT_EQ(recipe.get_entry("resources").as_list().size(), 3U);
-}
-
-TEST_F(WBERendGraphScriptVKResourceTest, ConnectionBatchesValidateBeforeChangingTheTasks) {
-    const DataValue recipe = RendGraphScriptVK::run("connection_batch_validation",
-        R"(
-local res = require("rend_graph_utils.res")
-local task = require("rend_graph_utils.task")
-local graph = require("rend_graph_utils.graph")
-return { build = function()
-    local resource = res.storage_buffer({ size = 16 })
-    local other = res.storage_buffer({ size = 32 })
-    local producer = task.compute({ pipeline = res.compute_pipeline("producer") })
-    local consumer = task.compute_indirect({ pipeline = res.compute_pipeline("consumer"), indirect_buffer = resource })
-    consumer:bind("z_existing", other)
-    local forged = { kind = "typed", edges = {}, bindings = {} }
-    local invalid_calls = {
-        function() producer:connect_all({ consumer, forged }, resource) end,
-        function() producer:connect(consumer, { resource, "invalid" }) end,
-        function() graph.chain({ resource, "invalid" }, { producer, consumer }) end,
-        function() graph.chain(resource, { producer, consumer, forged }) end,
-        function() consumer:inputs_from(forged, { a_input = resource }) end,
-        function() consumer:inputs_from(producer, { a_input = resource, z_existing = other }) end,
-        function() consumer:inputs_from(producer, { a_input = resource, z_invalid = "invalid" }) end,
-        function() producer:connect(consumer, {}) end,
-        function() producer:connect_all({}, resource) end,
-        function() consumer:inputs_from(producer, {}) end,
-        function() producer:connect(consumer, { [1] = resource, [3] = other }) end,
-        function() producer:connect_all({ [1] = consumer, [3] = consumer }, resource) end,
-        function() graph.chain(resource, { [1] = producer, [3] = consumer }) end,
-        function() producer:connect(consumer, { resource, extra = other }) end,
-        function() producer:connect(consumer, { kind = "buffer", dependencies = {} }) end,
-    }
-    for _, call in ipairs(invalid_calls) do
-        local succeeded = pcall(call)
-        assert(not succeeded)
-        assert(#producer.edges == 0)
-        assert(consumer.bindings.a_input == nil)
-        assert(consumer.bindings.z_existing == other)
-    end
-    return graph.build({ tasks = { producer, consumer } })
-end }
-)",
-        DataValue::make_map());
-    const auto& tasks = recipe.get_entry("tasks").as_list();
-    EXPECT_FALSE(tasks[0].contains("connect"));
-    EXPECT_FALSE(tasks[1].contains("connect"));
-    EXPECT_FALSE(tasks[1].get_entry("aliases").contains("a_input"));
-}
-
 TEST_F(WBERendGraphScriptVKResourceTest, RejectsTablesThatAreNotHandles) {
     // A table shaped like a task or resource handle is not one.
     EXPECT_THROW((void)RendGraphScriptVK::run("forged_tasks",
                      R"(
 local graph = require("rend_graph_utils.graph")
 return { build = function()
-    return graph.build({ tasks = { { kind = "typed", ["type"] = "registry_probe", edges = {}, bindings = {} } } })
+    local g = graph.new()
+    g:add_task({ kind = "typed")
+    g:add_task(["type"] = "registry_probe")
+    g:add_task(bindings = {} })
+    return g:build()
 end }
 )",
                      DataValue::make_map()),
@@ -770,7 +534,9 @@ end }
 local task = require("rend_graph_utils.task")
 local graph = require("rend_graph_utils.graph")
 return { build = function()
-    return graph.build({ tasks = { task.custom("registry_probe", nil, { bindings = { input = { kind = "buffer", dependencies = {} } } }) } })
+    local g = graph.new()
+    g:add_task(task.custom("registry_probe", nil, { bindings = { input = { kind = "buffer", dependencies = {} } } }))
+    return g:build()
 end }
 )",
                      DataValue::make_map()),
@@ -787,7 +553,9 @@ return { build = function()
     local resource = res.storage_buffer({ size = 16 })
     local probe = task.custom("registry_probe", nil, { bindings = { input = resource } })
     probe:bind("input", resource)
-    return graph.build({ tasks = { probe } })
+    local g = graph.new()
+    g:add_task(probe)
+    return g:build()
 end }
 )",
                      DataValue::make_map()),
@@ -807,7 +575,9 @@ return {{ build = function()
     local function probe(options)
         return task.custom("registry_probe", nil, options)
     end
-    return graph.build({{ tasks = {{ {} }} }})
+    local g = graph.new()
+    g:add_task({})
+    return g:build()
 end }}
 )",
                 p_body),
@@ -910,8 +680,6 @@ TEST_F(WBERendGraphScriptVKResourceTest, TypedConstructorsLowerResourceParameter
     EXPECT_EQ(recipe.get_entry("imports").as_list()[0].as_string(), "input");
     EXPECT_EQ(recipe.get_entry("resources").as_list().size(), 4U);
     EXPECT_EQ(recipe.get_entry("exports").get_value<std::string>("color"), color);
-    EXPECT_FALSE(tasks[2].contains("connect"));
-    EXPECT_FALSE(tasks[5].contains("connect"));
 }
 
 TEST_F(WBERendGraphScriptVKResourceTest, RegisteredResourcesLowerWithoutGraphResourcesAndSnapshotTheirValues) {
@@ -938,7 +706,9 @@ return { build = function()
     graphics.key = "changed_graphics"
     -- A registered key does not reserve a task-local binding with the same name.
     draw:bind("static_mesh", res.storage_buffer({ name = "buffer", size = 16 }))
-    return graph.build({ tasks = tasks })
+    local g = graph.new()
+    for _, handle in ipairs(tasks) do g:add_task(handle) end
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -955,9 +725,6 @@ end }
     }
     EXPECT_FALSE(tasks[4].get_entry("params").contains("ping_prefix_pipeline"));
     EXPECT_FALSE(tasks[4].get_entry("params").contains("pong_prefix_pipeline"));
-    for (const auto& task : tasks) {
-        EXPECT_FALSE(task.contains("connect"));
-    }
     EXPECT_FALSE(tasks[1].contains("aliases"));
     EXPECT_FALSE(tasks[2].contains("aliases"));
     EXPECT_EQ(tasks[0].get_entry("aliases").get_value<std::string>("static_mesh"), named_id(recipe, "buffer"));
@@ -987,8 +754,16 @@ return { build = function()
     -- Equal registrations of a key merge; a different one fails when both are built.
     local same = task.compute({ pipeline = res.compute_pipeline("compute", { shader = "compute_shader" }) })
     local different = task.compute({ pipeline = res.compute_pipeline("compute", { shader = "other_shader" }) })
-    assert(not pcall(function() graph.build({ tasks = { dispatch, different } }) end))
-    return graph.build({ tasks = { draw, dispatch, other, same } })
+    local invalid = graph.new()
+    invalid:add_task(dispatch)
+    invalid:add_task(different)
+    assert(not pcall(function() invalid:build() end))
+    local g = graph.new()
+    g:add_task(draw)
+    g:add_task(dispatch)
+    g:add_task(other)
+    g:add_task(same)
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -1048,7 +823,9 @@ return { build = function()
     for _, call in ipairs(invalid_calls) do
         assert(not pcall(call))
     end
-    return graph.build({ tasks = { task.compute({ pipeline = compute }, { name = "valid" }) } })
+    local g = graph.new()
+    g:add_task(task.compute({ pipeline = compute }, { name = "valid" }))
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -1071,23 +848,15 @@ return { build = function()
     local producer = task.compute({ pipeline = compute })
     local consumer = task.draw({ pipeline = graphics })
     consumer:bind("valid", buffer)
-    producer:connect(consumer, buffer)
     local bindings = consumer.bindings
-    local edges = producer.edges
     for _, resource in ipairs({ res.mesh("mesh"), compute, graphics }) do
         local invalid_calls = {
             function() task.full_memory_barrier({ resource = resource }) end,
             function() task.compute_sequential({ dispatches = { { pipeline = compute, indirect_buffer = resource } } }) end,
             function() task.compute_sequential({ dispatches = { { pipeline = compute, bindings = { invalid = resource } } } }) end,
             function() task.compute({ pipeline = compute }, { bindings = { invalid = resource } }) end,
-            function() task.subgraph({ tasks = {}, ports = { invalid = resource } }) end,
-            function() graph.build({ tasks = {}, exports = { invalid = resource } }) end,
+            function() graph.new():add_export("invalid", resource) end,
             function() consumer:bind("invalid", resource) end,
-            function() producer:connect(consumer, resource) end,
-            function() producer:connect(consumer, { buffer, resource }) end,
-            function() producer:connect_all({ consumer }, { buffer, resource }) end,
-            function() consumer:inputs_from(producer, { first = buffer, invalid = resource }) end,
-            function() graph.chain({ buffer, resource }, { producer, consumer }) end,
             function() consumer:color_target(0, resource) end,
             function() consumer:depth_target(resource) end,
             function() resource:view() end,
@@ -1101,17 +870,16 @@ return { build = function()
                 binding_count = binding_count + 1
             end
             assert(binding_count == 1)
-            assert(producer.edges == edges and #edges == 1)
         end
     end
-    return graph.build({ tasks = { producer, consumer } })
+    local g = graph.new()
+    g:add_task(producer)
+    g:add_task(consumer)
+    return g:build()
 end }
 )",
         DataValue::make_map());
     ASSERT_EQ(recipe.get_entry("tasks").as_list().size(), 2U);
-    const auto& producer = recipe.get_entry("tasks").as_list()[0];
-    ASSERT_EQ(producer.get_entry("connect").as_list().size(), 1U);
-    EXPECT_EQ(producer.get_entry("connect").as_list()[0].get_value<std::string>("resource"), named_id(recipe, "buffer"));
     const auto& aliases = recipe.get_entry("tasks").as_list()[1].get_entry("aliases").as_map();
     EXPECT_EQ(aliases.size(), 1U);
     EXPECT_TRUE(recipe.get_entry("imports").as_list().empty());
@@ -1130,9 +898,6 @@ return { build = function()
             consumer.bindings = { input = resource }
         end,
         function(producer, consumer, buffer, resource)
-            producer.edges = { { to = consumer, resource = resource } }
-        end,
-        function(producer, consumer, buffer, resource)
             buffer.dependencies = { resource }
             consumer:bind("input", buffer)
         end,
@@ -1145,7 +910,10 @@ return { build = function()
             local producer = task.custom("registry_probe", nil)
             local consumer = task.custom("registry_probe", nil)
             bind(producer, consumer, buffer, resource)
-            assert(not pcall(function() graph.build({ tasks = { producer, consumer } }) end))
+            local g = graph.new()
+            g:add_task(producer)
+            g:add_task(consumer)
+            assert(not pcall(function() g:build() end))
         end
     end
     return {}
@@ -1173,7 +941,10 @@ return { build = function()
     local range = image:view({ name = "image_range", base_mip_level = 1, mip_level_count = 3 })
     local draw = task.draw({ pipeline = res.graphics_pipeline("pipeline") }):color_target(0, view)
     local readback = task.cpu_acquire_image({ image_view = range, event = "readback" })
-    return graph.build({ tasks = { draw, readback } })
+    local g = graph.new()
+    g:add_task(draw)
+    g:add_task(readback)
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -1223,7 +994,11 @@ return { build = function()
     assert(dispatch.bindings.shader_buffer == buffer)
     dispatch.indirect_buffer = other
     dispatch.bindings.shader_buffer = other
-    return graph.build({ tasks = { first, second, sequence } })
+    local g = graph.new()
+    g:add_task(first)
+    g:add_task(second)
+    g:add_task(sequence)
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -1253,7 +1028,10 @@ return { build = function()
     assert(draw:color_target(0, first) == draw)
     assert(draw:depth_target(depth) == draw)
     local other = task.draw({ pipeline = res.graphics_pipeline("pipeline") }):color_target(0, second)
-    return graph.build({ tasks = { draw, other } })
+    local g = graph.new()
+    g:add_task(draw)
+    g:add_task(other)
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -1269,7 +1047,7 @@ local graph = require("rend_graph_utils.graph")
 return { build = function()
     local target = res.import("target")
     task.draw({ pipeline = res.graphics_pipeline("pipeline") }):color_target(0, target):color_target(0, target)
-    return graph.build({ tasks = {} })
+    return graph.new():build()
 end }
 )",
                      DataValue::make_map()),
@@ -1281,7 +1059,7 @@ local task = require("rend_graph_utils.task")
 local graph = require("rend_graph_utils.graph")
 return { build = function()
     task.draw({ pipeline = res.graphics_pipeline("pipeline") }):color_target(-1, res.import("target"))
-    return graph.build({ tasks = {} })
+    return graph.new():build()
 end }
 )",
                      DataValue::make_map()),
@@ -1297,10 +1075,12 @@ local graph = require("rend_graph_utils.graph")
 return { build = function()
     local commands = res.storage_buffer({ name = "commands", size = 64 })
     local input = res.storage_buffer({ name = "input_buffer", size = 64 })
-    return graph.build({ tasks = { task.compute_sequential({ dispatches = {
+    local g = graph.new()
+    g:add_task(task.compute_sequential({ dispatches = {
         { pipeline = res.compute_pipeline("first"), indirect_buffer = commands },
         { pipeline = res.compute_pipeline("second"), bindings = { input = input } },
-    } }) } })
+    } }))
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -1321,8 +1101,10 @@ local res = require("rend_graph_utils.res")
 local task = require("rend_graph_utils.task")
 local graph = require("rend_graph_utils.graph")
 return { build = function()
-    return graph.build({ tasks = { task.compute_sequential({ dispatches = { )") +
-                             dispatch + R"( } }) } })
+    local g = graph.new()
+    g:add_task(task.compute_sequential({ dispatches = { )") +
+                             dispatch + R"( } }))
+    return g:build()
 end }
 )",
                          DataValue::make_map()),
@@ -1338,7 +1120,9 @@ local task = require("rend_graph_utils.task")
 local graph = require("rend_graph_utils.graph")
 return { build = function()
     local buffer = res.storage_buffer({ size = 16 })
-    return graph.build({ tasks = { task.cpu_acquire_image({ image_view = buffer:view(), event = "readback" }) } })
+    local g = graph.new()
+    g:add_task(task.cpu_acquire_image({ image_view = buffer:view(), event = "readback" }))
+    return g:build()
 end }
 )",
                      DataValue::make_map()),
@@ -1459,10 +1243,7 @@ TEST_F(WBERendGraphScriptVKResourceTest, BuildsTheSVO3LeafDeduplicationAsOneSequ
     const DataValue& gather = find_named_task(recipe, "svo_3_gather_leaves");
     EXPECT_EQ(gather.get_value<std::string>("type"), "graphics_draw_mesh");
     EXPECT_EQ(gather.get_entry("aliases").get_value<std::string>("svo_deferred_list"), deferred_list);
-    const std::string deduplicate_id = named_task_id(recipe, "svo_3_deduplicate_leaves");
-    EXPECT_TRUE(std::ranges::any_of(gather.get_entry("connect").as_list(), [&](const DataValue& p_connection) {
-        return p_connection.get_value<std::string>("to") == deduplicate_id && p_connection.get_value<std::string>("resource") == deferred_list;
-    }));
+    EXPECT_EQ(recipe.get_entry("tasks").as_list().back().get_value<std::string>("name"), "svo_3_deduplicate_leaves");
     const DataValue& deduplicate = find_named_task(recipe, "svo_3_deduplicate_leaves");
     EXPECT_EQ(deduplicate.get_value<std::string>("type"), "run_compute_pipelines_sequential");
     // The clamping, the deduplication's preparation, the radix sort's preparation and 5 passes for each of its 4 digits,
@@ -1499,11 +1280,11 @@ local graph = require("rend_graph_utils.graph")
 local sort = require("rend_graph_utils.sort")
 return { build = function()
     local buffers = sort.radix_sort_buffers({ name = "sort", max_element_count = 1000, key_type = "uint2" })
-    return graph.build({ tasks = {
-        sort.radix_sort_task(buffers, { name = "full" }),
-        sort.radix_sort_task(buffers, { name = "key_value", begin_bit = 32 }),
-        sort.radix_sort_key_value_task(buffers, { name = "key_value_task", queue_family = "compute_1" }),
-    } })
+    local g = graph.new()
+    g:add_task(sort.radix_sort_task(buffers, { name = "full" }))
+    g:add_task(sort.radix_sort_task(buffers, { name = "key_value", begin_bit = 32 }))
+    g:add_task(sort.radix_sort_key_value_task(buffers, { name = "key_value_task", queue_family = "compute_1" }))
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -1537,7 +1318,9 @@ local graph = require("rend_graph_utils.graph")
 local sort = require("rend_graph_utils.sort")
 return { build = function()
     local buffers = sort.radix_sort_buffers({ name = "sort", max_element_count = 1000 })
-    return graph.build({ tasks = { sort.radix_sort_task(buffers, { begin_bit = 8, end_bit = 24 }) } })
+    local g = graph.new()
+    g:add_task(sort.radix_sort_task(buffers, { begin_bit = 8, end_bit = 24 }))
+    return g:build()
 end }
 )",
         DataValue::make_map());
@@ -1557,7 +1340,9 @@ local graph = require("rend_graph_utils.graph")
 local sort = require("rend_graph_utils.sort")
 return {{ build = function()
     local buffers = sort.radix_sort_buffers({{ max_element_count = 1000, key_type = "{}" }})
-    return graph.build({{ tasks = {{ sort.radix_sort_task(buffers, {}) }} }})
+    local g = graph.new()
+    g:add_task(sort.radix_sort_task(buffers, {}))
+    return g:build()
 end }}
 )",
             p_key_type,
@@ -1581,7 +1366,9 @@ end }}
 local graph = require("rend_graph_utils.graph")
 local sort = require("rend_graph_utils.sort")
 return {{ build = function()
-    return graph.build({{ tasks = {{ {} }} }})
+    local g = graph.new()
+    g:add_task({})
+    return g:build()
 end }}
 )",
                              call),
@@ -1753,12 +1540,12 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
     };
     // 2 lights x (4 shadow mesh draws + 1 filter), 4 G-buffer mesh draws, indirect lighting multiplexing its debug view,
     // the frame sequence acquisition, ImGui, direct and combine lighting, extract and blur bloom, the bloom acquisition, 2
-    // presents, 2 billboards, and the voxel subgraph.
-    constexpr size_t BASE_TASK_COUNT = 10 + 4 + 1 + 1 + 1 + 2 + 2 + 1 + 2 + 2 + 1;
+    // presents and 2 billboards.
+    constexpr size_t BASE_TASK_COUNT = 26;
     const DataValue mipmap = run(false, false, make_octree());
     const DataValue::List& mipmap_tasks = mipmap.get_entry("tasks").as_list();
-    EXPECT_EQ(mipmap_tasks.size(), BASE_TASK_COUNT);
-    EXPECT_EQ(count_tasks_with(mipmap_tasks, "toggle"), 0U);
+    EXPECT_EQ(mipmap_tasks.size(), BASE_TASK_COUNT + 11);
+    EXPECT_EQ(count_tasks_with(mipmap_tasks, "toggle"), 4U);
     // Indirect lighting is one multiplexer of the lit result and the debug view, which share its aliases.
     const DataValue* indirect_lighting = find_by_name(mipmap_tasks, "run_indirect_lighting");
     ASSERT_NE(indirect_lighting, nullptr);
@@ -1782,57 +1569,33 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
     EXPECT_EQ(acquire_frame_sequence->get_entry("aliases").get_value<std::string>("frame_sequence"),
         named_id(mipmap, "frame_sequence", "image_view"));
     EXPECT_EQ(find_by_name(mipmap_tasks, "acquire_bloom")->get_entry("params").get_value<std::string>("event"), "test.bloom_image");
-    EXPECT_EQ(count_tasks_with(mipmap_tasks, "trigger"), 2U);
-    // The octree subgraph holds its frame-begin barrier, 2 imported C++ clears, 4 construction draws, and 2 gathers and 2
-    // overlays, all toggled, and imports the application's textures and buffers.
-    const DataValue* octree = find_by_name(mipmap_tasks, "voxel");
-    ASSERT_NE(octree, nullptr);
-    const DataValue& octree_recipe = octree->get_entry("subgraph");
-    EXPECT_EQ(octree_recipe.get_entry("tasks").as_list().size(), 11U);
-    EXPECT_EQ(count_tasks_with(octree_recipe.get_entry("tasks").as_list(), "toggle"), 4U);
-    // The static construction draws are triggered; the imported static clear carries its trigger in C++.
-    EXPECT_EQ(count_tasks_with(octree_recipe.get_entry("tasks").as_list(), "trigger"), 2U);
-    const DataValue* octree_build = find_by_name(octree_recipe.get_entry("tasks").as_list(), "run_build_octree");
+    EXPECT_EQ(count_tasks_with(mipmap_tasks, "trigger"), 4U);
+    const DataValue* octree_build = find_by_name(mipmap.get_entry("tasks").as_list(), "run_build_octree");
     ASSERT_NE(octree_build, nullptr);
     EXPECT_EQ(octree_build->get_entry("aliases").get_value<std::string>("octree_static_levels[1]"), "octree_static_levels[1]");
     ASSERT_NE(octree_build, nullptr);
     EXPECT_EQ(octree_build->get_value<std::string>("type"), "graphics_draw_mesh");
-    EXPECT_TRUE(contains_import(octree_recipe, "octree_dynamic"));
-    EXPECT_EQ(octree->get_entry("ports").get_value<std::string>("depth"), named_id(mipmap, "gbuffer_depth", "image_view"));
-    // The pass-published SVO subgraph holds 23 tasks, 7 of them the SVOGI occupancy injection and propagation and the
-    // radiance index reset, injection, sort, reduction, and propagation: the 5 static construction tasks are triggered, and the pre-deferred capture, the
-    // debug view's node search, and the 2 overlays toggled. The pixel sort subgraph holds 6 tasks, and its one toggle gates them all.
+    EXPECT_TRUE(contains_import(mipmap, "octree_dynamic"));
     const DataValue summed_area_table = run(true, true, make_svo());
     const DataValue::List& tasks = summed_area_table.get_entry("tasks").as_list();
-    ASSERT_EQ(tasks.size(), BASE_TASK_COUNT + 1);
-    EXPECT_EQ(count_tasks_with(tasks, "toggle"), 1U);
-    const DataValue* svo = find_by_name(tasks, "voxel");
-    ASSERT_NE(svo, nullptr);
-    const DataValue& svo_recipe = svo->get_entry("subgraph");
-    const DataValue::List& svo_tasks = svo_recipe.get_entry("tasks").as_list();
-    EXPECT_EQ(svo_tasks.size(), 23U);
-    EXPECT_EQ(count_tasks_with(svo_tasks, "toggle"), 4U);
-    EXPECT_EQ(count_tasks_with(svo_tasks, "trigger"), 5U);
-    EXPECT_TRUE(contains_import(svo_recipe, "svo_node_buffer"));
+    ASSERT_EQ(tasks.size(), BASE_TASK_COUNT + 23 + 6);
+    EXPECT_EQ(count_tasks_with(tasks, "toggle"), 10U);
+    EXPECT_EQ(count_tasks_with(tasks, "trigger"), 7U);
+    EXPECT_TRUE(contains_import(summed_area_table, "svo_node_buffer"));
     // The SVO declares its 4 construction, 4 SVOGI, and 1 debug node list scratch buffers with the sizes it is given, the
     // radiance sort's 4 buffers, whose keys are the radiance index buffer, and the radiance scan's 2 buffers.
-    const DataValue::List& svo_resources = svo_recipe.get_entry("resources").as_list();
-    EXPECT_EQ(svo_resources.size(), 15U);
+    const DataValue::List& svo_resources = summed_area_table.get_entry("resources").as_list();
     const DataValue* node_list = find_by_name(svo_resources, "svo_debug_draw_node_list");
-    const std::string occupancy = named_id(svo_recipe, "svogi_occupancy_buffer");
-    const std::string tree_draw_id = named_task_id(svo_recipe, "run_svo_debug_draw");
     ASSERT_NE(node_list, nullptr);
     EXPECT_EQ(node_list->get_entry("buffer").get_value<int64_t>("size"), 256);
     // The tree draw multiplexes every style and coloring, and follows the occupancy propagation it may read.
-    const DataValue* tree_draw = find_by_name(svo_tasks, "run_svo_debug_draw");
+    const DataValue* tree_draw = find_by_name(tasks, "run_svo_debug_draw");
     ASSERT_NE(tree_draw, nullptr);
     EXPECT_EQ(tree_draw->get_entry("branches").as_list().size(), 6U);
     EXPECT_EQ(tree_draw->get_entry("select").get_value<std::string>("event"), "test.voxel_debug_view.tree_draw");
-    const DataValue* propagation = find_by_name(svo_tasks, "propagate_svogi_occupancy");
+    const DataValue* propagation = find_by_name(tasks, "propagate_svogi_occupancy");
     ASSERT_NE(propagation, nullptr);
-    EXPECT_TRUE(std::ranges::any_of(propagation->get_entry("connect").as_list(), [&](const DataValue& p_connection) {
-        return p_connection.get_value<std::string>("to") == tree_draw_id && p_connection.get_value<std::string>("resource") == occupancy;
-    }));
+    EXPECT_LT(propagation, tree_draw);
     const DataValue* deferred_list = find_by_name(svo_resources, "svo_deferred_list_ping");
     ASSERT_NE(deferred_list, nullptr);
     EXPECT_EQ(deferred_list->get_entry("buffer").get_value<int64_t>("size"), 516);
@@ -1842,66 +1605,46 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
     const DataValue* radiance_staged = find_by_name(svo_resources, "svogi_radiance_staged_buffer");
     ASSERT_NE(radiance_staged, nullptr);
     EXPECT_EQ(radiance_staged->get_entry("buffer").get_value<int64_t>("size"), 4096);
-    // The radiance injection binds the reflective-shadow-map slots of the enclosing graph through ports of their names;
     // slots past the light count reuse light zero.
-    const DataValue* radiance_injection = find_by_name(svo_tasks, "inject_svogi_radiance");
+    const DataValue* radiance_injection = find_by_name(tasks, "inject_svogi_radiance");
     ASSERT_NE(radiance_injection, nullptr);
     const DataValue& radiance_aliases = radiance_injection->get_entry("aliases");
-    EXPECT_EQ(radiance_aliases.get_value<std::string>("shadowmap_color[1]"), "shadowmap_color[1]");
-    const std::string radiance_index = named_id(svo_recipe, "svogi_radiance_sort.keys");
+    const std::string radiance_index = named_id(summed_area_table, "svogi_radiance_sort.keys");
     EXPECT_EQ(radiance_aliases.get_value<std::string>("index_buffer"), radiance_index);
     // The radiance index buffer holds the (key, entry) pairs the 528-byte size has room for after its header.
     const DataValue* radiance_index_buffer = find_by_name(svo_resources, "svogi_radiance_sort.keys");
     ASSERT_NE(radiance_index_buffer, nullptr);
     EXPECT_EQ(radiance_index_buffer->get_entry("buffer").get_value<int64_t>("size"), 528);
     // The radiance sort follows the injection on the index buffer.
-    const DataValue* radiance_sort = find_by_name(svo_tasks, "sort_svogi_radiance");
+    const DataValue* radiance_sort = find_by_name(tasks, "sort_svogi_radiance");
     ASSERT_NE(radiance_sort, nullptr);
-    const std::string radiance_sort_id = named_task_id(svo_recipe, "sort_svogi_radiance");
-    EXPECT_TRUE(std::ranges::any_of(radiance_injection->get_entry("connect").as_list(), [&](const DataValue& p_connection) {
-        return p_connection.get_value<std::string>("to") == radiance_sort_id &&
-               p_connection.get_value<std::string>("resource") == radiance_index;
-    }));
-    // The reduction follows the sort on the index buffer, the radiance propagation follows the reduction on the reduced
-    // radiance, and the tree draw, whose radiance view reads it, follows the propagation.
-    const auto connects = [&](const DataValue& p_task, const std::string& p_to, const std::string& p_resource) {
-        return std::ranges::any_of(p_task.get_entry("connect").as_list(), [&](const DataValue& p_connection) {
-            return p_connection.get_value<std::string>("to") == p_to && p_connection.get_value<std::string>("resource") == p_resource;
-        });
-    };
-    const std::string radiance_reduction_id = named_task_id(svo_recipe, "reduce_svogi_radiance");
-    const std::string radiance_propagation_id = named_task_id(svo_recipe, "propagate_svogi_radiance");
-    const std::string reduced_radiance = named_id(svo_recipe, "svo_reduced_radiance_buffer");
-    EXPECT_TRUE(connects(*radiance_sort, radiance_reduction_id, radiance_index));
-    const DataValue* radiance_reduction = find_by_name(svo_tasks, "reduce_svogi_radiance");
-    ASSERT_NE(radiance_reduction, nullptr);
-    EXPECT_TRUE(connects(*radiance_reduction, radiance_propagation_id, reduced_radiance));
-    const DataValue* radiance_propagation = find_by_name(svo_tasks, "propagate_svogi_radiance");
-    ASSERT_NE(radiance_propagation, nullptr);
-    EXPECT_TRUE(connects(*radiance_propagation, tree_draw_id, reduced_radiance));
+    const auto* reduction = find_by_name(tasks, "reduce_svogi_radiance");
+    const auto* propagation_pass = find_by_name(tasks, "propagate_svogi_radiance");
+    ASSERT_NE(reduction, nullptr);
+    ASSERT_NE(propagation_pass, nullptr);
+    EXPECT_LT(radiance_injection, radiance_sort);
+    EXPECT_LT(radiance_sort, reduction);
+    EXPECT_LT(reduction, propagation_pass);
+    EXPECT_LT(propagation_pass, tree_draw);
     EXPECT_NE(find_by_name(svo_resources, "svogi_radiance_scan.sections"), nullptr);
-    EXPECT_EQ(svo->get_entry("ports").get_value<std::string>("shadowmap_color[1]"),
+    EXPECT_EQ(radiance_aliases.get_value<std::string>("shadowmap_color[1]"),
         named_id(summed_area_table, "shadowmap_color_1", "image_view"));
     // Only mip level zero of the moments is loaded, so the mip-chain slot binds the base moments view.
-    EXPECT_EQ(svo->get_entry("ports").get_value<std::string>("shadow_moments_sampled[3]"),
+    EXPECT_EQ(radiance_aliases.get_value<std::string>("shadow_moments_sampled[3]"),
         named_id(summed_area_table, "shadow_moments_0", "image_view"));
-    EXPECT_EQ(svo->get_entry("ports").get_value<std::string>("shadow_sampler"), named_id(summed_area_table, "shadow_sampler"));
-    // The subgraph follows every light's last shadow pass on the reflective shadow maps it reads.
+    EXPECT_EQ(radiance_aliases.get_value<std::string>("shadow_sampler"), named_id(summed_area_table, "shadow_sampler"));
     const DataValue* dynamic_shadow = find_by_name(tasks, "dynamic_shadow_second_1");
     ASSERT_NE(dynamic_shadow, nullptr);
-    const std::string shadowmap_color = named_id(summed_area_table, "shadowmap_color_1", "image_view");
-    EXPECT_TRUE(std::ranges::any_of(dynamic_shadow->get_entry("connect").as_list(), [&](const DataValue& p_connection) {
-        return p_connection.get_value<std::string>("to") == svo->get_value<std::string>("id") &&
-               p_connection.get_value<std::string>("resource") == shadowmap_color;
-    }));
-    const DataValue* pixel_sort = find_by_name(tasks, "post_processing");
-    ASSERT_NE(pixel_sort, nullptr);
-    EXPECT_TRUE(pixel_sort->contains("toggle"));
-    const DataValue& pixel_sort_recipe = pixel_sort->get_entry("subgraph");
-    EXPECT_EQ(pixel_sort_recipe.get_entry("tasks").as_list().size(), 6U);
-    EXPECT_EQ(count_tasks_with(pixel_sort_recipe.get_entry("tasks").as_list(), "toggle"), 0U);
-    EXPECT_TRUE(contains_import(pixel_sort_recipe, "pixel_sort_contrast"));
-    EXPECT_EQ(pixel_sort->get_entry("ports").get_value<std::string>("color"), named_id(summed_area_table, "result_image", "image_view"));
+    EXPECT_LT(dynamic_shadow, radiance_injection);
+    const auto* copy = find_by_name(tasks, "copy_pixel_sort_source");
+    const auto* write = find_by_name(tasks, "write_sorted_pixels");
+    ASSERT_NE(copy, nullptr);
+    ASSERT_NE(write, nullptr);
+    EXPECT_LT(copy, write);
+    EXPECT_TRUE(copy->contains("toggle"));
+    EXPECT_TRUE(write->contains("toggle"));
+    EXPECT_TRUE(contains_import(summed_area_table, "pixel_sort_contrast"));
+    EXPECT_EQ(copy->get_entry("aliases").get_value<std::string>("pixel_sort_input"), named_id(summed_area_table, "result_image", "image_view"));
 }
 
 } // namespace WhiteBirdEngine

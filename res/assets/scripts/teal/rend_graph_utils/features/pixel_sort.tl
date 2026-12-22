@@ -38,7 +38,7 @@ local UINT32_MAX = 4294967295
 
 local record pixel_sort
     record Target
-        -- The color image view sorted in place, bound to the subgraph's `color` port; it must be sampled
+        -- The color image view sorted in place; it must be sampled
         -- and storage.
         color_view: res.Resource
         -- The width of the color image.
@@ -48,9 +48,7 @@ local record pixel_sort
     end
 end
 
--- The effect as a subgraph task named name, which sorts the target's color view in place through its `color` port. The
--- params' toggle gates all of its tasks.
-function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, target: pixel_sort.Target): task.Task
+function pixel_sort.add_tasks(g: graph.Builder, params: wbe.PixelSortRecipeParams, target: pixel_sort.Target)
     local direction = graph.enum_name(params.direction)
     local vertical = direction == "VERTICAL"
     if not vertical and direction ~= "HORIZONTAL" then
@@ -82,7 +80,7 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
     local tile_group_count_y = ceil_div(height, PIXEL_SORT_TILE_SIZE)
     local column_group_count = ceil_div(line_count, PIXEL_SORT_COLUMN_WORKGROUP_SIZE)
 
-    local color = res.port("color")
+    local color = target.color_view
     local contrast = res.import(params.contrast_import)
     local extent: wbe.RendExtent2DParamsVK = { width = width, height = height }
     local source = res.storage_image({ name = "pixel_sort_source", format = params.color_format, extent = extent })
@@ -106,13 +104,18 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
     local register_keys_pipeline = res.compute_pipeline_of("register_pixel_sort_keys" .. direction_suffix)
     local write_pixels_pipeline = res.compute_pipeline_of("write_sorted_pixels" .. direction_suffix)
 
-    local copy_source = task.compute({
+    local function add_pass(pass: task.Task)
+        pass.toggle = { event = params.toggle_event, enabled = params.enabled }
+        g:add_task(pass)
+    end
+
+    add_pass(task.compute({
         pipeline = copy_source_pipeline,
         group_count_x = tile_group_count_x,
         group_count_y = tile_group_count_y,
         queue_family = params.queue_family,
-    }, { name = "copy_pixel_sort_source", bindings = { pixel_sort_input = color, pixel_sort_source = source } })
-    local count_mask = task.compute({
+    }, { name = "copy_pixel_sort_source", bindings = { pixel_sort_input = color, pixel_sort_source = source } }))
+    add_pass(task.compute({
         pipeline = count_mask_pipeline,
         group_count_x = column_group_count,
         group_count_y = 1,
@@ -121,15 +124,15 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
         pixel_sort_source = source,
         pixel_sort_contrast = contrast,
         pixel_sort_column_offsets = column_offsets,
-    } })
+    } }))
     -- The prefix sums run in a single workgroup.
-    local prefix_sum = task.compute({
+    add_pass(task.compute({
         pipeline = prefix_sum_pipeline,
         group_count_x = 1,
         group_count_y = 1,
         queue_family = params.queue_family,
-    }, { name = "prefix_sum_pixel_sort_columns", bindings = { pixel_sort_column_offsets = column_offsets } })
-    local register_keys = task.compute({
+    }, { name = "prefix_sum_pixel_sort_columns", bindings = { pixel_sort_column_offsets = column_offsets } }))
+    add_pass(task.compute({
         pipeline = register_keys_pipeline,
         group_count_x = column_group_count,
         group_count_y = 1,
@@ -140,10 +143,10 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
         pixel_sort_column_offsets = column_offsets,
         pixel_sort_keys = sort_buffers.keys,
         pixel_sort_mask = mask,
-    } })
+    } }))
 
-    local radix_sort = sort.radix_sort_task(sort_buffers, { name = "pixel_sort_radix_sort", queue_family = params.queue_family })
-    local write_pixels = task.compute({
+    add_pass(sort.radix_sort_task(sort_buffers, { name = "pixel_sort_radix_sort", queue_family = params.queue_family }))
+    add_pass(task.compute({
         pipeline = write_pixels_pipeline,
         group_count_x = tile_group_count_x,
         group_count_y = tile_group_count_y,
@@ -155,19 +158,7 @@ function pixel_sort.subgraph(name: string, params: wbe.PixelSortRecipeParams, ta
         pixel_sort_contrast = contrast,
         pixel_sort_column_offsets = column_offsets,
         pixel_sort_destination = color,
-    } })
-
-    graph.chain(color, { copy_source, write_pixels })
-    graph.chain(source, { copy_source, count_mask, register_keys, write_pixels })
-    graph.chain(column_offsets, { count_mask, prefix_sum, register_keys, write_pixels })
-    graph.chain(mask, { register_keys, write_pixels })
-    graph.chain(sort_buffers.keys, { register_keys, radix_sort, write_pixels })
-    return task.subgraph({
-        name = name,
-        tasks = { copy_source, count_mask, prefix_sum, register_keys, radix_sort, write_pixels },
-        ports = { color = target.color_view },
-        toggle = { event = params.toggle_event, enabled = params.enabled },
-    })
+    } }))
 end
 
 return pixel_sort

@@ -215,8 +215,7 @@ Keep them that way: don't call real Vulkan entry points that need a device from 
 runs headless. Behavior that truly needs a device or window belongs in a rendering executable
 (see [Rendering executables](#rendering-executables)).
 
-Render graph tests should cover the DAG rules from `AGENTS.md`: missing edges between conflicting accesses must make
-graph construction throw, and cycles must be rejected. Rebuild changes need diff coverage
+Test insertion order, resource hazards, shared queues, timeline waits and frame completion headlessly. Rebuild changes need diff coverage
 (`rend_graph_resource_diff_vk_test.cpp`): which resources are kept, recreated, or replaced.
 
 ### Scripts, recipes, and Teal
@@ -227,7 +226,7 @@ the Teal diagnostic. Runtime behavior is unit-tested:
 
 - `tests/unit/function/rend_graph_script_vk_test.cpp`: runs the test-only `tests.teal_recipe` and the shipped recipes
   (`rend_graphs.pixel_sorting`, `rend_graphs.deferred` with its features) and checks the resulting tables.
-- `rend_graph_recipe_builder_vk_test.cpp`: imports, tasks, subgraphs, triggers, and toggles.
+- `rend_graph_recipe_builder_vk_test.cpp`: imports, tasks, triggers, and toggles.
 - `rend_task_registry_vk_test.cpp` / `rend_task_registry_vk_builtin_test.cpp`: registration, params, push constants.
 - `teal_declarations_test.cpp`: the generated declarations, read through `WBE_TEAL_DECLARATIONS_DIR`.
 - `rt_triggered_vk_test.cpp`, `rt_toggle_vk_test.cpp`, and `tests/unit/core/script_test/` (`WBESBLuaTest`,

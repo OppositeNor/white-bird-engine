@@ -23,14 +23,15 @@ local svo_3 = require("rend_graph_utils.svo_3")
 local exports = {}
 
 function exports.build(): wbe.RendGraphRecipeVK
-    local deduplication = svo_3.leaf_deduplication({
+    local g = graph.new()
+    svo_3.leaf_deduplication(g, {
         svo_info = res.import("svo_info"),
         mesh = res.mesh("static_mesh"),
         max_depth = 6,
         max_leaf_count = 100000,
         queue_family = "compute_1",
     })
-    return graph.build({ tasks = deduplication.tasks })
+    return g:build()
 end
 
 return exports

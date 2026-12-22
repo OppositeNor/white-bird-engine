@@ -98,7 +98,7 @@ struct ResAccessVK {
  * @brief Vulkan render task. A IRendTaskVK records work into a single
  * Vulkan command buffer per frame; the owning RendGraphVK schedules it
  * onto a queue family chosen by `queue_family()` and synchronises it with
- * other tasks through the graph's resource dependency edges.
+ * other tasks according to their reported resource accesses.
  */
 struct IRendTaskVK : public IRendTask {
     IRendTaskVK() = default;
@@ -111,7 +111,7 @@ struct IRendTaskVK : public IRendTask {
     /**
      * @brief The queue family this task should run on. The render graph uses
      * this to select the command pool and queue, and to decide whether a
-     * resource edge becomes a pipeline barrier or a timeline semaphore.
+     * resource hazard requires a pipeline barrier or a timeline semaphore.
      *
      * @return The queue family index.
      */

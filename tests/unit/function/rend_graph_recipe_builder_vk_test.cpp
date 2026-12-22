@@ -93,7 +93,7 @@ protected:
 
 } // namespace
 
-TEST_F(WBERendGraphRecipeBuilderVKTest, BuildsImportsResourcesTasksAliasesAndEdges) {
+TEST_F(WBERendGraphRecipeBuilderVKTest, BuildsImportsResourcesTasksAliasesInOrder) {
     RendGraphRecipeImportsVK imports;
     imports.add("camera", camera);
     const RendGraphDescVK graph = builder.build(ParserJSON::read(R"({
@@ -106,7 +106,7 @@ TEST_F(WBERendGraphRecipeBuilderVKTest, BuildsImportsResourcesTasksAliasesAndEdg
         ],
         "tasks": [
             {"id": "first", "type": "registry_probe", "params": {"label": "a"},
-             "aliases": {"input": "camera"}, "connect": [{"to": "second", "resource": "color"}]},
+             "aliases": {"input": "camera"}},
             {"id": "second", "type": "registry_preparing_probe", "params": {"label": "b"}}
         ]
     })"),
@@ -133,9 +133,6 @@ TEST_F(WBERendGraphRecipeBuilderVKTest, BuildsImportsResourcesTasksAliasesAndEdg
     RendGraphDescVK mutable_graph = graph;
     const RendTaskDescVK& first = mutable_graph.get_task("first");
     EXPECT_EQ(first.resource_map.resolve("input"), "camera");
-    ASSERT_EQ(first.next.size(), 1U);
-    EXPECT_EQ(first.next[0].next_task_id, "second");
-    EXPECT_EQ(first.next[0].res_id, "color");
     // The second task's prepare_graph() hook ran: it declared and aliased its buffer.
     EXPECT_EQ(mutable_graph.get_task("second").resource_map.resolve(RTRegistryPreparingProbeVK::INPUT_ID), "b.prepared");
     EXPECT_TRUE(graph.contains_resource("b.prepared"));
@@ -176,12 +173,6 @@ TEST_F(WBERendGraphRecipeBuilderVKTest, RejectsMalformedTasksWithTheirLocation) 
                   &rend_data)
                   .find("tasks[1] 'a' repeats"),
         std::string::npos);
-    EXPECT_NE(build_error(builder,
-                  R"({"tasks": [{"id": "a", "type": "registry_probe", "params": {"label": "x"}, "connect": [{"to": "b", "resource": "r"}]}]})",
-                  imports,
-                  &rend_data)
-                  .find("tasks[0] 'a' connect[0] targets the unknown task 'b'"),
-        std::string::npos);
     EXPECT_NE(build_error(builder, R"({"tasks": [{"id": "a", "type": "registry_probe", "params": {"label": "x"}, "aliases": {"input": 3}}]})", imports, &rend_data)
                   .find("tasks[0] 'a' alias 'input'"),
         std::string::npos);
@@ -202,14 +193,14 @@ RendTaskDescVK make_supplied_task(RendAlloc* p_alloc, std::string_view p_task_id
 
 } // namespace
 
-TEST_F(WBERendGraphRecipeBuilderVKTest, ImportsSuppliedTasksAndConnectsThem) {
+TEST_F(WBERendGraphRecipeBuilderVKTest, ImportsSuppliedTasksInOrder) {
     RendGraphRecipeImportsVK imports;
     imports.add("camera", camera).add_task(make_supplied_task(&alloc, "overlay"));
     const RendGraphDescVK graph = builder.build(ParserJSON::read(R"({
         "imports": ["camera"],
         "tasks": [
-            {"id": "draw", "type": "registry_probe", "params": {"label": "a"}, "connect": [{"to": "overlay", "resource": "camera"}]},
-            {"id": "overlay", "import": true, "connect": [{"to": "after", "resource": "camera"}]},
+            {"id": "draw", "type": "registry_probe", "params": {"label": "a"}},
+            {"id": "overlay", "import": true},
             {"id": "after", "type": "registry_probe", "params": {"label": "b"}}
         ]
     })"),
@@ -219,12 +210,9 @@ TEST_F(WBERendGraphRecipeBuilderVKTest, ImportsSuppliedTasksAndConnectsThem) {
 
     ASSERT_EQ(graph.tasks.size(), 3U);
     RendGraphDescVK mutable_graph = graph;
-    // Edges reach the imported task from recipe tasks and leave it to them.
-    ASSERT_EQ(mutable_graph.get_task("draw").next.size(), 1U);
-    EXPECT_EQ(mutable_graph.get_task("draw").next[0].next_task_id, "overlay");
+    EXPECT_EQ(graph.tasks.front().task_id, "draw");
+    EXPECT_EQ(graph.tasks.back().task_id, "after");
     const RendTaskDescVK& overlay = mutable_graph.get_task("overlay");
-    ASSERT_EQ(overlay.next.size(), 1U);
-    EXPECT_EQ(overlay.next[0].next_task_id, "after");
     // The imported task keeps what the caller gave it.
     EXPECT_EQ(overlay.resource_map.resolve("target"), "camera");
     EXPECT_NE(overlay.factory, nullptr);
@@ -325,33 +313,13 @@ TEST_F(WBERendGraphRecipeBuilderVKTest, NamesResourcesAndExportsThem) {
     EXPECT_EQ(graph.debug_names.find("image-0000abcd")->second, "color");
     ASSERT_EQ(graph.exports.size(), 1U);
     EXPECT_EQ(graph.exports.find("output")->second, "image-0000abcd");
-    // Only the outermost recipe exports.
-    EXPECT_NE(build_error(builder,
-                  R"({"tasks": [{"id": "post", "subgraph": {"resources": [{"id": "scratch", "buffer": {"size": 16}}], "exports": {"scratch": "scratch"}}}]})",
-                  RendGraphRecipeImportsVK{},
-                  &rend_data)
-                  .find("only the outermost recipe exports"),
-        std::string::npos);
 }
 
-TEST_F(WBERendGraphRecipeBuilderVKTest, NamesTasksAndNestsSubgraphNames) {
+TEST_F(WBERendGraphRecipeBuilderVKTest, NamesTasks) {
     RendGraphDescVK graph = builder.build(ParserJSON::read(R"({
         "tasks": [
             {"id": "compute-0000abcd", "name": "lighting", "type": "registry_probe", "params": {"label": "a"}},
-            {"id": "compute-0000abce", "type": "registry_probe", "params": {"label": "b"}},
-            {"id": "subgraph-0000abcd", "name": "voxel", "subgraph": {
-                "resources": [
-                    {"id": "buffer-0000abcd", "name": "nodes", "buffer": {"size": 16}},
-                    {"id": "buffer-0000abce", "buffer": {"size": 16}}
-                ],
-                "tasks": [
-                    {"id": "compute-0000abcd", "name": "inject", "type": "registry_probe", "params": {"label": "c"}},
-                    {"id": "compute-0000abce", "type": "registry_probe", "params": {"label": "d"}}
-                ]
-            }},
-            {"id": "subgraph-0000abce", "subgraph": {
-                "tasks": [{"id": "compute-0000abcd", "name": "inner", "type": "registry_probe", "params": {"label": "e"}}]
-            }}
+            {"id": "compute-0000abce", "type": "registry_probe", "params": {"label": "b"}}
         ]
     })"),
         RendGraphRecipeImportsVK{},
@@ -360,79 +328,6 @@ TEST_F(WBERendGraphRecipeBuilderVKTest, NamesTasksAndNestsSubgraphNames) {
     // A task's name becomes its debug name; an unnamed one has none, so diagnostics show its id.
     EXPECT_EQ(graph.get_task("compute-0000abcd").debug_name, "lighting");
     EXPECT_EQ(graph.get_task("compute-0000abce").debug_name, "");
-    // A subgraph's name prefixes its members' debug names, or their ids when they have none, and its resources' names.
-    EXPECT_EQ(graph.get_task("subgraph-0000abcd.compute-0000abcd").debug_name, "voxel.inject");
-    EXPECT_EQ(graph.get_task("subgraph-0000abcd.compute-0000abce").debug_name, "voxel.compute-0000abce");
-    EXPECT_EQ(graph.get_subgraph("subgraph-0000abcd").debug_name, "voxel");
-    ASSERT_EQ(graph.debug_names.size(), 1U);
-    EXPECT_EQ(graph.debug_names.find("subgraph-0000abcd.buffer-0000abcd")->second, "voxel.nodes");
-    // An unnamed subgraph prefixes them with its id.
-    EXPECT_EQ(graph.get_task("subgraph-0000abce.compute-0000abcd").debug_name, "subgraph-0000abce.inner");
-    EXPECT_EQ(graph.get_subgraph("subgraph-0000abce").debug_name, "");
-}
-
-TEST_F(WBERendGraphRecipeBuilderVKTest, BuildsSubgraphTasksWithTheirPortsImportsAndSuppliedTasks) {
-    RendGraphRecipeImportsVK imports;
-    imports.add("camera", camera).add_task(make_supplied_task(&alloc, "overlay"));
-    RendGraphDescVK graph = builder.build(ParserJSON::read(R"({
-        "imports": ["camera"],
-        "tasks": [
-            {"id": "draw", "type": "registry_probe", "params": {"label": "a"}, "connect": [{"to": "post", "resource": "camera"}]},
-            {"id": "post", "ports": {"color": "camera"}, "connect": [{"to": "after", "resource": "camera"}], "subgraph": {
-                "imports": ["camera"],
-                "ports": ["color"],
-                "resources": [{"id": "scratch", "buffer": {"size": 16}}],
-                "tasks": [
-                    {"id": "sort", "type": "registry_probe", "params": {"label": "b"}, "aliases": {"input": "color", "scratch": "scratch"},
-                     "connect": [{"to": "overlay", "resource": "scratch"}]},
-                    {"id": "overlay", "import": true}
-                ]
-            }},
-            {"id": "after", "type": "registry_probe", "params": {"label": "c"}, "connect": [{"to": "post.sort", "resource": "camera"}]}
-        ]
-    })"),
-        imports,
-        &rend_data,
-        nullptr);
-
-    ASSERT_EQ(graph.tasks.size(), 4U);
-    const RendTaskDescVK& sort = graph.get_task("post.sort");
-    EXPECT_EQ(sort.resource_map.resolve("input"), "camera");
-    EXPECT_EQ(sort.resource_map.resolve("scratch"), "post.scratch");
-    ASSERT_EQ(sort.next.size(), 1U);
-    EXPECT_EQ(sort.next[0].next_task_id, "post.overlay");
-    EXPECT_EQ(sort.next[0].res_id, "post.scratch");
-    // The supplied task keeps its alias, now in the subgraph's scope.
-    EXPECT_EQ(graph.get_task("post.overlay").resource_map.resolve("target"), "camera");
-    ASSERT_EQ(graph.buffers.size(), 1U);
-    EXPECT_EQ(graph.buffers[0].res_id, "post.scratch");
-    // The subgraph and the graph import the camera once.
-    EXPECT_EQ(graph.resources.size(), 1U);
-    EXPECT_EQ(graph.get_task("draw").next[0].next_task_id, "post");
-    ASSERT_EQ(graph.get_subgraph("post").next.size(), 1U);
-    EXPECT_EQ(graph.get_subgraph("post").next[0].next_task_id, "after");
-    // Recipes may connect to a subgraph's task directly.
-    EXPECT_EQ(graph.get_task("after").next[0].next_task_id, "post.sort");
-}
-
-TEST_F(WBERendGraphRecipeBuilderVKTest, RejectsMalformedSubgraphsWithTheirLocation) {
-    const RendGraphRecipeImportsVK imports;
-    const auto error = [&](std::string_view p_recipe) {
-        return build_error(builder, p_recipe, imports, &rend_data);
-    };
-    EXPECT_NE(error(R"({"ports": ["color"], "tasks": []})").find("only a subgraph's nested recipe declares ports"), std::string::npos);
-    EXPECT_NE(error(R"({"tasks": [{"id": "post", "type": "registry_probe", "subgraph": {"tasks": []}}]})").find("tasks[0] 'post' is a subgraph"),
-        std::string::npos);
-    EXPECT_NE(
-        error(R"({"tasks": [{"id": "a", "type": "registry_probe", "params": {"label": "x"}, "ports": {"color": "c"}}]})").find("tasks[0] 'a' sets ports but is not a subgraph"),
-        std::string::npos);
-    EXPECT_NE(error(R"({"tasks": [{"id": "post", "subgraph": {"tasks": [{"id": "x"}]}}]})").find("tasks[0] 'post' subgraph tasks[0] 'x' sets no type"),
-        std::string::npos);
-    EXPECT_NE(error(R"({"tasks": [{"id": "post", "subgraph": {"ports": ["color"], "tasks": []}}]})").find("port 'color' is bound 0 times"),
-        std::string::npos);
-    EXPECT_NE(error(R"({"tasks": [{"id": "post", "ports": {"color": 3}, "subgraph": {"ports": ["color"], "tasks": []}}]})")
-                  .find("tasks[0] 'post' port 'color' must map to a graph resource id string"),
-        std::string::npos);
 }
 
 class WBERendGraphRecipeBuilderVKTriggerTest : public WBERendGraphRecipeBuilderVKTest {
@@ -506,24 +401,6 @@ TEST_F(WBERendGraphRecipeBuilderVKTriggerTest, TogglesGateTriggeredTasks) {
     EXPECT_EQ(EventManager::get_singleton()->get_subscriber_count<RTTriggeredVK::Command>("recipe.capture"), 1U);
 }
 
-TEST_F(WBERendGraphRecipeBuilderVKTriggerTest, SubgraphGatingWrapsEveryTaskOfTheSubgraph) {
-    const RendGraphRecipeImportsVK imports;
-    RendGraphDescVK graph = builder.build(ParserJSON::read(R"({
-        "tasks": [{"id": "post", "toggle": {"event": "recipe.post", "enabled": true}, "subgraph": {"tasks": [
-            {"id": "first", "type": "registry_probe", "params": {"label": "a"}},
-            {"id": "nested", "subgraph": {"tasks": [{"id": "second", "type": "registry_probe", "params": {"label": "b"}}]}}
-        ]}}]
-    })"),
-        imports,
-        &rend_data,
-        nullptr);
-    const Unique<IRendTaskVK> first = graph.get_task("post.first").factory(RendGraphContextVK{});
-    const Unique<IRendTaskVK> second = graph.get_task("post.nested.second").factory(RendGraphContextVK{});
-    EXPECT_NE(dynamic_cast<const RTToggleVK*>(first.get()), nullptr);
-    EXPECT_NE(dynamic_cast<const RTToggleVK*>(second.get()), nullptr);
-    EXPECT_EQ(EventManager::get_singleton()->get_subscriber_count<RTToggleVK::Command>("recipe.post"), 2U);
-}
-
 TEST_F(WBERendGraphRecipeBuilderVKTriggerTest, BuildsMultiplexersOnTheSelectedBranch) {
     const RendGraphRecipeImportsVK imports;
     RendGraphDescVK graph = builder.build(ParserJSON::read(R"({
@@ -583,7 +460,7 @@ TEST_F(WBERendGraphRecipeBuilderVKTriggerTest, RejectsMalformedMultiplexers) {
         std::string::npos);
     EXPECT_NE(error(R"({"tasks": [{"id": "m", "import": true, "select": {"event": "e"},
                    "branches": [{"type": "registry_probe", "params": {"label": "x"}}]}]})")
-                  .find("tasks[0] 'm' sets branches, so it cannot be an import or a subgraph"),
+                  .find("tasks[0] 'm' sets branches, so it cannot be an import"),
         std::string::npos);
     EXPECT_NE(error(R"({"tasks": [{"id": "m", "select": {"event": "e", "branch": 1},
                    "branches": [{"type": "registry_probe", "params": {"label": "x"}}]}]})")

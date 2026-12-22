@@ -40,7 +40,8 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
         extent = shadow_extent,
     }):view()
 
-    local shadow = task.draw_mesh({
+    local g = graph.new()
+    g:add_task(task.draw_mesh({
         mesh = mesh,
         pipeline = { default = res.graphics_pipeline("draw_cube_shadow_pipeline", {
             pipeline = "shadowmap_spot",
@@ -53,8 +54,8 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
     }, {
         name = "draw_shadow_map",
         bindings = { shadow_light_info = res.import("shadow_light_info") },
-    }):color_target(0, shadow_color):depth_target(shadow_depth)
-    local main = task.draw_mesh({
+    }):color_target(0, shadow_color):depth_target(shadow_depth))
+    g:add_task(task.draw_mesh({
         mesh = mesh,
         pipeline = { default = res.graphics_pipeline("draw_cube_main_pipeline", {
             pipeline = "forward_cook_torrance_pbr",
@@ -71,9 +72,8 @@ function exports.build(context: wbe.ShadowedMeshRecipeContext, _parameters: {str
             spot_light_info = res.import("spot_light_info"),
             spot_light_count = res.import("spot_light_count"),
         },
-    }):color_target(0, res.import("swap_chain"))
-    shadow:connect(main, shadow_depth)
-    return graph.build({ tasks = { shadow, main } })
+    }):color_target(0, res.import("swap_chain")))
+    return g:build()
 end
 
 return exports

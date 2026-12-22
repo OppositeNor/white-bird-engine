@@ -33,25 +33,11 @@ namespace WhiteBirdEngine {
  * resolves every identifier the task binds or reports as an access through it. Unmapped identifiers resolve to themselves,
  * unless require_bindings() made the map strict, as recipe tasks' maps are: then every identifier must be mapped.
  *
- * Bindings of the enclosing scopes, such as the render graph subgraphs that contain the task, map the result further; see
- * enclose(). They are not the task's own aliases, so they need not be used.
- *
  * The map is copyable and movable and uses an allocator that must outlive every copy. Resolution records which entries were
  * used so that the graph can reject entries that the task never uses.
  */
 class RendTaskResourceMap {
 public:
-    /**
-     * @class ScopeBinding
-     * @brief Maps a resource identifier as a scope names it to the identifier the enclosing scope names it by.
-     */
-    struct ScopeBinding {
-        /** The identifier inside the scope. */
-        std::string_view source;
-        /** The identifier outside the scope. */
-        std::string_view target;
-    };
-
     RendTaskResourceMap() = delete;
     /**
      * @brief Create an empty mapping using an allocator that outlives this configuration.
@@ -75,24 +61,12 @@ public:
     /**
      * @brief Add every binding of another map, for tasks that share one map such as an RTMultiplexerVK's branches.
      * A binding this map already has with the same graph identifier is kept once.
-     * @param p_other The map whose bindings are added; it must be enclosed in no scope.
+     * @param p_other The map whose bindings are added.
      * @return *this.
-     * @throws std::runtime_error If p_other is enclosed in a scope, or binds a task-local identifier this map binds to a
+     * @throws std::runtime_error If p_other binds a task-local identifier this map binds to a
      * different graph identifier.
      */
     RendTaskResourceMap& merge(const RendTaskResourceMap& p_other);
-
-    /**
-     * @brief Enclose the task in a scope that renames resource identifiers.
-     *
-     * An identifier resolves through the task's own bindings, then through every scope from the innermost to the outermost.
-     * Enclosing composes p_scope with the scopes the task is already in, so scopes are applied from the inner one out.
-     *
-     * @param p_scope Bindings of the scope; each source appears once. They are copied.
-     * @return *this.
-     * @throws std::runtime_error If an identifier is empty or a source appears twice.
-     */
-    RendTaskResourceMap& enclose(std::span<const ScopeBinding> p_scope);
 
     /**
      * @brief Make the map strict: resolve() then rejects identifiers the task's own bindings do not map, instead of
@@ -105,7 +79,7 @@ public:
     /**
      * @brief Resolve a task-local identifier and record the matching entry as used.
      * @param p_task_resource_id Identifier used by the task.
-     * @return The graph identifier after the task's bindings and its scopes; p_task_resource_id when neither maps it and
+     * @return The graph identifier after the task's bindings; p_task_resource_id when unmapped and
      * the map is not strict.
      * @throws std::runtime_error If the map is strict and its bindings do not map p_task_resource_id.
      */
@@ -124,8 +98,6 @@ private:
         std::string target;
     };
     Vector<Entry, RendAlloc> entries;
-    // The composition of the enclosing scopes, applied after entries.
-    Vector<Entry, RendAlloc> scope;
     // Resolution bookkeeping, parallel to entries.
     mutable Vector<uint8_t, RendAlloc> used;
     // The task id of a strict map; empty when the map is not strict.

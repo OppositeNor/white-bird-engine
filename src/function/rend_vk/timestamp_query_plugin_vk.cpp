@@ -21,8 +21,8 @@
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
-#include "function/rend_vk/rend_graph_metadata_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
+#include "generated/enum_reflection.gen.hh"
 #include "platform/file_system/file_system.hh"
 #include "platform/file_system/path.hh"
 #include "utils/defs.hh"
@@ -49,6 +49,7 @@
 namespace WhiteBirdEngine {
 
 namespace {
+constexpr size_t QUEUE_FAMILY_COUNT = EnumReflection<QueueFamilyVK>::ENUMERATORS.size();
 
 constexpr double NANOSECONDS_PER_MILLISECOND = 1'000'000.0;
 
@@ -91,7 +92,8 @@ double TimestampQueryPluginVK::DurationStatistics::get_standard_deviation() cons
 TimestampQueryPluginVK::TimestampQueryPluginVK(const RendContextVK* p_rend_data)
     : rend_data(p_rend_data), report_path(FileSystem::get_executable_dir() / DEFAULT_REPORT_FILE_NAME),
       frame_queries(p_rend_data->alloc), query_results(p_rend_data->alloc),
-      task_statistics(p_rend_data->alloc), graph_keys(p_rend_data->alloc), graph_metadata(p_rend_data->alloc) {
+      task_statistics(p_rend_data->alloc), graph_keys(p_rend_data->alloc),
+      queue_frame_statistics(QUEUE_FAMILY_COUNT, p_rend_data->alloc) {
     singleton = this;
 }
 
@@ -181,15 +183,6 @@ void TimestampQueryPluginVK::create_desc_arenas(RendContextVK* /*p_rend_data*/) 
 void TimestampQueryPluginVK::on_rend_graph_registered(std::string_view p_graph_key, const RendGraphVK& p_graph) {
     WBE_DEBUG_ASSERT(enabled);
     graph_keys[&p_graph] = std::string(p_graph_key);
-    RendGraphMetadataVK metadata = p_graph.dump_graph_metadata();
-    auto existing = std::ranges::find_if(graph_metadata, [p_graph_key](const RegisteredGraphMetadata& p_registered) {
-        return p_registered.graph_key == p_graph_key;
-    });
-    if (existing != graph_metadata.end()) {
-        existing->metadata = std::move(metadata);
-        return;
-    }
-    graph_metadata.push_back({.graph_key = std::string(p_graph_key), .metadata = std::move(metadata)});
 }
 
 void TimestampQueryPluginVK::on_frame_begin(const RendContextVK* p_rend_data) {
@@ -210,7 +203,7 @@ void TimestampQueryPluginVK::on_before_task_recorded(
             std::format("Failed to record GPU timestamps: a frame records more than {} render-graph tasks.", MAX_TASKS_PER_FRAME));
     }
     const auto first_query = static_cast<uint32_t>(frame.tasks.size() * 2);
-    frame.tasks.push_back({.graph_key = std::string(get_graph_key(p_graph)), .task_id = p_task_id, .queue_family = p_queue_family});
+    frame.tasks.push_back({.graph_key = std::string(get_graph_key(p_graph)), .task_id = p_task_id, .name = std::string(p_graph.task_name(p_task_id)), .queue_family = p_queue_family});
     frame.task_open = true;
     // The reset and both writes are query commands on the same queue, so they execute in submission order.
     vkCmdResetQueryPool(p_command_buffer, frame.query_pool, first_query, 2);
@@ -298,7 +291,7 @@ void TimestampQueryPluginVK::collect_frame_queries(FrameQueries& p_frame_queries
         const uint64_t start = query_results[i * 2] & timestamp_mask;
         const uint64_t end = query_results[(i * 2) + 1] & timestamp_mask;
         const auto duration = static_cast<double>((end - start) & timestamp_mask) * timestamp_period;
-        task_statistics[TaskKey(task.graph_key, task.queue_family, task.task_id)].add_sample(duration);
+        task_statistics[TaskKey(task.graph_key, task.queue_family, task.task_id, task.name)].add_sample(duration);
 
         const auto queue_index = static_cast<size_t>(std::to_underlying(task.queue_family));
         WBE_DEBUG_ASSERT(queue_index < QUEUE_FAMILY_COUNT);
@@ -368,76 +361,14 @@ void TimestampQueryPluginVK::write_report() const {
     std::ranges::stable_sort(sorted_tasks, [](const auto* p_left, const auto* p_right) {
         return p_left->second.total > p_right->second.total;
     });
-    // The names of the registered graphs' tasks, by graph key and task id.
-    const auto task_name = [this](std::string_view p_graph_key, std::string_view p_task_id) -> std::string {
-        for (const RegisteredGraphMetadata& registered : graph_metadata) {
-            if (registered.graph_key != p_graph_key) {
-                continue;
-            }
-            for (const RendGraphTaskMetadataVK& task_metadata : registered.metadata.tasks) {
-                if (task_metadata.task_id == p_task_id) {
-                    return task_metadata.name;
-                }
-            }
-        }
-        return std::string(p_task_id);
-    };
     report["tasks"] = nlohmann::json::array();
     for (const auto* entry : sorted_tasks) {
         nlohmann::json task = statistics_json(entry->second);
         task["rend_graph"] = std::get<0>(entry->first);
         task["task_id"] = std::get<2>(entry->first);
-        task["name"] = task_name(std::get<0>(entry->first), std::get<2>(entry->first));
+        task["name"] = std::get<3>(entry->first);
         task["queue"] = queue_family_name(std::get<1>(entry->first));
         report["tasks"].push_back(std::move(task));
-    }
-
-    // Every registered graph with its tasks in execution order, each with its statistics (null when never sampled).
-    report["rend_graphs"] = nlohmann::json::array();
-    for (const RegisteredGraphMetadata& registered : graph_metadata) {
-        nlohmann::json graph;
-        graph["key"] = registered.graph_key;
-        graph["tasks"] = nlohmann::json::array();
-        for (const RendGraphTaskMetadataVK& task_metadata : registered.metadata.tasks) {
-            nlohmann::json task;
-            task["task_id"] = task_metadata.task_id;
-            task["name"] = task_metadata.name;
-            task["queue"] = queue_family_name(task_metadata.queue_family);
-            task["topological_order"] = task_metadata.topological_order;
-            task["subgraph"] = task_metadata.subgraph_id.empty() ? nlohmann::json(nullptr) : nlohmann::json(task_metadata.subgraph_id);
-            auto statistics = task_statistics.find(TaskKey(registered.graph_key, task_metadata.queue_family, task_metadata.task_id));
-            task["timing"] = statistics == task_statistics.end() ? nlohmann::json(nullptr) : statistics_json(statistics->second);
-            graph["tasks"].push_back(std::move(task));
-        }
-        graph["edges"] = nlohmann::json::array();
-        for (const RendGraphEdgeMetadataVK& edge_metadata : registered.metadata.edges) {
-            nlohmann::json edge;
-            edge["from"] = edge_metadata.from_task_id;
-            edge["to"] = edge_metadata.to_task_id;
-            edge["from_name"] = edge_metadata.from_task_name;
-            edge["to_name"] = edge_metadata.to_task_name;
-            edge["resource"] = edge_metadata.resource_id;
-            edge["resource_name"] = edge_metadata.resource_name;
-            edge["from_task_writes"] = edge_metadata.from_task_writes;
-            edge["to_task_writes"] = edge_metadata.to_task_writes;
-            edge["cross_queue"] = edge_metadata.cross_queue;
-            edge["src_stage"] = string_VkPipelineStageFlags2(edge_metadata.src_stage);
-            edge["src_access"] = string_VkAccessFlags2(edge_metadata.src_access);
-            edge["dst_stage"] = string_VkPipelineStageFlags2(edge_metadata.dst_stage);
-            edge["dst_access"] = string_VkAccessFlags2(edge_metadata.dst_access);
-            graph["edges"].push_back(std::move(edge));
-        }
-        // Each subgraph after the one containing it; its members name it as their subgraph.
-        graph["subgraphs"] = nlohmann::json::array();
-        for (const RendGraphSubgraphMetadataVK& subgraph_metadata : registered.metadata.subgraphs) {
-            nlohmann::json subgraph;
-            subgraph["id"] = subgraph_metadata.subgraph_id;
-            subgraph["name"] = subgraph_metadata.name;
-            subgraph["parent"] = subgraph_metadata.parent_subgraph_id.empty() ? nlohmann::json(nullptr)
-                                                                              : nlohmann::json(subgraph_metadata.parent_subgraph_id);
-            graph["subgraphs"].push_back(std::move(subgraph));
-        }
-        report["rend_graphs"].push_back(std::move(graph));
     }
 
     if (report_path.has_parent_path()) {

@@ -10,14 +10,13 @@
 2. A build prepares the bindings (`IRendGraphBindingsVK::prepare()`) for the renderer facts of the current
    `RendGraphContextVK` (`swap_chain_extent`), runs the recipe's `build(context, parameters)`, builds the descriptor with
    `RendGraphRecipeBuilderVK` (supplying the swap chain when the recipe imports it), and applies it: it diffs resources
-   against the current graph, creates or keeps containers, flattens subgraphs, calls every task factory, adds edges,
-   topologically sorts and rejects cycles, validates that edges order every conflict, derives barriers and semaphores,
+   against the current graph, creates or keeps containers, calls task factories, compiles synchronization in order,
    and allocates command buffers. Each build logs `Compiling render graph '<name>' from recipe '<key>'`.
 3. `execute()` first calls `update_context(RendGraphContextVK::from_rend_data(...))`, which rebuilds when the context
    changed and otherwise runs no script. `rebuild()` forces a rebuild (for example after state the bindings read changed
    structurally).
 4. Each frame the renderer acquires the swap-chain image, updates the current slot of the swap-chain view container,
-   records and submits the active graph's nodes in topological order to their queues, presents, and waits for the frame.
+   records and submits the active graph's nodes in insertion order to their queues, presents, and waits for the frame.
 5. `activate_rend_graph(graph)` retains the graph until another is activated or `MEM_NULL` clears it. A graph is
    destroyed when its last reference is released; callers release theirs before the renderer shuts down.
 
@@ -29,8 +28,7 @@ its resource's debug name (`RendGraphDescVK::set_debug_name()`, from the recipe'
 ## Core APIs
 
 - `function/rend_vk/rend_graph_desc_vk.hh`: `RendGraphDescVK` (tasks, resources, `add_*`, `set_debug_name`,
-  `add_export`, `add_task`, `get_task`, `add_subgraph`, `get_subgraph`, `contains_resource`), `RendTaskDescVK` (`task_id`,
-  `debug_name`, `factory`, `connect()`, `alias()`), `RendSubgraphDescVK` (with its `debug_name`), `RendSubgraphVK`, and the
+  `add_export`, `add_task`, `get_task`, `contains_resource`), `RendTaskDescVK` (`task_id`, `debug_name`, `factory`, `alias()`), and the
   factory typedefs.
 - `function/render/rend_task_resource_map.hh`: `RendTaskResourceMap`, the task-local to graph id map behind `alias()`;
   `require_bindings()` makes it strict, as recipe tasks' maps are, so every identifier the task uses must be mapped.
@@ -38,13 +36,13 @@ its resource's debug name (`RendGraphDescVK::set_debug_name()`, from the recipe'
   `function/rend_vk/i_rend_graph_bindings_vk.hh`, `function/rend_vk/rend_graph_bindings_function_vk.hh`, and
   `function/render/rend_graph_instance_cache.hh`: definitions, bindings, and instance identity.
 - `function/rend_vk/rend_graph_vk.hh`: `build_from_recipe()`, `build_from_desc()`, `update_context()`, `rebuild()`, `acquire_resource(export_name)`,
-  `dump_graph_metadata()`, `list_descs()`.
+  `list_descs()`.
 - `function/rend_vk/rend_graph_resource_diff_vk.hh`: rebuild diff planning.
 - `function/rend_vk/i_rend_task_vk.hh`: `QueueFamilyVK`, `RendResUsageVK`, `ResAccessVK`, and the `IRendTaskVK`
   contract (`queue_family()`, `append_accesses()`, `record()`).
 - `function/rend_vk/rend_task_registry_vk.hh`: registered task types (see the recipes reference).
 - `function/rend_vk/rend_resource_list_vk.hh`: CPU-side aggregate of render objects bound under one key; binding it
-  registers `<key>[<index>]` entries, and accesses or edges on the aggregate expand to all entries
+  registers `<key>[<index>]` entries, and accesses on the aggregate expand to all entries
   (`MeshResourcesVK::acquire_textures()` uses it).
 
 ## Descriptor pattern (C++, compiler tests only)
@@ -77,7 +75,6 @@ task_desc.factory = [=](const RendGraphContextVK& p_context) {
         .set_rend_extent(p_context.swap_chain_extent)
         .create_unique(rend_context);
 };
-graph_desc.get_task("run_shadow").connect("run_lighting", "shadow_depth");
 graph_desc.add_task(std::move(task_desc));
 ```
 
@@ -92,7 +89,7 @@ stable container (`ROCMultislots`) and mutate the objects inside it. Swap-chain-
 renderer replaces the swap-chain container when `frames_in_flight` changes, so the graph acquires it again on every build.
 
 Update graph-owned buffers through `acquire_resource(export_name)` on the rendering thread, and re-acquire after a rebuild
-that replaced the container. Only exported resources (`add_export()`, a recipe's `graph.build{ exports = ... }`) can be
+that replaced the container. Only exported resources (`add_export()`, a recipe's `g:add_export(name, resource)`) can be
 acquired, since recipe resource ids are generated.
 
 ## Rebuild diffing
@@ -109,46 +106,33 @@ Each resource has a `RendResSignatureVK`: kind, evaluated description, `image_id
 Views of recreated images are recreated, ids missing from the new descriptor are released, and every task is recreated.
 Rebuilding frees existing command buffers after `vkDeviceWaitIdle`.
 
-## Subgraphs
+## Resource dependencies
 
-`RendGraphDescVK::add_subgraph(id, RendSubgraphDescVK, port bindings)` groups tasks, owned resources, and internal edges under
-one id and returns a `RendSubgraphVK&` to `connect` from. It is flattened on add: member tasks and owned resources become
-`<id>.<name>`; names resolve to a port's bound resource, else the subgraph's own resource, else the enclosing graph's.
-Imports stay graph-wide, and importing the same object again merges. Edges to and from the subgraph id resolve at build from
-accesses: an incoming edge on R reaches members that access R without an edge on R from another member, and an outgoing one
-leaves members that access R without an edge on R to another member. Order a subgraph's port accesses with internal edges.
-Debug names of its resources, tasks, and nested subgraphs (their ids when unnamed) become `<subgraph name>.<name>`, and a
-subgraph cannot export.
+Tasks run in insertion order on each physical queue. Different queues may overlap independent work.
+The compiler resolves aliases, expands resource lists, groups views of the same image and merges each task's accesses.
+A read depends on the last writer. A write or read-write depends on the last writer and all outstanding readers.
+Read-only consumers can overlap. Every task must report all uses through `append_accesses()`, including render targets,
+fixed-function buffers and shader accesses. Invalid usages and undeclared resources fail compilation.
 
-## Resource dependency model
-
-- Edge source: the union of the earlier task's usage stages; source access is its writes only.
-- Edge destination: the union of the later task's usage stages, reads, and writes.
-- A task whose barrier covers everything reports `RendResUsageVK::ALL_COMMANDS`.
-
-Construction fails on cycles, self edges, unknown tasks, undeclared resources, edges whose tasks do not both access the
-resource, graphics-only usages on compute tasks, and conflicts not ordered by a same-resource edge chain. Views of one image
-are separate ids; connect the id each task actually accesses.
-
-Same-queue edges become one pipeline barrier per resource before the later task: buffer barriers for buffers, whole-image
-barriers in the unified `GENERAL` layout for image views, global memory barriers otherwise. Cross-queue edges signal the
-producer's timeline semaphore at merged source stages and wait at merged destination stages. Layout transitions out of
-`UNDEFINED` / `PRESENT_SRC_KHR` are automatic for written images; queue-family ownership transfers are not emitted.
+Within a physical queue, each consuming task records merged barriers before recording its commands. Across queues,
+it waits for the highest required submission on each producer queue at the union of the consuming stages.
+Logical queues that share a Vulkan queue share a timeline. The renderer reserves consecutive values for each execution,
+so frames, rebuilds and graph switches never reuse a signal value. Disabled tasks still submit their synchronization.
+The compiler analyzes a single execution. Keep explicit full memory barriers for persistent state that spans frames.
 
 ## Queue behavior
 
 `GRAPHICS` selects the graphics queue. `COMPUTE_1` and `COMPUTE_2` select two queues of the compute family, sharing its
-command pool. Logical queues get their own `VkQueue` while the family has unused queues, and otherwise share one (edges on a
-shared `VkQueue` become barriers). A compute-capable graphics family may serve all logical queues.
+command pool. They can also share a compute-capable graphics queue.
 
 `ROImageVK` and `ROBufferVK` default to all renderer-selected queue families with `VK_SHARING_MODE_CONCURRENT`. An explicit
 exclusive override needs ownership transfers the graph does not generate.
 
 ## Presentation and frame completion
 
-Acquire waits attach to the first graphics submission; the last graphics node transitions the swap-chain image to
-`PRESENT_SRC_KHR` and carries the terminal semaphore and in-flight fence. Every task on a non-graphics `VkQueue` must reach
-a graphics task through edges (skipped when the graph has no graphics task).
+The first graphics task waits for swap-chain acquisition. A final graphics submission waits for the last signal on
+each participating asynchronous queue, transitions the image for presentation and signals the per-image binary
+semaphore and frame fence. This covers trailing compute work even when no draw consumes its output.
 
 ## Built-in task types
 
@@ -179,12 +163,7 @@ tasks always run on graphics. Prefer an existing type before adding one.
 
 ## Debug output
 
-- `RendGraphVK::dump_graph_metadata()` returns `RendGraphMetadataVK` (tasks with `name`, queue, order, and subgraph; edges
-  with `resource_name`, stages, accesses, and `cross_queue`; subgraphs with `name`). Names are debug names, or ids where
-  there are none; diagnostics describe resources as `'<name>' (<id>)`.
-- `TimestampQueryPluginVK` (enabled by `RendererCapabilities::timestamp_query`) writes `gpu_timestamp_report.json`, whose
-  tasks and subgraphs carry `name` and edges `resource_name`; `python export_rend_graph.py` turns it into Mermaid
-  Markdown or Graphviz SVG.
+- The timestamp plugin writes flat task and queue statistics, including task names, to `gpu_timestamp_report.json`.
 - `write_desc_debug_output(name, graph->list_descs())` dumps descriptor rows (to `test_env/desc_debug/` in
   tests).
 
@@ -192,9 +171,8 @@ tasks always run on graphics. Prefer an existing type before adding one.
 
 - Every name a recipe task uses is bound to a resource handle (recipe task maps are strict), every id a C++ task accesses
   is declared, imported, or aliased to one, and every import is supplied with a non-null container.
-- Every conflict has a same-resource edge chain, and both ends of each edge access the resource.
+- Producer tasks precede consumers and their accesses resolve to the same object.
 - Storage resources that are only read are annotated `read`; otherwise they count as writes.
-- Compute tasks on another queue reach a graphics task.
 - The bindings do not compile pipelines or snapshot initial data; they recreate native task factories on every `prepare()`.
 - After a rebuild, re-acquire containers that were `REPLACE`d.
 - Concurrent sharing is preserved for resources crossing queue families.

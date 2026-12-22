@@ -24,7 +24,7 @@
 namespace WhiteBirdEngine {
 
 RendTaskResourceMap::RendTaskResourceMap(RendAlloc* p_alloc)
-    : entries(p_alloc), scope(p_alloc), used(p_alloc) {
+    : entries(p_alloc), used(p_alloc) {
     if (p_alloc == nullptr) {
         throw std::runtime_error("RendTaskResourceMap: allocator is null.");
     }
@@ -45,9 +45,6 @@ RendTaskResourceMap& RendTaskResourceMap::bind(std::string_view p_task_resource_
 }
 
 RendTaskResourceMap& RendTaskResourceMap::merge(const RendTaskResourceMap& p_other) {
-    if (!p_other.scope.empty()) {
-        throw std::runtime_error("RendTaskResourceMap: a map enclosed in a scope cannot be merged.");
-    }
     for (const Entry& other : p_other.entries) {
         bool present = false;
         for (const Entry& entry : entries) {
@@ -64,45 +61,6 @@ RendTaskResourceMap& RendTaskResourceMap::merge(const RendTaskResourceMap& p_oth
         }
         if (!present) {
             bind(other.source, other.target);
-        }
-    }
-    return *this;
-}
-
-RendTaskResourceMap& RendTaskResourceMap::enclose(std::span<const ScopeBinding> p_scope) {
-    for (size_t i = 0; i < p_scope.size(); ++i) {
-        if (p_scope[i].source.empty() || p_scope[i].target.empty()) {
-            throw std::runtime_error("RendTaskResourceMap: scope resource identifiers must not be empty.");
-        }
-        for (size_t j = 0; j < i; ++j) {
-            if (p_scope[j].source == p_scope[i].source) {
-                throw std::runtime_error(
-                    std::format("RendTaskResourceMap: scope maps resource '{}' more than once.", p_scope[i].source));
-            }
-        }
-    }
-    const auto find = [p_scope](std::string_view p_id) -> const ScopeBinding* {
-        for (const ScopeBinding& binding : p_scope) {
-            if (binding.source == p_id) {
-                return &binding;
-            }
-        }
-        return nullptr;
-    };
-    // The inner scopes' results now pass through p_scope; identifiers they leave unmapped are named by p_scope directly.
-    const size_t inner_count = scope.size();
-    for (Entry& entry : scope) {
-        if (const ScopeBinding* binding = find(entry.target)) {
-            entry.target = std::string(binding->target);
-        }
-    }
-    for (const ScopeBinding& binding : p_scope) {
-        bool mapped_inside = false;
-        for (size_t i = 0; i < inner_count; ++i) {
-            mapped_inside = mapped_inside || scope[i].source == binding.source;
-        }
-        if (!mapped_inside) {
-            scope.emplace_back(std::string(binding.source), std::string(binding.target));
         }
     }
     return *this;
@@ -130,11 +88,6 @@ std::string_view RendTaskResourceMap::resolve(std::string_view p_task_resource_i
     if (!strict_task_id.empty() && !mapped) {
         throw std::runtime_error(std::format(
             "RendTaskResourceMap: task '{}' uses resource '{}', which it does not bind.", strict_task_id, p_task_resource_id));
-    }
-    for (const Entry& entry : scope) {
-        if (entry.source == result) {
-            return entry.target;
-        }
     }
     return result;
 }

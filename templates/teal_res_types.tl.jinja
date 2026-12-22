@@ -24,11 +24,11 @@ local type wbe = require("wbe")
 
 local record res_types
     -- A resource the recipe declares (a buffer, image, image view, or sampler, whose id the graph generates when it is
-    -- built), an import C++ supplies, a member of an imported composite, a subgraph port, or a registered entry. A view
+    -- built), an import C++ supplies, a member of an imported composite, or a registered entry. A view
     -- retains its source image.
     record Resource
         kind: string
-        -- The id of an import or member, the name of a port, or the key of a registered entry; nil for a declared resource.
+        -- The id of an import or member, or the key of a registered entry; nil for a declared resource.
         key: string
         -- The debug name of a declared resource.
         name: string
@@ -36,7 +36,7 @@ local record res_types
         description: wbe.RendRecipeResourceVK
         -- The description a registered handle (or a registered image's import) is registered with, and the reflected
         -- name of its struct, which selects the registrator; nil for a handle naming an entry registered elsewhere.
-        -- The handle only carries them: graph.build() registers the entry when a built task names the handle.
+        -- The handle only carries them: g:build() registers the entry when a built task names the handle.
         registered_description: any
         registered_description_type: string
         dependencies: {Resource}
@@ -85,8 +85,6 @@ local record res_types
     registered_image: function(key: string, description: wbe.RDParamsImageVK): Resource
     -- A resource C++ supplies under id.
     import: function(id: string): Resource
-    -- A port of a subgraph, which the subgraph binds to a resource of the enclosing graph.
-    port: function(name: string): Resource
 end
 
 return res_types

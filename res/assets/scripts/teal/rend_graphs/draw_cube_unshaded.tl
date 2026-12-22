@@ -25,7 +25,8 @@ local exports = {}
 function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:any}): wbe.RendGraphRecipeVK
     -- The mesh and the pipeline are registered on the render graph from their resources; rebuilds keep them unless the
     -- swap chain format, and so the pipeline's description, changes.
-    local draw = task.draw_mesh({
+    local g = graph.new()
+    g:add_task(task.draw_mesh({
         mesh = res.mesh("model_cube_static.mesh", { mesh = "model_cube_static.mesh" }),
         pipeline = { default = res.graphics_pipeline("draw_cube_unshaded_pipeline", {
             pipeline = "draw_cube_unshaded_pipeline",
@@ -36,8 +37,8 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
     }, {
         name = "draw_static_mesh",
         bindings = { camera_info = res.import("camera_info") },
-    }):color_target(0, res.import("swap_chain"))
-    return graph.build({ tasks = { draw } })
+    }):color_target(0, res.import("swap_chain")))
+    return g:build()
 end
 
 return exports

@@ -97,7 +97,7 @@ public:
      * @param p_task_type A registered task type name.
      * @param p_params The task parameters.
      * @param p_rend_data Render data passed to create() and prepare_graph(); it must outlive the graph.
-     * @return The added task descriptor, for aliases and edges; invalidated when another task is added.
+     * @return The added task descriptor, for aliases; invalidated when another task is added.
      * @throws std::runtime_error Under the conditions of create_factory(), if p_task_id is empty or already used in p_graph,
      * or whatever prepare_graph() throws.
      */

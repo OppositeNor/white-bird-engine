@@ -28,7 +28,8 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
     local swap_chain = res.import("swap_chain")
     -- The shader reads position from the geometry binding and the joint ids and weights from the joint-binding binding,
     -- which the draw binds from the compiled mesh.
-    local draw = task.draw_mesh({
+    local g = graph.new()
+    g:add_task(task.draw_mesh({
         mesh = res.mesh("skinned_mesh", { mesh = "model_simple_skin.mesh" }),
         pipeline = { default = res.graphics_pipeline("draw_skinned_mesh_pipeline", {
             pipeline = "draw_skinned_mesh_pipeline",
@@ -42,10 +43,9 @@ function exports.build(context: wbe.RendRecipeContextVK, _parameters: {string:an
             skinned_mesh_camera_info = res.import("skinned_mesh_camera_info"),
             skinned_mesh_skinning_transforms = res.import("skinned_mesh_skinning_transforms"),
         },
-    }):color_target(0, swap_chain)
-    local imgui = task.import("draw_skinned_mesh_imgui")
-    graph.chain(swap_chain, { draw, imgui })
-    return graph.build({ tasks = { draw, imgui } })
+    }):color_target(0, swap_chain))
+    g:add_task(task.import("draw_skinned_mesh_imgui"))
+    return g:build()
 end
 
 return exports

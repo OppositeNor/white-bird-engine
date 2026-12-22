@@ -387,6 +387,7 @@ private:
     // without a fence, so it is kept until termination rather than replaced per batch, which would destroy it while those
     // waits may be pending.
     Ref<SemaphoreVK> gpu_job_semaphore;
+    Vector<QueueTimelineVK, RendAlloc> graph_timelines{alloc};
     uint64_t gpu_job_semaphore_value = 0;
 
     void init(RendererCapabilities& p_capabilities);

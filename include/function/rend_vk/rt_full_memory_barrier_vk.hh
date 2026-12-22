@@ -32,9 +32,8 @@ namespace WhiteBirdEngine {
 /**
  * @class RTFullMemoryBarrierVK
  * @brief Records a full memory barrier on the graphics queue, ordering every earlier command before every later one.
- * @details Reports an all-commands write of one resource, which the task the barrier must precede is connected to. Use it
- * to order a frame's mutation of persistent state after the previous frame's consumers, which the graph does not see as
- * edges. Neither copyable nor movable; confined to the rendering thread.
+ * @details Reports an all-commands write of one resource. Place it before a frame's mutation of persistent
+ * state to order that mutation after the previous frame's consumers. Confined to the rendering thread.
  */
 class WBE_META(WBE_REND_TASK(full_memory_barrier), WBE_SERIALIZATION_ALIASES(full_memory_barrier))
     RTFullMemoryBarrierVK final : public IRendTaskVK {
@@ -42,7 +41,7 @@ public:
     RTFullMemoryBarrierVK() = delete;
     /**
      * @brief Create the barrier.
-     * @param p_resource_id Graph resource carrying the edge to the task ordered after the barrier.
+     * @param p_resource_id Graph resource whose subsequent users wait for the barrier.
      * @throws std::runtime_error If p_resource_id is empty.
      */
     explicit RTFullMemoryBarrierVK(std::string_view p_resource_id);

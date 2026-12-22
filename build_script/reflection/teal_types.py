@@ -128,10 +128,10 @@ _RECIPE_RESOURCE = "WBE_RECIPE_RESOURCE"
 _REND_OBJECT = "WBE_REND_OBJECT"
 # The task module's own functions. Teal lets them silently override a generated constructor of the same name, so
 # generation rejects one.
-_MODULE_MEMBERS = {"indirect_dispatch", "custom", "import", "multiplex", "subgraph"}
+_MODULE_MEMBERS = {"indirect_dispatch", "custom", "import", "multiplex"}
 # The res module's hand-written functions, which a generated registered-resource constructor must not shadow.
 _RES_MODULE_MEMBERS = {
-    "buffer", "storage_buffer", "image", "storage_image", "image_view", "clamp_to_edge_sampler", "import", "port",
+    "buffer", "storage_buffer", "image", "storage_image", "image_view", "clamp_to_edge_sampler", "import",
     "registered_image", "compute_pipeline_of",
 }
 

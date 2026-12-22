@@ -43,29 +43,27 @@ local record svo_3
         -- The unique leaves: their count in the metadata, followed by their Morton codes in ascending order, in the layout
         -- of a radix sort key buffer.
         unique_leaves: res.Resource
-        -- The tasks, in order; the last writes the unique leaves, so order their consumers after it on unique_leaves.
-        tasks: {task.Task}
         deduplicate: task.Task
     end
 end
 
 -- The tasks that gather the leaves of params.mesh and deduplicate them.
-function svo_3.leaf_deduplication(params: svo_3.LeafParams): svo_3.LeafDeduplication
+function svo_3.leaf_deduplication(g: graph.Builder, params: svo_3.LeafParams): svo_3.LeafDeduplication
     local buffers = dedup_large.buffers({ name = "svo_3_leaves", max_element_count = params.max_leaf_count })
     local deferred_list = buffers.keys
     local queue_family = params.queue_family
 
-    local reset = task.compute({
+    g:add_task(task.compute({
         pipeline = res.compute_pipeline("svo_deferred_count_reset_shader"),
         queue_family = queue_family,
-    }, { name = "svo_3_reset_deferred_list", bindings = { svo_deferred_list_pong = deferred_list } })
+    }, { name = "svo_3_reset_deferred_list", bindings = { svo_deferred_list_pong = deferred_list } }))
     local extent = 1 << params.max_depth
-    local gather = task.draw_mesh({
+    g:add_task(task.draw_mesh({
         mesh = params.mesh,
         pipeline = { default = res.graphics_pipeline("svo_3_gather_leaves_pipeline") },
         parts = { "opaque", "double_sided" },
         rend_extent = { width = extent, height = extent },
-    }, { name = "svo_3_gather_leaves", bindings = { svo_info = params.svo_info, svo_deferred_list = deferred_list } })
+    }, { name = "svo_3_gather_leaves", bindings = { svo_info = params.svo_info, svo_deferred_list = deferred_list } }))
     -- The clamping of the leaf count and the deduplication run as one task.
     local dispatches: {task.RTParamsComputeDispatchVK} = {
         { pipeline = res.compute_pipeline("svo_3_prepare_leaves_shader"),
@@ -74,11 +72,9 @@ function svo_3.leaf_deduplication(params: svo_3.LeafParams): svo_3.LeafDeduplica
     for _, dispatch in ipairs(dedup_large.dispatches(buffers)) do
         dispatches[#dispatches + 1] = dispatch
     end
-    local deduplicate = task.compute_sequential({ dispatches = dispatches, queue_family = queue_family },
-        { name = "svo_3_deduplicate_leaves" })
-
-    graph.chain(deferred_list, { reset, gather, deduplicate })
-    return { unique_leaves = buffers.unique_keys, tasks = { reset, gather, deduplicate }, deduplicate = deduplicate }
+    local deduplicate = g:add_task(task.compute_sequential({ dispatches = dispatches, queue_family = queue_family },
+        { name = "svo_3_deduplicate_leaves" }))
+    return { unique_leaves = buffers.unique_keys, deduplicate = deduplicate }
 end
 
 return svo_3

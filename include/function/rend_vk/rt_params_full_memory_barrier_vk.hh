@@ -28,7 +28,7 @@ namespace WhiteBirdEngine {
  */
 struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT) RTParamsFullMemoryBarrierVK {
     /**
-     * @brief Graph resource the barrier reports writing, which carries the edge to the task ordered after it.
+     * @brief Graph resource the barrier reports writing, ordering later users after it.
      */
     WBE_META(WBE_REFLECT, WBE_REFLECT_REQUIRED, WBE_RECIPE_RESOURCE)
     std::string resource;
