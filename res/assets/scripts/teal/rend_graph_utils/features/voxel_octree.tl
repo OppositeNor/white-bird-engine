@@ -28,26 +28,11 @@ local graph = require("rend_graph_utils.graph")
 local voxel_octree = {}
 
 function voxel_octree.add_tasks(g: graph.Builder, parameters: wbe.OctreeRecipeParams, target: voxel.Target)
-    local resources: {string:res.Resource} = {}
-    local level_names: {string} = {}
-    for level = 0, parameters.level_count - 1 do
-        level_names[#level_names + 1] = "octree_static_levels[" .. level .. "]"
-        level_names[#level_names + 1] = "octree_dynamic_levels[" .. level .. "]"
-    end
-    -- The application's textures and buffers, which the shaders name by their import ids, and the camera of the debug draws.
-    for _, id in ipairs({ "octree_info", "octree_static", "octree_dynamic", "octree_debug_draw_index_buffer",
-        "octree_debug_draw_indirect_buffer", "octree_debug_leaf_masks", "octree_debug_node_draw_indirect_buffer",
-        "octree_debug_node_list", "gbuffer_camera_info" }) do
-        resources[id] = res.import(id)
-    end
-    for _, id in ipairs(level_names) do
-        resources[id] = res.import(id)
-    end
     -- Bindings of the named shader resources to the imports of the same ids.
     local function imports_named(names: {string}): {string:res.Resource}
         local result: {string:res.Resource} = {}
         for _, name in ipairs(names) do
-            result[name] = resources[name]
+            result[name] = res.import(name)
         end
         return result
     end
@@ -74,7 +59,7 @@ function voxel_octree.add_tasks(g: graph.Builder, parameters: wbe.OctreeRecipePa
     local toggles = target.debug_view_toggles
 
     -- The frame-begin barrier orders this frame's mutation after the previous frame's consumers.
-    local barrier_params: task.RTParamsFullMemoryBarrierVK = { resource = resources.octree_dynamic }
+    local barrier_params: task.RTParamsFullMemoryBarrierVK = { resource = res.import("octree_dynamic") }
     g:add_task(task.full_memory_barrier(barrier_params, { name = "octree_frame_begin" }))
     -- Static scene: empty both textures, then occupy the rasterized leaves and their ancestors. Dynamic meshes: empty the
     -- dynamic texture, then rebuild it like the static scene.
@@ -95,21 +80,19 @@ function voxel_octree.add_tasks(g: graph.Builder, parameters: wbe.OctreeRecipePa
         end
         return task.draw_mesh(params, { name = task_name, bindings = imports_named(names) })
     end
-    local static_mesh = res.mesh("static_mesh")
-    local dynamic_mesh = res.mesh("dynamic_mesh")
     g:add_task(task.import("reset_octree"))
     -- The static construction records once unless the application rebuilds it every frame (no trigger); the application
     -- triggers the imported reset with the same event.
-    local build = construction("run_build_octree", static_mesh, build_pipeline, "opaque")
+    local build = construction("run_build_octree", target.static_mesh, build_pipeline, "opaque")
     build.trigger = parameters.static_build
     g:add_task(build)
-    local build_double_sided = construction("run_build_octree_double_sided", static_mesh, build_pipeline, "double_sided")
+    local build_double_sided = construction("run_build_octree_double_sided", target.static_mesh, build_pipeline, "double_sided")
     build_double_sided.trigger = parameters.static_build
     g:add_task(build_double_sided)
     g:add_task(task.import("clear_dynamic_octree"))
-    g:add_task(construction("dynamic_octree", dynamic_mesh, dynamic_build_pipeline, "opaque",
+    g:add_task(construction("dynamic_octree", target.dynamic_mesh, dynamic_build_pipeline, "opaque",
         target.dynamic_mesh_transforms[1]))
-    g:add_task(construction("dynamic_octree_second", dynamic_mesh, dynamic_build_pipeline, "opaque",
+    g:add_task(construction("dynamic_octree_second", target.dynamic_mesh, dynamic_build_pipeline, "opaque",
         target.dynamic_mesh_transforms[2]))
     -- Debug views: the leaf gather serves both views, and the node gather only the node view.
     local leaf_groups = parameters.leaf_gather_group_count
@@ -144,24 +127,24 @@ function voxel_octree.add_tasks(g: graph.Builder, parameters: wbe.OctreeRecipePa
         list: string, toggle: wbe.RendRecipeToggleVK): task.Task
         local params: task.RTParamsRunGraphicsPipelineIndirectVK = {
             pipeline = pipeline,
-            index_buffer = resources.octree_debug_draw_index_buffer,
+            index_buffer = res.import("octree_debug_draw_index_buffer"),
             indirect_buffer = indirect_buffer,
             draw_count = draw_count,
             color_load_op = "load",
             depth_load_op = "load",
         }
-        local overlay = task.draw_indirect(params, {
+        local overlay_task = task.draw_indirect(params, {
             name = task_name,
             bindings = imports_named({ "octree_info", "gbuffer_camera_info", list }),
             toggle = toggle,
         })
-        overlay:color_target(0, color)
-        overlay:depth_target(depth)
-        return overlay
+        overlay_task:color_target(0, color)
+        overlay_task:depth_target(depth)
+        return overlay_task
     end
-    g:add_task(overlay("run_octree_debug_draw", debug_draw_pipeline, resources.octree_debug_draw_indirect_buffer, parameters.leaf_draw_count,
+    g:add_task(overlay("run_octree_debug_draw", debug_draw_pipeline, res.import("octree_debug_draw_indirect_buffer"), parameters.leaf_draw_count,
         "octree_debug_leaf_masks", toggles.enabled))
-    g:add_task(overlay("run_octree_debug_node_draw", debug_node_draw_pipeline, resources.octree_debug_node_draw_indirect_buffer, 1,
+    g:add_task(overlay("run_octree_debug_node_draw", debug_node_draw_pipeline, res.import("octree_debug_node_draw_indirect_buffer"), 1,
         "octree_debug_node_list", toggles.pre_deferred_propagation))
 end
 

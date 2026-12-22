@@ -21,6 +21,8 @@ local type res = require("rend_graph_utils.res_types")
 local record voxel
     -- Resources and settings the recipe passes directly to the voxel overlay tasks.
     record Target
+        static_mesh: res.Resource
+        dynamic_mesh: res.Resource
         -- The whole-mesh transforms of the two dynamic mesh entities, members of their imports.
         dynamic_mesh_transforms: {res.Resource}
         -- The voxel debug view toggles by mode group.
