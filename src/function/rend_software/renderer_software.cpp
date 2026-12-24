@@ -31,8 +31,7 @@
 namespace WhiteBirdEngine {
 
 RendererSoftware::RendererSoftware(Ref<RendAlloc> p_alloc, RendererCapabilities& p_capabilities)
-    : rend_alloc(p_alloc), per_thread_allocs(rend_alloc.get()), rend_stages(rend_alloc.get()),
-      base_rend_data(rend_alloc.get()) {
+    : rend_alloc(p_alloc), per_thread_allocs(rend_alloc.get()), rend_stages(rend_alloc.get()), base_rend_data(rend_alloc.get()) {
     p_capabilities.conservative_rasterization = false;
     p_capabilities.ray_tracing = false;
     p_capabilities.ray_query = false;

@@ -18,10 +18,10 @@
 #include "core/alloc/i_alloc.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/vma_vk.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/utils.hh"
 
@@ -46,8 +46,7 @@ VkDeviceSize checked_add(VkDeviceSize p_left, VkDeviceSize p_right) {
 }
 } // namespace
 
-RODescHeapVK::Backing::Backing(
-    const RendContextVK* p_rend_data, VkDeviceSize p_usable_size, VkDeviceSize p_reserved_size, VkDeviceSize p_alignment)
+RODescHeapVK::Backing::Backing(const RendContextVK* p_rend_data, VkDeviceSize p_usable_size, VkDeviceSize p_reserved_size, VkDeviceSize p_alignment)
     : rend_data(p_rend_data), usable_size(p_usable_size), reserved_size(p_reserved_size) {
     if (p_rend_data == nullptr || p_alignment == 0) {
         throw std::runtime_error("Failed to create descriptor heap: invalid render data or heap alignment.");

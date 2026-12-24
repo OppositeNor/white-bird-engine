@@ -13,6 +13,7 @@
    limitations under the License.
 */
 #include "function/render/rend_graph_resource_registry.hh"
+#include "core/alloc/i_alloc.hh"
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
@@ -107,7 +108,8 @@ Ref<IRendObject> RendGraphResourceRegistry::register_resource(
     if (p_key.empty()) {
         throw std::runtime_error("Failed to register a resource: the key is empty.");
     }
-    Unique<IResourceDescription> description = find_registrator(p_description_type, p_key).deserialize_description(p_description, alloc);
+    Unique<IResourceDescription> description =
+        find_registrator(p_description_type, p_key).deserialize_description(p_description, alloc);
     if (description == MEM_NULL) {
         throw std::runtime_error(std::format("Failed to register resource '{}': its registrator deserialized no description.", p_key));
     }

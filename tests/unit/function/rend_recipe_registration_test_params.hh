@@ -40,8 +40,8 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION) RendRecipeR
  * @brief A description annotated WBE_RECIPE_REGISTRATION, which proves that an annotated test type gets a
  * `res.registration_probe()` constructor. No registrator is installed for it.
  */
-struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT,
-                WBE_RECIPE_REGISTRATION(registration_probe, ROComputePipelineVK)) RDParamsRegistrationProbeVK {
+struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT, WBE_RECIPE_REGISTRATION(registration_probe, ROComputePipelineVK))
+    RDParamsRegistrationProbeVK {
     /**
      * @brief An arbitrary value.
      */

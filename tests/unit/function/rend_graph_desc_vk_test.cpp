@@ -13,12 +13,11 @@
    limitations under the License.
 */
 #include "core/alloc/i_alloc.hh"
-#include "core/core_utils.hh"
 #include "core/alloc/stl_alloc.hh"
+#include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "function/function_utils.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"
@@ -28,6 +27,7 @@
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_resource_list_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "function/render/roc_single.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/defs.hh"
@@ -60,8 +60,7 @@ public:
         return QueueFamilyVK::GRAPHICS;
     }
 
-    virtual void append_accesses(Vector<ResAccessVK, RendAlloc>& /*p_reads*/,
-        Vector<ResAccessVK, RendAlloc>& /*p_writes*/) const override {
+    virtual void append_accesses(Vector<ResAccessVK, RendAlloc>& /*p_reads*/, Vector<ResAccessVK, RendAlloc>& /*p_writes*/) const override {
     }
 
     virtual void record(VkCommandBuffer /*p_command_buffer*/, double /*p_delta*/) override {
@@ -159,8 +158,7 @@ TEST(WBERendGraphDescVKTest, GraphOwnedResourceDeclarationsAreStoredForCompilati
     RendAlloc alloc(WBE_KI_B(64));
     RendGraphDescVK desc(&alloc);
 
-    desc
-        .add_buffer("camera",
+    desc.add_buffer("camera",
             [=](const RendGraphContextVK& /*p_context*/) {
                 return RendBufferDescVK{.usage = RendResPrimaryUsageVK::BUFFER_UNIFORM,
                     .domain = DeviceDomain::HOST_DEVICE,

@@ -14,9 +14,9 @@
 */
 #include "function/rend_vk/ro_pipeline_vk.hh"
 #include "core/core_utils.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/render/i_rend_object.hh"
 #include <stdexcept>
 #include <vulkan/vulkan_core.h>
 
@@ -30,7 +30,7 @@ ROPipelineVK::~ROPipelineVK() {
         return;
     }
     rend_data->register_delayed_call(
-        [rend_data = rend_data, pipeline = pipeline]() {
+        [rend_data = rend_data, pipeline = pipeline] {
             vkDestroyPipeline(rend_data->logic_device, pipeline, rend_data->allocation_callbacks);
         },
         rend_data->frames_in_flight);

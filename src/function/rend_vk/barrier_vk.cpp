@@ -13,8 +13,11 @@
    limitations under the License.
 */
 #include "function/rend_vk/barrier_vk.hh"
+#include "core/alloc/i_alloc.hh"
+#include "core/memory/reference_strong.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_image_vk.hh"
+#include <cstdint>
 #include <stdexcept>
 #include <utility>
 #include <vulkan/vulkan_core.h>
@@ -41,14 +44,7 @@ void BarrierVK::add_buffer(Ref<ROBufferVK> p_buffer,
     if (p_buffer == MEM_NULL) {
         throw std::runtime_error("BarrierVK: buffer barrier requires a buffer.");
     }
-    add_buffer(p_buffer->get_buffer(),
-        p_buffer->fields().buffer_size,
-        p_source_stage,
-        p_source_access,
-        p_destination_stage,
-        p_destination_access,
-        p_offset,
-        p_size);
+    add_buffer(p_buffer->get_buffer(), p_buffer->fields().buffer_size, p_source_stage, p_source_access, p_destination_stage, p_destination_access, p_offset, p_size);
     retained_buffers.push_back(std::move(p_buffer));
 }
 
@@ -97,14 +93,7 @@ void BarrierVK::add_image(Ref<ROImageVK> p_image,
             }
         }
     }
-    add_image(p_image->get_image(),
-        old_layout,
-        p_source_stage,
-        p_source_access,
-        p_destination_stage,
-        p_destination_access,
-        p_new_layout,
-        p_subresource_range);
+    add_image(p_image->get_image(), old_layout, p_source_stage, p_source_access, p_destination_stage, p_destination_access, p_new_layout, p_subresource_range);
     layout_commits.push_back(ImageLayoutCommit{.image = std::move(p_image), .layout = p_new_layout});
 }
 

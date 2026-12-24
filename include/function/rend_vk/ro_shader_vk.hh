@@ -19,9 +19,9 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/rend_resource_unit.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include "utils/utils.hh"
 #include <cstddef>
@@ -157,7 +157,6 @@ public:
     VkShaderModule get_variant(std::string_view p_name = {}) const;
 
 protected:
-
     virtual void apply_debug_name(std::string_view p_name) override;
 
 private:

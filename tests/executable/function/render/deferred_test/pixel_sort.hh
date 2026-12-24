@@ -17,11 +17,11 @@
 
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
-#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "i_post_processing.hh"
 #include "pixel_sort_recipe_params.hh"
 #include <cstdint>
@@ -71,8 +71,8 @@ struct PixelSortSettings {
  * every line in a key buffer, registers the masked pixels into those ranges, radix sorts the keys in 4 passes of 8 bits, and
  * writes every masked pixel back from the sorted key at its registered index (see the pixel_sort and sort shaders). The
  * Lua module rend_graph_utils.features.pixel_sort adds those tasks and their graph-owned resources to a recipe, so every
- * graph the effect is added to allocates its own; the feature module registers the pipelines they reference, and the effect owns the contrast
- * buffer every graph imports. Neither copyable nor movable.
+ * graph the effect is added to allocates its own; the feature module registers the pipelines they reference, and the effect
+ * owns the contrast buffer every graph imports. Neither copyable nor movable.
  */
 class PixelSort final : public IPostProcessing {
 public:
@@ -114,7 +114,6 @@ public:
      * Writes the current direction, scope, color format, queue family, toggle event, and enabled state.
      */
     virtual void configure_recipe(DataValue& p_parameters, RendGraphRecipeImportsVK& p_imports) const override;
-
 
     /**
      * @brief Get the configuration of the effect.

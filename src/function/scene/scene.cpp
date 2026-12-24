@@ -126,10 +126,10 @@ void Scene::setup() {
         if (first_use) {
             Ref<IRendGraphBindings> bindings = rend_graph_bindings.find(world_graph.instance_cache_key)->second;
             queue_rend_operation([state = rend_state,
-                                       target_renderer = renderer.get(),
-                                       resource_key = world_graph.resource_key,
-                                       instance_cache_key = world_graph.instance_cache_key,
-                                       bindings = std::move(bindings)]() mutable {
+                                     target_renderer = renderer.get(),
+                                     resource_key = world_graph.resource_key,
+                                     instance_cache_key = world_graph.instance_cache_key,
+                                     bindings = std::move(bindings)] mutable {
                 state->graphs.insert_or_assign(instance_cache_key, target_renderer->acquire_rend_graph(resource_key, bindings));
             });
         }
@@ -159,7 +159,7 @@ void Scene::update(double p_delta) {
         const WorldGraph world_graph = get_world_graph(active_world_index);
         if (!world_graph.resource_key.empty() && world_graph.instance_cache_key != activated_instance) {
             queue_rend_operation(
-                [state = rend_state, target_renderer = renderer.get(), instance_cache_key = world_graph.instance_cache_key]() mutable {
+                [state = rend_state, target_renderer = renderer.get(), instance_cache_key = world_graph.instance_cache_key] mutable {
                     auto graph = state->graphs.find(instance_cache_key);
                     if (graph == state->graphs.end()) {
                         throw std::runtime_error("Failed to activate a scene render graph: it was not acquired.");
@@ -183,7 +183,7 @@ void Scene::teardown() {
         system_driver_teardown(*worlds[i - 1]);
     }
     // The renderer keeps an activated graph alive; the scene only drops its own handles.
-    queue_rend_operation([state = rend_state]() mutable {
+    queue_rend_operation([state = rend_state] mutable {
         state->graphs.clear();
     });
     activated_instance.clear();

@@ -29,8 +29,7 @@ HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::HeapAllocAtomicThreadLoc
     : HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList(p_size, DEFAULT_ARENA_COUNT) {
 }
 
-HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList(
-    size_t p_size, size_t p_arena_count)
+HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList(size_t p_size, size_t p_arena_count)
     : total_size(p_size), arena_count(p_arena_count) {
     if (total_size == 0) {
         throw std::runtime_error("Thread local arena allocator size must not be 0.");
@@ -166,13 +165,13 @@ void HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::destroy_arenas() {
     arena_storage = nullptr;
 }
 
-HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::ArenaAlloc&
-HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::get_arena(size_t p_arena_index) {
+HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::ArenaAlloc& HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::get_arena(
+    size_t p_arena_index) {
     return *reinterpret_cast<ArenaAlloc*>(arena_storage + p_arena_index * sizeof(ArenaAlloc));
 }
 
-const HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::ArenaAlloc&
-HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::get_arena(size_t p_arena_index) const {
+const HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::ArenaAlloc& HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList::get_arena(
+    size_t p_arena_index) const {
     return *reinterpret_cast<const ArenaAlloc*>(arena_storage + p_arena_index * sizeof(ArenaAlloc));
 }
 

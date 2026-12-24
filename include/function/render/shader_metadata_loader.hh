@@ -18,6 +18,7 @@
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/shader_metadata.hh"
 #include "resource/resource_unit/resource_unit.hh"
+#include <string_view>
 #include <vector>
 
 namespace WhiteBirdEngine {

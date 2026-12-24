@@ -18,9 +18,9 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/render/i_rend_object.hh"
 #include "function/render/rend_defs.hh"
-#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include <cstddef>
 #include <string_view>
 

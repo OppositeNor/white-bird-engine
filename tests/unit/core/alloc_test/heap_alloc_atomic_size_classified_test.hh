@@ -30,6 +30,7 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
@@ -191,7 +192,8 @@ TEST_F(WBEHeapAllocAtomicSizeClassifiedTest, RejectsInvalidSizeClasses) {
     const std::array<SizeClass, 1> unaligned_capacity{SizeClass{.max_allocation_size = MAX_SIZE, .capacity = HEADER_SIZE + 1}};
     const std::array<SizeClass, 1> zero_arenas{SizeClass{.max_allocation_size = MAX_SIZE, .capacity = 1024, .arena_count = 0}};
     const std::array<SizeClass, 1> indivisible_arenas{SizeClass{.max_allocation_size = MAX_SIZE, .capacity = 1024, .arena_count = 3}};
-    const std::array<SizeClass, 1> unaligned_arenas{SizeClass{.max_allocation_size = MAX_SIZE, .capacity = HEADER_SIZE * 2, .arena_count = 4}};
+    const std::array<SizeClass, 1> unaligned_arenas{
+        SizeClass{.max_allocation_size = MAX_SIZE, .capacity = HEADER_SIZE * 2, .arena_count = 4}};
     std::array<SizeClass, WBE::HeapAllocAtomicSizeClassified::MAX_SIZE_CLASS_COUNT + 1> too_many{};
     for (size_t i = 0; i < too_many.size(); ++i) {
         too_many[i] = SizeClass{.max_allocation_size = i + 1, .capacity = 1024};
@@ -232,8 +234,8 @@ TEST_F(WBEHeapAllocAtomicSizeClassifiedTest, TracksInternalFragmentationPerArena
 }
 
 TEST_F(WBEHeapAllocAtomicSizeClassifiedTest, ConcurrentAllocationsProduceUniqueValidIds) {
-    WBE::HeapAllocAtomicSizeClassified alloc(WBE::HeapAllocAtomicSizeClassified::make_default_size_classes(
-        WBE_KI_B(512), WBE_MI_B(2), WBE_MI_B(8)));
+    WBE::HeapAllocAtomicSizeClassified alloc(
+        WBE::HeapAllocAtomicSizeClassified::make_default_size_classes(WBE_KI_B(512), WBE_MI_B(2), WBE_MI_B(8)));
     constexpr int THREAD_COUNT = 8;
     constexpr int ALLOCS_PER_THREAD = 64;
     // Every thread mixes all three classes.

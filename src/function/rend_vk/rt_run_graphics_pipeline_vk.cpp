@@ -18,20 +18,21 @@
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_targets_vk.hh"
 #include "function/rend_vk/rend_task_create_utils_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_graphics_pipeline_vk.hh"
 #include "function/rend_vk/rt_params_clear_value_vk.hh"
 #include "function/rend_vk/rt_params_run_graphics_pipeline_vk.hh"
 #include "function/rend_vk/vertex_input_description_vk.hh"
 #include "function/rend_vk/vulkan_enums_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -138,12 +139,10 @@ RTRunGraphicsPipelineVK::RTRunGraphicsPipelineVK(const RendContextVK* p_rend_dat
     if (rend_extent.width == 0 || rend_extent.height == 0) {
         throw std::runtime_error("RTRunGraphicsPipelineVK: render extent is empty.");
     }
-    desc_bindings = make_unique<PipelineDescBindingsVK>(
-        rend_data->alloc, rend_data, graphics_pipeline->get_desc_layout());
+    desc_bindings = make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, graphics_pipeline->get_desc_layout());
 }
 
-void RTRunGraphicsPipelineVK::append_accesses(
-    Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
+void RTRunGraphicsPipelineVK::append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
     rend_targets.append_accesses(p_reads, p_writes);
     for (size_t i = 0; i < vertex_buffer_ids.size(); ++i) {
         if (std::find(vertex_buffer_ids.begin(), vertex_buffer_ids.begin() + static_cast<std::ptrdiff_t>(i), vertex_buffer_ids[i]) ==
@@ -222,8 +221,10 @@ void RTRunGraphicsPipelineVK::record(VkCommandBuffer p_command_buffer, double /*
     vkCmdEndRendering(p_command_buffer);
 }
 
-Unique<IRendTaskVK> RTRunGraphicsPipelineVK::create(
-    const RendContextVK* p_rend_data, IRendGraph* p_rend_graph, const RTParamsRunGraphicsPipelineVK& p_params, const RendGraphContextVK& p_context) {
+Unique<IRendTaskVK> RTRunGraphicsPipelineVK::create(const RendContextVK* p_rend_data,
+    IRendGraph* p_rend_graph,
+    const RTParamsRunGraphicsPipelineVK& p_params,
+    const RendGraphContextVK& p_context) {
     Ref<ROGraphicsPipelineVK> pipeline = acquire_task_graphics_pipeline_vk(p_rend_graph, "RTRunGraphicsPipelineVK", p_params.pipeline);
     std::vector<VkClearValue> clear_values;
     clear_values.reserve(p_params.clear_values.size());

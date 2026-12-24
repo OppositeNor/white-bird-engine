@@ -15,8 +15,9 @@
 #include "rt_imgui_vk.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_targets_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_targets_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "imgui_overlay_vk.hh"
 #include <stdexcept>
 #include <vulkan/vulkan_core.h>

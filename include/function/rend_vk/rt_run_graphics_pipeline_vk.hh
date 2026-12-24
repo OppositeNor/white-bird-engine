@@ -19,17 +19,17 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
-#include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/rend_targets_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_graphics_pipeline_vk.hh"
 #include "function/rend_vk/rt_params_run_graphics_pipeline_vk.hh"
 #include "function/rend_vk/vertex_input_description_vk.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -171,12 +171,14 @@ struct WBE_META(WBE_REND_TASK(draw), WBE_SERIALIZATION_ALIASES(run_graphics_pipe
      * @param p_params The recipe parameters.
      * @param p_context The graph context the task is created for.
      * @return The task.
-     * @throws std::runtime_error If the render graph is null, no graphics pipeline is registered under p_params.pipeline, or the render extent or a clear value is invalid. The constructor's own
-     * validation also applies.
+     * @throws std::runtime_error If the render graph is null, no graphics pipeline is registered under p_params.pipeline, or
+     * the render extent or a clear value is invalid. The constructor's own validation also applies.
      */
     WBE_META(WBE_REFLECT)
-    static Unique<IRendTaskVK> create(
-        const RendContextVK* p_rend_data, IRendGraph* p_rend_graph, const RTParamsRunGraphicsPipelineVK& p_params, const RendGraphContextVK& p_context);
+    static Unique<IRendTaskVK> create(const RendContextVK* p_rend_data,
+        IRendGraph* p_rend_graph,
+        const RTParamsRunGraphicsPipelineVK& p_params,
+        const RendGraphContextVK& p_context);
 
     virtual QueueFamilyVK queue_family() const override {
         return QueueFamilyVK::GRAPHICS;

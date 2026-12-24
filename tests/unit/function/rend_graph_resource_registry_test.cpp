@@ -12,6 +12,7 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 */
+#include "core/alloc/i_alloc.hh"
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
@@ -98,7 +99,7 @@ public:
         if (p_other.get_type_uuid() != TYPE_ID) {
             return false;
         }
-        const auto& other = static_cast<const RegistryTestDescription&>(p_other);
+        const auto& other = dynamic_cast<const RegistryTestDescription&>(p_other);
         return other.value == value && other.dependency == dependency;
     }
 
@@ -142,8 +143,7 @@ public:
 
 class RegistryTestRegistrator final : public IResourceRegistrator {
 public:
-    RegistryTestRegistrator(RendAlloc* p_alloc, size_t* p_compile_count)
-        : alloc(p_alloc), compile_count(p_compile_count) {
+    RegistryTestRegistrator(RendAlloc* p_alloc, size_t* p_compile_count) : alloc(p_alloc), compile_count(p_compile_count) {
     }
     virtual ~RegistryTestRegistrator() override = default;
     RegistryTestRegistrator(const RegistryTestRegistrator&) = delete;
@@ -163,7 +163,7 @@ public:
     }
 
     virtual Ref<IRendObject> compile(IRendGraph& p_graph, std::string_view /*p_key*/, const IResourceDescription& p_description) override {
-        const auto& description = static_cast<const RegistryTestDescription&>(p_description);
+        const auto& description = dynamic_cast<const RegistryTestDescription&>(p_description);
         if (!description.dependency.empty()) {
             p_graph.register_resource(description.dependency, RegistryTestDescription(description.value + 1));
         }
@@ -194,7 +194,8 @@ public:
         return make_unique<RegistryOtherDescription>(p_alloc);
     }
 
-    virtual Ref<IRendObject> compile(IRendGraph& /*p_graph*/, std::string_view /*p_key*/, const IResourceDescription& /*p_description*/) override {
+    virtual Ref<IRendObject> compile(
+        IRendGraph& /*p_graph*/, std::string_view /*p_key*/, const IResourceDescription& /*p_description*/) override {
         return make_ref<RegistryOtherObject>(alloc);
     }
 
@@ -279,11 +280,13 @@ TEST_F(WBERendGraphResourceRegistryTest, RegistratorsMayRegisterOtherKeysWhileCo
 }
 
 TEST_F(WBERendGraphResourceRegistryTest, DeserializesScriptDescriptionsWithTheRegistrator) {
-    const Ref<IRendObject> object = graph.register_resource("scripted", RegistryTestDescription::TYPE_ID, DataValue::make_integer(7));
+    const Ref<IRendObject> object =
+        graph.register_resource("scripted", RegistryTestDescription::TYPE_ID, DataValue::make_integer(7));
     EXPECT_EQ(graph.acquire_registered<RegistryTestObject>("scripted")->value, 7);
     EXPECT_EQ(graph.register_resource("scripted", RegistryTestDescription::TYPE_ID, DataValue::make_integer(7)), object);
     EXPECT_EQ(compile_count, 1U);
-    EXPECT_THROW((void)graph.register_resource("scripted", RegistryTestDescription::TYPE_ID, DataValue::make_string("seven")), std::runtime_error);
+    EXPECT_THROW((void)graph.register_resource("scripted", RegistryTestDescription::TYPE_ID, DataValue::make_string("seven")),
+        std::runtime_error);
 }
 
 TEST_F(WBERendGraphResourceRegistryTest, DispatchesOnTheDescriptionType) {
@@ -308,8 +311,7 @@ TEST_F(WBERendGraphResourceRegistryTest, RejectsInvalidRegistrations) {
 
 TEST_F(WBERendGraphResourceRegistryTest, RejectsInvalidRegistrators) {
     // RegistryTestDescription already has a registrator.
-    EXPECT_THROW(graph.add_resource_registrator(make_unique<RegistryTestRegistrator>(&alloc, &alloc, &compile_count)),
-        std::runtime_error);
+    EXPECT_THROW(graph.add_resource_registrator(make_unique<RegistryTestRegistrator>(&alloc, &alloc, &compile_count)), std::runtime_error);
     EXPECT_THROW(graph.add_resource_registrator(Unique<IResourceRegistrator>()), std::runtime_error);
 }
 

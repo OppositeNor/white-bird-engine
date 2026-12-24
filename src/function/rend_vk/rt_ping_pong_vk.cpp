@@ -17,16 +17,16 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_task_create_utils_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_params_ping_pong_vk.hh"
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/render/rend_defs.hh"
 #include <array>
 #include <cstdint>
 #include <format>
@@ -46,8 +46,8 @@ RTPingPongVK::RTPingPongVK(const RendContextVK* p_rend_data,
     VkExtent3D p_dispatch_group_count,
     QueueFamilyVK p_queue_family)
     : rend_data(p_rend_data), queue_family_id(p_queue_family), ping_pipeline(std::move(p_ping_pipeline)),
-      pong_pipeline(std::move(p_pong_pipeline)), dispatch_group_count(p_dispatch_group_count),
-      init_state(p_init_state), iterations(p_iterations) {
+      pong_pipeline(std::move(p_pong_pipeline)), dispatch_group_count(p_dispatch_group_count), init_state(p_init_state),
+      iterations(p_iterations) {
     if (rend_data == nullptr || rend_data->alloc == nullptr) {
         throw std::runtime_error("RTPingPongVK: render data and its allocator must not be null.");
     }
@@ -57,10 +57,8 @@ RTPingPongVK::RTPingPongVK(const RendContextVK* p_rend_data,
     if (pong_pipeline == MEM_NULL) {
         throw std::runtime_error("RTPingPongVK: pong compute pipeline is null.");
     }
-    ping_desc_bindings =
-        make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, ping_pipeline->get_desc_layout());
-    pong_desc_bindings =
-        make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, pong_pipeline->get_desc_layout());
+    ping_desc_bindings = make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, ping_pipeline->get_desc_layout());
+    pong_desc_bindings = make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, pong_pipeline->get_desc_layout());
 }
 
 void RTPingPongVK::set_iteration_prefixes(
@@ -74,10 +72,10 @@ void RTPingPongVK::set_iteration_prefixes(
     ping_prefix_pipeline = std::move(p_ping_prefix_pipeline);
     pong_prefix_pipeline = std::move(p_pong_prefix_pipeline);
     prefix_dispatch_group_count = p_dispatch_group_count;
-    ping_prefix_desc_bindings = make_unique<PipelineDescBindingsVK>(
-        rend_data->alloc, rend_data, ping_prefix_pipeline->get_desc_layout());
-    pong_prefix_desc_bindings = make_unique<PipelineDescBindingsVK>(
-        rend_data->alloc, rend_data, pong_prefix_pipeline->get_desc_layout());
+    ping_prefix_desc_bindings =
+        make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, ping_prefix_pipeline->get_desc_layout());
+    pong_prefix_desc_bindings =
+        make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, pong_prefix_pipeline->get_desc_layout());
 }
 
 void RTPingPongVK::bind_resources(const RendResViewVK& p_resources) {
@@ -122,8 +120,8 @@ void RTPingPongVK::record(VkCommandBuffer p_command_buffer, double /*p_delta*/) 
                 .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
             };
             VkDependencyInfo dependency_info{
                 .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
@@ -149,8 +147,8 @@ void RTPingPongVK::record(VkCommandBuffer p_command_buffer, double /*p_delta*/) 
                 .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
             };
             VkDependencyInfo dependency_info{
                 .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,

@@ -35,7 +35,7 @@ Worker::~Worker() {
 }
 
 std::future<void> Worker::add_job(std::function<void()> p_job) {
-    return thread_pool.submit_task([job = std::move(p_job)]() {
+    return thread_pool.submit_task([job = std::move(p_job)] {
         job();
     });
 }
@@ -45,7 +45,7 @@ void Worker::wait() {
 }
 
 std::future<std::string> Worker::read_text_file(const Path& p_path) {
-    return thread_pool.submit_task([path = p_path]() {
+    return thread_pool.submit_task([path = p_path] {
         return load_text_file(path.string().c_str());
     });
 }

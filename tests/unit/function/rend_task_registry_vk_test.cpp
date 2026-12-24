@@ -16,12 +16,12 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "fake_rend_graph.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
 #include "function/rend_vk/rend_task_registry_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "rend_task_registry_vk_test_tasks.hh"
 #include "utils/defs.hh"
 #include <algorithm>
@@ -96,8 +96,7 @@ TEST(WBERendTaskRegistryVKTest, OptionalParametersKeepTheirDefaults) {
     RendContextVK rend_data(&alloc);
     DataValue params;
     params.set_entry("label", DataValue::make_string("defaults"));
-    const Unique<IRendTaskVK> task =
-        RendTaskRegistryVK::create_factory("registry_probe", params, &rend_data)(RendGraphContextVK{});
+    const Unique<IRendTaskVK> task = RendTaskRegistryVK::create_factory("registry_probe", params, &rend_data)(RendGraphContextVK{});
     EXPECT_EQ(as_probe(task).get_params().count, 1U);
 }
 
@@ -145,14 +144,12 @@ TEST(WBERendTaskRegistryVKTest, ComputePipelineTaskRequiresACompiledPipeline) {
 
     // A graph that registered no pipeline under the key fails the lookup too.
     FakeRendGraph rend_graph(&alloc);
-    const RendTaskFactoryVK graph_factory =
-        RendTaskRegistryVK::create_factory("run_compute_pipeline", params, &rend_data, &rend_graph);
+    const RendTaskFactoryVK graph_factory = RendTaskRegistryVK::create_factory("run_compute_pipeline", params, &rend_data, &rend_graph);
     try {
         (void)graph_factory(RendGraphContextVK{});
         ADD_FAILURE() << "created a task whose pipeline is not registered.";
     } catch (const std::runtime_error& p_error) {
-        EXPECT_NE(std::string(p_error.what()).find("no compute pipeline is registered on the render graph under 'pipelines/missing'"),
-            std::string::npos)
+        EXPECT_NE(std::string(p_error.what()).find("no compute pipeline is registered on the render graph under 'pipelines/missing'"), std::string::npos)
             << p_error.what();
     }
 
@@ -192,8 +189,7 @@ TEST(WBERendTaskRegistryVKTest, AddTaskRejectsInvalidRequests) {
     RendContextVK rend_data(&alloc);
     RendGraphDescVK graph(&alloc);
     RendTaskRegistryVK::add_task(graph, "probe", "registry_probe", make_probe_params("x", 1), &rend_data);
-    EXPECT_THROW(RendTaskRegistryVK::add_task(graph, "probe", "registry_probe", make_probe_params("x", 1), &rend_data),
-        std::runtime_error);
+    EXPECT_THROW(RendTaskRegistryVK::add_task(graph, "probe", "registry_probe", make_probe_params("x", 1), &rend_data), std::runtime_error);
     EXPECT_THROW(RendTaskRegistryVK::add_task(graph, "", "registry_probe", make_probe_params("x", 1), &rend_data), std::runtime_error);
     EXPECT_THROW(RendTaskRegistryVK::add_task(graph, "other", "missing_task", make_probe_params("x", 1), &rend_data), std::runtime_error);
     EXPECT_THROW(RendTaskRegistryVK::add_task(graph, "other", "registry_probe", make_probe_params("x", 1), nullptr), std::runtime_error);

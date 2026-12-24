@@ -15,8 +15,8 @@
 #ifndef WBE_FILE_MESH_NODE_CONTRACT_RESOLVER_HH
 #define WBE_FILE_MESH_NODE_CONTRACT_RESOLVER_HH
 
-#include "function/render/shader_metadata.hh"
 #include "function/render/mesh_node_contract.hh"
+#include "function/render/shader_metadata.hh"
 #include <string_view>
 
 namespace WhiteBirdEngine {

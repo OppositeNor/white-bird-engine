@@ -29,8 +29,8 @@ namespace WhiteBirdEngine {
  *
  * Graphics tasks name the pipeline by its registration key. Deserialization is strict.
  */
-struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT,
-                WBE_RECIPE_REGISTRATION(graphics_pipeline, ROGraphicsPipelineVK)) RDParamsGraphicsPipelineVK {
+struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT, WBE_RECIPE_REGISTRATION(graphics_pipeline, ROGraphicsPipelineVK))
+    RDParamsGraphicsPipelineVK {
     /**
      * @brief ResourceManager key of the RUGraphicsPipeline resource.
      */

@@ -343,7 +343,8 @@ TEST(WBEShaderMetadataVKTest, LoadsExplicitDescHeapIndicesFromCompiledSlangMetad
 
 TEST(WBEShaderMetadataVKTest, LoadsNestedMaterialTextureContractFromCompiledSlangMetadata) {
     ParserJSON parser;
-    parser.parse((Path("test_env/res/assets/shaders/forward_cook_torrance_pbr") / "forward_cook_torrance_pbr.forward_cook_torrance_pbr_shader.json"));
+    parser.parse((Path("test_env/res/assets/shaders/forward_cook_torrance_pbr") /
+                  "forward_cook_torrance_pbr.forward_cook_torrance_pbr_shader.json"));
     ShaderMetadata metadata;
     metadata.deserialize(parser.get_data());
 
@@ -376,7 +377,8 @@ TEST(WBEShaderMetadataVKTest, LoadsNestedMaterialTextureContractFromCompiledSlan
 
 TEST(WBEShaderMetadataVKTest, LoadsMeshStorageBuffersFromCompiledSlangMetadata) {
     ParserJSON parser;
-    parser.parse((Path("test_env/res/assets/shaders/forward_cook_torrance_pbr") / "forward_cook_torrance_pbr.forward_cook_torrance_pbr_shader.json"));
+    parser.parse((Path("test_env/res/assets/shaders/forward_cook_torrance_pbr") /
+                  "forward_cook_torrance_pbr.forward_cook_torrance_pbr_shader.json"));
     ShaderMetadata metadata;
     metadata.deserialize(parser.get_data());
 
@@ -416,7 +418,8 @@ TEST(WBEShaderMetadataVKTest, LoadsMeshStorageBuffersFromCompiledSlangMetadata) 
 
 TEST(WBEShaderMetadataVKTest, LoadsMeshNodeContractFromCompiledSlangMetadata) {
     ParserJSON parser;
-    parser.parse((Path("test_env/res/assets/shaders/forward_cook_torrance_pbr") / "forward_cook_torrance_pbr.forward_cook_torrance_pbr_shader.json"));
+    parser.parse((Path("test_env/res/assets/shaders/forward_cook_torrance_pbr") /
+                  "forward_cook_torrance_pbr.forward_cook_torrance_pbr_shader.json"));
     ShaderMetadata metadata;
     metadata.deserialize(parser.get_data());
 

@@ -16,10 +16,11 @@
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/parser/parser_json.hh"
-#include "function/render/rend_defs.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/render/debug_data.hh"
 #include "function/render/i_rend_object.hh"
-#include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include "function/render/roc_multislots.hh"
 #include "function/render/roc_single.hh"
 #include "generated/type_uuid.gen.hh"
@@ -78,8 +79,7 @@ public:
 
 class TestDescResourceVK final : public IRendObject {
 public:
-    TestDescResourceVK(const RendContextVK* p_rend_data, DebugDataArray p_rows)
-        : rows(p_rend_data->alloc) {
+    TestDescResourceVK(const RendContextVK* p_rend_data, DebugDataArray p_rows) : rows(p_rend_data->alloc) {
         rows.reserve(p_rows.size());
         for (DebugData& row : p_rows) {
             rows.emplace_back(std::move(row));
@@ -175,10 +175,8 @@ TEST(WBEROCMultislotsTest, UpdatesOneSlotIndependently) {
     RendAlloc alloc(WBE_KI_B(64));
 
     ROCMultislots context(&alloc, 3, make_context_factory(&alloc, 100));
-    auto slot_zero_resource =
-        make_ref<TestContextResourceVK>(&alloc, 0).template dynamic_cast_ref<IRendObject>();
-    auto slot_two_resource =
-        make_ref<TestContextResourceVK>(&alloc, 2).template dynamic_cast_ref<IRendObject>();
+    auto slot_zero_resource = make_ref<TestContextResourceVK>(&alloc, 0).template dynamic_cast_ref<IRendObject>();
+    auto slot_two_resource = make_ref<TestContextResourceVK>(&alloc, 2).template dynamic_cast_ref<IRendObject>();
 
     context.set(0, slot_zero_resource);
     context.set(2, slot_two_resource);
@@ -199,12 +197,9 @@ TEST(WBEROCMultislotsTest, NoFlushModeStillSupportsPerSlotReplacement) {
     RendAlloc alloc(WBE_KI_B(64));
 
     ROCMultislots context(&alloc, 2, make_context_factory(&alloc, 100), false);
-    auto slot_zero_resource =
-        make_ref<TestContextResourceVK>(&alloc, 10).template dynamic_cast_ref<IRendObject>();
-    auto slot_one_resource =
-        make_ref<TestContextResourceVK>(&alloc, 11).template dynamic_cast_ref<IRendObject>();
-    auto replacement_resource =
-        make_ref<TestContextResourceVK>(&alloc, 42).template dynamic_cast_ref<IRendObject>();
+    auto slot_zero_resource = make_ref<TestContextResourceVK>(&alloc, 10).template dynamic_cast_ref<IRendObject>();
+    auto slot_one_resource = make_ref<TestContextResourceVK>(&alloc, 11).template dynamic_cast_ref<IRendObject>();
+    auto replacement_resource = make_ref<TestContextResourceVK>(&alloc, 42).template dynamic_cast_ref<IRendObject>();
 
     context.set(0, slot_zero_resource);
     context.set(1, slot_one_resource);
@@ -275,12 +270,10 @@ TEST(WBEROCMultislotsTest, ToStringAddsSlotIndexAndSkipsEmptyResources) {
     ROCMultislots container(&alloc, 3, make_empty_desc_factory(&alloc, &rend_data));
     container.clear(1);
     container.set(0,
-        make_ref<TestDescResourceVK>(
-            &alloc, &rend_data, DebugDataArray{make_desc_row("ROBufferVK", "uniform_buffer", "resource", 4, true)})
+        make_ref<TestDescResourceVK>(&alloc, &rend_data, DebugDataArray{make_desc_row("ROBufferVK", "uniform_buffer", "resource", 4, true)})
             .template dynamic_cast_ref<IRendObject>());
     container.set(2,
-        make_ref<TestDescResourceVK>(
-            &alloc, &rend_data, DebugDataArray{make_desc_row("ROSamplerVK", "sampler", "sampler", 1, false)})
+        make_ref<TestDescResourceVK>(&alloc, &rend_data, DebugDataArray{make_desc_row("ROSamplerVK", "sampler", "sampler", 1, false)})
             .template dynamic_cast_ref<IRendObject>());
 
     DebugDataArray rows = parse_json_array(container.to_string(&alloc));
@@ -299,8 +292,7 @@ TEST(WBEROCMultislotsTest, ToStringDoesNotTriggerFlushSynchronization) {
 
     ROCMultislots container(&alloc, 1, make_empty_desc_factory(&alloc, &rend_data));
     container.set(0,
-        make_ref<TestDescResourceVK>(
-            &alloc, &rend_data, DebugDataArray{make_desc_row("ROBufferVK", "uniform_buffer", "resource", 9, true)})
+        make_ref<TestDescResourceVK>(&alloc, &rend_data, DebugDataArray{make_desc_row("ROBufferVK", "uniform_buffer", "resource", 9, true)})
             .template dynamic_cast_ref<IRendObject>());
 
     uint8_t value = 7;
@@ -316,8 +308,7 @@ TEST(WBEROCMultislotsTest, ToStringDoesNotTriggerFlushSynchronization) {
 TEST(WBEROCSingleTest, EmptyDescResourcesProduceEmptyJsonArray) {
     RendAlloc alloc(WBE_KI_B(64));
     RendContextVK rend_data(&alloc);
-    auto resource =
-        make_ref<TestDescResourceVK>(&alloc, &rend_data, DebugDataArray{}).template dynamic_cast_ref<IRendObject>();
+    auto resource = make_ref<TestDescResourceVK>(&alloc, &rend_data, DebugDataArray{}).template dynamic_cast_ref<IRendObject>();
 
     ROCSingle container([resource](uint32_t /*p_slot*/) {
         return resource;

@@ -12,10 +12,11 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 */
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_desc_heap_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
 #include <cstdint>
 #include <gtest/gtest.h>
@@ -87,8 +88,7 @@ TEST(WBEDescHeapAllocVKTest, CreateHeapRejectsZeroUsableSize) {
     rend_data.desc_heap_properties.maxResourceHeapSize = WBE_KI_B(4);
     DescHeapAllocVK heap_alloc(&alloc, &rend_data);
 
-    EXPECT_THROW((void)heap_alloc.create_heap({.type = DescHeapTypeVK::RESOURCE, .usable_size = 0, .alignment = 16}),
-        std::runtime_error);
+    EXPECT_THROW((void)heap_alloc.create_heap({.type = DescHeapTypeVK::RESOURCE, .usable_size = 0, .alignment = 16}), std::runtime_error);
 }
 
 TEST(WBEDescHeapAllocVKTest, CreateHeapRejectsZeroAlignment) {
@@ -97,8 +97,7 @@ TEST(WBEDescHeapAllocVKTest, CreateHeapRejectsZeroAlignment) {
     rend_data.desc_heap_properties.maxResourceHeapSize = WBE_KI_B(4);
     DescHeapAllocVK heap_alloc(&alloc, &rend_data);
 
-    EXPECT_THROW((void)heap_alloc.create_heap({.type = DescHeapTypeVK::RESOURCE, .usable_size = 64, .alignment = 0}),
-        std::runtime_error);
+    EXPECT_THROW((void)heap_alloc.create_heap({.type = DescHeapTypeVK::RESOURCE, .usable_size = 64, .alignment = 0}), std::runtime_error);
 }
 
 TEST(WBEDescHeapAllocVKTest, CreateHeapRejectsResourceHeapAboveDeviceLimit) {
@@ -110,8 +109,7 @@ TEST(WBEDescHeapAllocVKTest, CreateHeapRejectsResourceHeapAboveDeviceLimit) {
     DescHeapAllocVK heap_alloc(&alloc, &rend_data);
 
     // The reserved range counts toward the limit.
-    EXPECT_THROW((void)heap_alloc.create_heap(
-                     {.type = DescHeapTypeVK::RESOURCE, .usable_size = 96, .reserved_size = 64, .alignment = 16}),
+    EXPECT_THROW((void)heap_alloc.create_heap({.type = DescHeapTypeVK::RESOURCE, .usable_size = 96, .reserved_size = 64, .alignment = 16}),
         std::runtime_error);
 }
 
@@ -122,8 +120,7 @@ TEST(WBEDescHeapAllocVKTest, CreateHeapRejectsSamplerHeapAboveDeviceLimit) {
     rend_data.desc_heap_properties.maxSamplerHeapSize = 128;
     DescHeapAllocVK heap_alloc(&alloc, &rend_data);
 
-    EXPECT_THROW((void)heap_alloc.create_heap({.type = DescHeapTypeVK::SAMPLER, .usable_size = 256, .alignment = 16}),
-        std::runtime_error);
+    EXPECT_THROW((void)heap_alloc.create_heap({.type = DescHeapTypeVK::SAMPLER, .usable_size = 256, .alignment = 16}), std::runtime_error);
 }
 
 TEST(WBEDescHeapAllocVKTest, CreateHeapRejectsReservedSizeOverflow) {
@@ -132,10 +129,9 @@ TEST(WBEDescHeapAllocVKTest, CreateHeapRejectsReservedSizeOverflow) {
     rend_data.desc_heap_properties.maxResourceHeapSize = std::numeric_limits<VkDeviceSize>::max();
     DescHeapAllocVK heap_alloc(&alloc, &rend_data);
 
-    EXPECT_THROW((void)heap_alloc.create_heap({.type = DescHeapTypeVK::RESOURCE,
-                     .usable_size = 64,
-                     .reserved_size = std::numeric_limits<VkDeviceSize>::max(),
-                     .alignment = 16}),
+    EXPECT_THROW(
+        (void)heap_alloc.create_heap(
+            {.type = DescHeapTypeVK::RESOURCE, .usable_size = 64, .reserved_size = std::numeric_limits<VkDeviceSize>::max(), .alignment = 16}),
         std::runtime_error);
 }
 
@@ -156,8 +152,7 @@ TEST(WBEDescHeapAllocVKTest, OperationsRejectUnknownHeap) {
     EXPECT_THROW((void)heap_alloc.allocate_desc(HEAP_ID, ARENA_ID), std::runtime_error);
     EXPECT_THROW(heap_alloc.deallocate_desc(HEAP_ID, ARENA_ID, 0), std::runtime_error);
     EXPECT_THROW((void)heap_alloc.owns_desc(HEAP_ID, ARENA_ID, 0), std::runtime_error);
-    EXPECT_THROW(heap_alloc.write_resource_desc(HEAP_ID, ARENA_ID, 0, VkResourceDescriptorInfoEXT{}),
-        std::runtime_error);
+    EXPECT_THROW(heap_alloc.write_resource_desc(HEAP_ID, ARENA_ID, 0, VkResourceDescriptorInfoEXT{}), std::runtime_error);
     EXPECT_THROW(heap_alloc.write_sampler_desc(HEAP_ID, ARENA_ID, 0, VkSamplerCreateInfo{}), std::runtime_error);
     EXPECT_THROW(heap_alloc.bind_heaps(VK_NULL_HANDLE, HEAP_ID, HEAP_ID), std::runtime_error);
 }

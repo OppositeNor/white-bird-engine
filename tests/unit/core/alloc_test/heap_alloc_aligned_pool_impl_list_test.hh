@@ -86,8 +86,7 @@ TEST_F(WBEAllocAlignedPoolImplicitListTest, ZeroSizeAllocation) {
 }
 
 TEST_F(WBEAllocAlignedPoolImplicitListTest, AlignmentTest) {
-    WhiteBirdEngine::HeapAllocAlignedPoolImplicitList alloc =
-        WhiteBirdEngine::HeapAllocAlignedPoolImplicitList(WBE_MI_B(0.5));
+    WhiteBirdEngine::HeapAllocAlignedPoolImplicitList alloc = WhiteBirdEngine::HeapAllocAlignedPoolImplicitList(WBE_MI_B(0.5));
     constexpr size_t ALIGN_REQ = alignof(WhiteBirdEngine::HeapAllocAlignedPoolImplicitList::Header);
     WBE::MemID mem1 = alloc.allocate(1, ALIGN_REQ);
     ASSERT_EQ(mem1 % ALIGN_REQ, 0);

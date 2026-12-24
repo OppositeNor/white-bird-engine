@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <ios>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -41,8 +42,7 @@ WBE::Path write_utils_test_file(std::string_view p_name, std::string_view p_cont
 
 TEST(WBESplitStringTest, SplitsOnEveryToken) {
     EXPECT_EQ(WBE::split_string(std::string("a,bc,d"), ','), (std::vector<std::string>{"a", "bc", "d"}));
-    EXPECT_EQ(WBE::split_string(std::string_view("assets/shaders/x"), '/'),
-        (std::vector<std::string>{"assets", "shaders", "x"}));
+    EXPECT_EQ(WBE::split_string(std::string_view("assets/shaders/x"), '/'), (std::vector<std::string>{"assets", "shaders", "x"}));
 }
 
 TEST(WBESplitStringTest, KeepsEmptyFields) {

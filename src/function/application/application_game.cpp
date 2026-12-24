@@ -24,10 +24,10 @@
 #include "function/game_config/game_config.hh"
 #include "function/input_manager/i_input_manager.hh"
 #include "function/input_manager/input_manager_regular.hh"
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_dummy/renderer_dummy.hh"
 #include "function/rend_vk/renderer_vk.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_defs.hh"
 #include "function/window/i_window.hh"
 #include "function/window/window_sdl.hh"
 #include "resource/resource_manager/resource_manager.hh"
@@ -131,8 +131,7 @@ void ApplicationGame::run_logic() {
         auto frame_duration = frame_end - frame_start;
         const bool should_sleep = !local_delta_settings.is_fixed || local_delta_settings.sleep_to_delta;
         if (should_sleep && frame_duration < logic_frame_interval) {
-            std::this_thread::sleep_until(
-                frame_start + std::chrono::duration_cast<LogicClock::duration>(logic_frame_interval));
+            std::this_thread::sleep_until(frame_start + std::chrono::duration_cast<LogicClock::duration>(logic_frame_interval));
             frame_end = LogicClock::now();
             frame_duration = frame_end - frame_start;
         }
@@ -159,7 +158,7 @@ void ApplicationGame::set_delta_settings(const DeltaSettings& p_delta_settings) 
 }
 
 ApplicationGame::DeltaSettings ApplicationGame::get_delta_settings() const {
-    std::lock_guard lock(delta_settings_mutex);
+    std::scoped_lock lock(delta_settings_mutex);
     return delta_settings;
 }
 

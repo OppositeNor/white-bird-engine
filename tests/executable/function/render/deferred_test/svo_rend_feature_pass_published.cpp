@@ -25,7 +25,9 @@
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_run_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_run_compute_pipelines_sequential_vk.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "i_svo_rend_feature.hh"
+#include "svo_recipe_params.hh"
 #include <atomic>
 #include <cstdint>
 #include <string_view>
@@ -34,10 +36,8 @@
 
 namespace WhiteBirdEngine {
 
-SVORendFeaturePassPublished::SVORendFeaturePassPublished(RendererVK* p_renderer,
-    Ref<MeshResourcesVK> p_static_mesh_resources,
-    const RUAABB3D& p_scene_bounds,
-    bool p_rebuild_static_every_frame)
+SVORendFeaturePassPublished::SVORendFeaturePassPublished(
+    RendererVK* p_renderer, Ref<MeshResourcesVK> p_static_mesh_resources, const RUAABB3D& p_scene_bounds, bool p_rebuild_static_every_frame)
     : ISVORendFeature(p_renderer, std::move(p_static_mesh_resources), p_scene_bounds, "svo_2", "svo_2_dynamic", p_rebuild_static_every_frame) {
 }
 

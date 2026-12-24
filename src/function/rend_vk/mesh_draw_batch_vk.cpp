@@ -13,9 +13,9 @@
    limitations under the License.
 */
 #include "function/rend_vk/mesh_draw_batch_vk.hh"
-#include "function/render/vertex_input_requirement.hh"
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
 #include "function/rend_vk/vertex_input_description_vk.hh"
+#include "function/render/vertex_input_requirement.hh"
 #include <cstddef>
 #include <stdexcept>
 #include <vector>

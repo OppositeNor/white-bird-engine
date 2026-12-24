@@ -24,9 +24,9 @@
 #ifdef _DEBUG
 #include <cstdio>
 // List every allocation still alive when VMA destroys a memory block, before its leak assertion fires.
-#define VMA_LEAK_LOG_FORMAT(format, ...) /* NOLINT */                                                                     \
+#define VMA_LEAK_LOG_FORMAT(format, ...) /* NOLINT */                                                                       \
     do {                                                                                                                    \
-        std::fprintf(stderr, "[VMA leak] " format "\n" __VA_OPT__(, ) __VA_ARGS__);                                       \
+        std::fprintf(stderr, "[VMA leak] " format "\n" __VA_OPT__(, ) __VA_ARGS__);                                         \
     } while (false)
 #endif
 

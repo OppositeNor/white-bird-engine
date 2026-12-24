@@ -15,6 +15,7 @@
 #include "function/rend_vk/vertex_input_description_vk.hh"
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/vertex_input_contract.hh"
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>

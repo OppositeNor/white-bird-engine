@@ -17,9 +17,9 @@
 
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include <vector>
 #include <vulkan/vulkan_core.h>

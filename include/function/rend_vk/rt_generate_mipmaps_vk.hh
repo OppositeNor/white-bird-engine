@@ -19,12 +19,12 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_context_vk.hh"
-#include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rt_params_generate_mipmaps_vk.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -44,8 +44,7 @@ namespace WhiteBirdEngine {
  * downsample rate, rounding down to at least 1; the depth of a 3D image is
  * taken from the image itself. Instances are neither copyable nor movable.
  */
-struct WBE_META(WBE_REND_TASK(generate_mipmaps), WBE_SERIALIZATION_ALIASES(generate_mipmaps)) RTGenerateMipmapsVK final
-    : public IRendTaskVK {
+struct WBE_META(WBE_REND_TASK(generate_mipmaps), WBE_SERIALIZATION_ALIASES(generate_mipmaps)) RTGenerateMipmapsVK final : public IRendTaskVK {
     RTGenerateMipmapsVK() = delete;
     virtual ~RTGenerateMipmapsVK() override = default;
     RTGenerateMipmapsVK(const RTGenerateMipmapsVK&) = delete;

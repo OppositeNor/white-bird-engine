@@ -14,13 +14,14 @@
 */
 #include "core/alloc/i_alloc.hh"
 #include "core/alloc/stack_alloc.hh"
+#include "function/rend_vk/mesh_draw_batch_planner_vk.hh"
+#include "function/rend_vk/mesh_draw_batch_vk.hh"
+#include "function/rend_vk/vertex_input_description_vk.hh"
 #include "function/render/rend_defs.hh"
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/shader_role.hh"
 #include "function/render/vertex_input_requirement.hh"
-#include "function/rend_vk/mesh_draw_batch_planner_vk.hh"
-#include "function/rend_vk/mesh_draw_batch_vk.hh"
-#include "function/rend_vk/vertex_input_description_vk.hh"
+#include "resource/resource_unit/resource_unit.hh"
 #include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <array>
@@ -33,6 +34,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <vector>
+#include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
 
@@ -94,16 +96,14 @@ static RUSubmesh3D make_batch_submesh(
     if (p_extended) {
         roles = p_position_last ? std::span<const std::string_view>(POSITION_LAST) : std::span<const std::string_view>(POSITION_FIRST);
     }
-    const std::array<RUVertexView, 1> bindings{make_batch_vertex_view(p_storage, roles, RUVertexAttributeFormat::FLOAT3, 12, p_vertex_start)};
+    const std::array<RUVertexView, 1> bindings{
+        make_batch_vertex_view(p_storage, roles, RUVertexAttributeFormat::FLOAT3, 12, p_vertex_start)};
     return make_batch_submesh_from_bindings(p_storage, bindings, p_index_start);
 }
 
 // A position binding of 12-byte vertices and a separate weight binding of 4-byte vertices.
-static RUSubmesh3D make_two_binding_batch_submesh(StackAlloc& p_storage,
-    size_t p_position_start,
-    size_t p_weight_start,
-    size_t p_index_start,
-    RefRes<RUBinary> p_weight_binary = MEM_NULL) {
+static RUSubmesh3D make_two_binding_batch_submesh(
+    StackAlloc& p_storage, size_t p_position_start, size_t p_weight_start, size_t p_index_start, RefRes<RUBinary> p_weight_binary = MEM_NULL) {
     constexpr std::array<std::string_view, 1> POSITION{"position"};
     constexpr std::array<std::string_view, 1> WEIGHT{"weight"};
     const std::array<RUVertexView, 2> bindings{
@@ -120,8 +120,7 @@ TEST(WBEMeshDrawBatchPlannerVKTest, GroupsNonAdjacentLayoutsAndPreservesInstance
         make_batch_submesh(storage, 120, 0), make_batch_submesh(storage, 240, 12, true), make_batch_submesh(storage, 12, 24)};
     submeshes[2].instance_count = 4;
     const std::array<uint32_t, 3> first_instances{7, 20, 31};
-    auto result =
-        MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
+    auto result = MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
     ASSERT_EQ(result.commands.size(), 3U);
     ASSERT_EQ(result.batches.size(), 2U);
     EXPECT_EQ(result.batches[0].first_draw, 0U);
@@ -146,8 +145,7 @@ TEST(WBEMeshDrawBatchPlannerVKTest, SplitsAtDeviceDrawLimit) {
     RendAlloc alloc(WBE_KI_B(128));
     std::array submeshes{make_batch_submesh(storage, 0, 0), make_batch_submesh(storage, 36, 12), make_batch_submesh(storage, 72, 24)};
     const std::array<uint32_t, 3> first_instances{0, 1, 2};
-    auto result =
-        MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 2);
+    auto result = MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 2);
     ASSERT_EQ(result.batches.size(), 2U);
     EXPECT_EQ(result.batches[0].draw_count, 2U);
     EXPECT_EQ(result.batches[1].first_draw, 2U);
@@ -208,8 +206,7 @@ TEST(WBEMeshDrawBatchPlannerVKTest, SeparatesDifferentAttributeOffsetsAndUnalign
         make_batch_submesh(storage, 72, 12, true, true),
         make_batch_submesh(storage, 148, 24, true)};
     const std::array<uint32_t, 3> first_instances{0, 1, 2};
-    auto result =
-        MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
+    auto result = MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
     ASSERT_EQ(result.batches.size(), 3U);
     EXPECT_EQ(result.batches[0].vertex_bindings[0].attributes.get()[0].role.get_name(), "position");
     EXPECT_EQ(result.batches[1].vertex_bindings[0].attributes.get()[0].role.get_name(), "normal");
@@ -223,8 +220,7 @@ TEST(WBEMeshDrawBatchPlannerVKTest, SplitsBeforeSignedVertexOffsetOverflow) {
     std::array submeshes{
         make_batch_submesh(storage, 0, 0), make_batch_submesh(storage, boundary, 12), make_batch_submesh(storage, boundary + 12, 24)};
     const std::array<uint32_t, 3> first_instances{0, 1, 2};
-    auto result =
-        MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
+    auto result = MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
     ASSERT_EQ(result.batches.size(), 2U);
     EXPECT_EQ(result.commands[1].vertexOffset, std::numeric_limits<int32_t>::max());
     EXPECT_EQ(result.commands[2].vertexOffset, 0);
@@ -237,18 +233,14 @@ TEST(WBEMeshDrawBatchPlannerVKTest, SkipsEmptyDrawsAndRejectsInvalidArguments) {
     submeshes[0].indices.index_count = 0;
     submeshes[1].instance_count = 0;
     const std::array<uint32_t, 2> first_instances{0, 0};
-    auto result =
-        MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
+    auto result = MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
     EXPECT_TRUE(result.commands.empty());
     EXPECT_TRUE(result.batches.empty());
-    EXPECT_THROW(MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 0),
-        std::runtime_error);
-    EXPECT_THROW(MeshDrawBatchPlannerVK().build(&alloc, submeshes, {}, 100),
-        std::runtime_error);
+    EXPECT_THROW(MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 0), std::runtime_error);
+    EXPECT_THROW(MeshDrawBatchPlannerVK().build(&alloc, submeshes, {}, 100), std::runtime_error);
     submeshes[0].indices.index_count = 3;
     submeshes[0].indices.binary.start = 1;
-    EXPECT_THROW(MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100),
-        std::runtime_error);
+    EXPECT_THROW(MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100), std::runtime_error);
 }
 
 TEST(WBEMeshDrawBatchPlannerVKTest, BatchesBindingsWhoseFirstVerticesShiftTogether) {
@@ -257,8 +249,7 @@ TEST(WBEMeshDrawBatchPlannerVKTest, BatchesBindingsWhoseFirstVerticesShiftTogeth
     // Both submeshes start 3 vertices apart in both bindings.
     std::array submeshes{make_two_binding_batch_submesh(storage, 0, 0, 0), make_two_binding_batch_submesh(storage, 36, 12, 12)};
     const std::array<uint32_t, 2> first_instances{0, 1};
-    auto result =
-        MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
+    auto result = MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
     ASSERT_EQ(result.batches.size(), 1U);
     const auto& batch = result.batches[0];
     ASSERT_EQ(batch.vertex_bindings.size(), 2U);
@@ -276,8 +267,7 @@ TEST(WBEMeshDrawBatchPlannerVKTest, SeparatesBindingsWhoseFirstVerticesDiffer) {
     // The second submesh starts 3 vertices later in the position binding but 6 vertices later in the weight binding.
     std::array submeshes{make_two_binding_batch_submesh(storage, 0, 0, 0), make_two_binding_batch_submesh(storage, 36, 24, 12)};
     const std::array<uint32_t, 2> first_instances{0, 1};
-    auto result =
-        MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
+    auto result = MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
     ASSERT_EQ(result.batches.size(), 2U);
     EXPECT_EQ(result.batches[1].vertex_buffer_offsets, (std::vector<VkDeviceSize>{36, 24}));
     EXPECT_EQ(result.commands[1].vertexOffset, 0);
@@ -291,8 +281,7 @@ TEST(WBEMeshDrawBatchPlannerVKTest, SeparatesBindingsReadingDifferentBinaries) {
     std::array submeshes{make_two_binding_batch_submesh(storage, 0, 0, 0, RefRes<RUBinary>(first_binary, &storage)),
         make_two_binding_batch_submesh(storage, 36, 12, 12, RefRes<RUBinary>(second_binary, &storage))};
     const std::array<uint32_t, 2> first_instances{0, 1};
-    auto result =
-        MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
+    auto result = MeshDrawBatchPlannerVK().build(&alloc, submeshes, first_instances, 100);
     ASSERT_EQ(result.batches.size(), 2U);
     EXPECT_EQ(result.batches[0].vertex_binaries[1], RefRes<RUBinary>(first_binary, &storage));
     EXPECT_EQ(result.batches[1].vertex_binaries[1], RefRes<RUBinary>(second_binary, &storage));
@@ -314,7 +303,8 @@ TEST(WBEMeshDrawBatchVKTest, ResolvesVertexInputAndBindsOnlyTheBindingsTheRequir
     const RUSubmesh3D submesh = make_two_binding_batch_submesh(storage, 0, 0, 0);
     MeshDrawBatchVK batch;
     batch.vertex_bindings = submesh.get_vertex_bindings();
-    batch.vertex_buffers = {VertexBufferBindingVK{.buffer_index = 0, .offset = 24}, VertexBufferBindingVK{.buffer_index = 1, .offset = 8}};
+    batch.vertex_buffers = {
+        VertexBufferBindingVK{.buffer_index = 0, .offset = 24}, VertexBufferBindingVK{.buffer_index = 1, .offset = 8}};
 
     VertexInputRequirement weight_only;
     weight_only.attributes.push_back(

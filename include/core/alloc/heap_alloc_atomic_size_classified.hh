@@ -135,20 +135,13 @@ public:
      * @param p_large_capacity The capacity for allocations above 1 MiB.
      * @return The small, medium, and large size classes.
      */
-    static constexpr std::array<SizeClass, 3> make_default_size_classes(
-        size_t p_small_capacity = DEFAULT_SMALL_CAPACITY,
+    static constexpr std::array<SizeClass, 3> make_default_size_classes(size_t p_small_capacity = DEFAULT_SMALL_CAPACITY,
         size_t p_medium_capacity = DEFAULT_MEDIUM_CAPACITY,
         size_t p_large_capacity = DEFAULT_LARGE_CAPACITY) {
         return {
-            SizeClass{.max_allocation_size = DEFAULT_SMALL_MAX_ALLOCATION_SIZE,
-                .capacity = p_small_capacity,
-                .arena_count = DEFAULT_SMALL_ARENA_COUNT},
-            SizeClass{.max_allocation_size = DEFAULT_MEDIUM_MAX_ALLOCATION_SIZE,
-                .capacity = p_medium_capacity,
-                .arena_count = DEFAULT_MEDIUM_ARENA_COUNT},
-            SizeClass{.max_allocation_size = std::numeric_limits<size_t>::max(),
-                .capacity = p_large_capacity,
-                .arena_count = DEFAULT_LARGE_ARENA_COUNT},
+            SizeClass{.max_allocation_size = DEFAULT_SMALL_MAX_ALLOCATION_SIZE, .capacity = p_small_capacity, .arena_count = DEFAULT_SMALL_ARENA_COUNT},
+            SizeClass{.max_allocation_size = DEFAULT_MEDIUM_MAX_ALLOCATION_SIZE, .capacity = p_medium_capacity, .arena_count = DEFAULT_MEDIUM_ARENA_COUNT},
+            SizeClass{.max_allocation_size = std::numeric_limits<size_t>::max(), .capacity = p_large_capacity, .arena_count = DEFAULT_LARGE_ARENA_COUNT},
         };
     }
 

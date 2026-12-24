@@ -20,7 +20,9 @@
 #include "function/rend_vk/mesh_resources_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "i_svo_rend_feature.hh"
+#include "svo_recipe_params.hh"
 #include <atomic>
 #include <cstdint>
 #include <string_view>
@@ -29,10 +31,8 @@
 
 namespace WhiteBirdEngine {
 
-SVORendFeatureAtomic::SVORendFeatureAtomic(RendererVK* p_renderer,
-    Ref<MeshResourcesVK> p_static_mesh_resources,
-    const RUAABB3D& p_scene_bounds,
-    bool p_rebuild_static_every_frame)
+SVORendFeatureAtomic::SVORendFeatureAtomic(
+    RendererVK* p_renderer, Ref<MeshResourcesVK> p_static_mesh_resources, const RUAABB3D& p_scene_bounds, bool p_rebuild_static_every_frame)
     : ISVORendFeature(p_renderer, std::move(p_static_mesh_resources), p_scene_bounds, "svo", "svo_dynamic", p_rebuild_static_every_frame) {
 }
 

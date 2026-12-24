@@ -21,13 +21,14 @@
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
 #include "function/function_utils.hh"
-#include "function/render/debug_data.hh"
-#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/rend_vk/device_memory_vk.hh"
-#include "function/render/ro_buffer.hh"
-#include "function/render/i_rend_object.hh"
+#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_staging_buffer_vk.hh"
+#include "function/render/debug_data.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/ro_buffer.hh"
 #include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <cstddef>
@@ -36,9 +37,9 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
-#include <string_view>
 #include <vulkan/vulkan_core.h>
 namespace WhiteBirdEngine {
 
@@ -504,6 +505,7 @@ public:
 
 protected:
     virtual void apply_debug_name(std::string_view p_name) override;
+
 private:
     const RendContextVK* rend_data = nullptr;
     void* mapped_memory = nullptr;

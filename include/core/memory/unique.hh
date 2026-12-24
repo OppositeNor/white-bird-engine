@@ -52,8 +52,7 @@ public:
     }
     // Unique is not copyable.
     Unique(const Unique&) = delete;
-    Unique(Unique&& p_other) noexcept
-        : mem_id(p_other.mem_id), alloc(p_other.alloc), object_offset(p_other.object_offset) {
+    Unique(Unique&& p_other) noexcept : mem_id(p_other.mem_id), alloc(p_other.alloc), object_offset(p_other.object_offset) {
         p_other.mem_id = MEM_NULL;
     }
     Unique& operator=(const Unique&) = delete;

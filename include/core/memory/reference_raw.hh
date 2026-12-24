@@ -49,11 +49,9 @@ public:
     using ObjType = T;
     RefRaw() = default;
     ~RefRaw() = default;
-    RefRaw(const RefRaw& p_other)
-        : mem_id(p_other.mem_id), alloc(p_other.alloc), object_offset(p_other.object_offset) {
+    RefRaw(const RefRaw& p_other) : mem_id(p_other.mem_id), alloc(p_other.alloc), object_offset(p_other.object_offset) {
     }
-    RefRaw(RefRaw&& p_other) noexcept
-        : mem_id(p_other.mem_id), alloc(p_other.alloc), object_offset(p_other.object_offset) {
+    RefRaw(RefRaw&& p_other) noexcept : mem_id(p_other.mem_id), alloc(p_other.alloc), object_offset(p_other.object_offset) {
         p_other.mem_id = MEM_NULL;
     }
     RefRaw& operator=(const RefRaw& p_other) {

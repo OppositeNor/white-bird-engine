@@ -56,7 +56,7 @@ std::future<void> JobBufferRingSPSC::add_job(std::function<void()> p_job) {
 
     Ref<std::promise<void>> completion_promise = make_ref<std::promise<void>>(alloc);
     std::future<void> completion_future = completion_promise->get_future();
-    buffer[head_l] = [job = std::move(p_job), completion_promise]() mutable {
+    buffer[head_l] = [job = std::move(p_job), completion_promise] mutable {
         try {
             job();
             completion_promise->set_value();

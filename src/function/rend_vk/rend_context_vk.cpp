@@ -13,14 +13,16 @@
    limitations under the License.
 */
 #include "function/rend_vk/rend_context_vk.hh"
+#include "core/memory/reference_strong.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
-#include "function/rend_vk/ro_image_vk.hh"
-#include "function/rend_vk/ro_image_view_vk.hh"
-#include "function/rend_vk/ro_sampler_vk.hh"
-#include "function/rend_vk/ro_staging_buffer_vk.hh"
-#include "function/rend_vk/ro_shader_vk.hh"
-#include "function/rend_vk/ro_graphics_pipeline_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
+#include "function/rend_vk/ro_graphics_pipeline_vk.hh"
+#include "function/rend_vk/ro_image_view_vk.hh"
+#include "function/rend_vk/ro_image_vk.hh"
+#include "function/rend_vk/ro_sampler_vk.hh"
+#include "function/rend_vk/ro_shader_vk.hh"
+#include "function/rend_vk/ro_staging_buffer_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <stdexcept>
 
 namespace WhiteBirdEngine {

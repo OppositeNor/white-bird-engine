@@ -19,17 +19,17 @@
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_task_create_utils_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_params_run_compute_pipelines_sequential_vk.hh"
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/render/rend_defs.hh"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -51,8 +51,7 @@ ShaderDescHeapLayoutVK bound_layout(const RTRunComputePipelinesSequentialVK::Ent
             return p_field.resource_id == shader_resource_id;
         });
         if (!reflected) {
-            throw std::runtime_error(std::format(
-                "RTRunComputePipelinesSequentialVK: binding '{}' is not reflected by the dispatch's compute pipeline.",
+            throw std::runtime_error(std::format("RTRunComputePipelinesSequentialVK: binding '{}' is not reflected by the dispatch's compute pipeline.",
                 shader_resource_id));
         }
     }
@@ -77,8 +76,7 @@ void read_dispatch_bindings(const DataValue& p_bindings, size_t p_dispatch_index
     }
     for (const auto& [shader_resource_id, task_resource_id] : p_bindings.as_map()) {
         if (!task_resource_id.is_string()) {
-            throw std::runtime_error(std::format(
-                "RTRunComputePipelinesSequentialVK: binding '{}' of dispatch {} must map to a task-local resource id string.",
+            throw std::runtime_error(std::format("RTRunComputePipelinesSequentialVK: binding '{}' of dispatch {} must map to a task-local resource id string.",
                 shader_resource_id,
                 p_dispatch_index));
         }
@@ -161,8 +159,8 @@ void RTRunComputePipelinesSequentialVK::record(VkCommandBuffer p_command_buffer,
         if (entry.indirect_buffer_id.empty()) {
             vkCmdDispatch(p_command_buffer, entry.group_count.width, entry.group_count.height, entry.group_count.depth);
         } else {
-            Ref<ROBufferVK> indirect_buffer =
-                WBE_REQUIRES_VALID(indirect_buffer_containers[i]->get(rend_data->current_frame_slot).dynamic_cast_ref<ROBufferVK>());
+            Ref<ROBufferVK> indirect_buffer = WBE_REQUIRES_VALID(
+                indirect_buffer_containers[i]->get(rend_data->current_frame_slot).dynamic_cast_ref<ROBufferVK>());
             if (indirect_buffer->fields().buffer_size < entry.indirect_offset + sizeof(VkDispatchIndirectCommand)) {
                 throw std::runtime_error("RTRunComputePipelinesSequentialVK: indirect buffer is too small for the dispatch command.");
             }
@@ -179,9 +177,11 @@ void RTRunComputePipelinesSequentialVK::record(VkCommandBuffer p_command_buffer,
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
             .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
             .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-            .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | (next_indirect ? VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT : VK_PIPELINE_STAGE_2_NONE),
-            .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                             VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | (next_indirect ? VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT : VK_ACCESS_2_NONE),
+            .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                            (next_indirect ? VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT : VK_PIPELINE_STAGE_2_NONE),
+            .dstAccessMask = VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                             VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
+                             (next_indirect ? VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT : VK_ACCESS_2_NONE),
         };
         VkDependencyInfo dependency_info{
             .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
@@ -210,7 +210,8 @@ void RTRunComputePipelinesSequentialVK::set_push_constant(size_t p_entry_index, 
     desc_bindings[p_entry_index]->set_push_constant(p_name, p_value);
 }
 
-Unique<IRendTaskVK> RTRunComputePipelinesSequentialVK::create(const RendContextVK* p_rend_data, IRendGraph* p_rend_graph,
+Unique<IRendTaskVK> RTRunComputePipelinesSequentialVK::create(const RendContextVK* p_rend_data,
+    IRendGraph* p_rend_graph,
     const RTParamsRunComputePipelinesSequentialVK& p_params,
     const RendGraphContextVK& /*p_context*/) {
     if (p_params.dispatches.empty()) {
@@ -232,7 +233,8 @@ Unique<IRendTaskVK> RTRunComputePipelinesSequentialVK::create(const RendContextV
         push_constants.push_back(resolve_task_push_constants_vk(entry.push_constants, layouts, "RTRunComputePipelinesSequentialVK"));
         Entry dispatch_entry(p_rend_data->alloc);
         dispatch_entry.pipeline = std::move(pipeline);
-        dispatch_entry.group_count = VkExtent3D{.width = entry.group_count_x, .height = entry.group_count_y, .depth = entry.group_count_z};
+        dispatch_entry.group_count =
+            VkExtent3D{.width = entry.group_count_x, .height = entry.group_count_y, .depth = entry.group_count_z};
         dispatch_entry.indirect_buffer_id = entry.indirect_buffer;
         dispatch_entry.indirect_offset = entry.indirect_offset;
         read_dispatch_bindings(entry.bindings, i, dispatch_entry);

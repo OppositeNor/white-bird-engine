@@ -44,57 +44,57 @@ public:
         std::function<void(std::function<void(WBE::RefRes<char>)>, std::string_view)> create_ref_to_callback = nullptr;
 
         Builder& set_get_resource_callback(std::function<WBE::RefRes<char>(std::string_view)> p_callback) {
-            get_resource_callback = p_callback;
+            get_resource_callback = std::move(p_callback);
             return *this;
         }
 
         Builder& set_try_get_resource_callback(std::function<WBE::RefRes<char>(std::string_view)> p_callback) {
-            try_get_resource_callback = p_callback;
+            try_get_resource_callback = std::move(p_callback);
             return *this;
         }
 
         Builder& set_get_size_callback(std::function<size_t()> p_callback) {
-            get_size_callback = p_callback;
+            get_size_callback = std::move(p_callback);
             return *this;
         }
 
         Builder& set_push_data_callback(std::function<WBE::RefRes<char>(size_t, const void*)> p_callback) {
-            push_data_callback = p_callback;
+            push_data_callback = std::move(p_callback);
             return *this;
         }
 
         Builder& set_get_data_callback(std::function<void*(WBE::MemID)> p_callback) {
-            get_data_callback = p_callback;
+            get_data_callback = std::move(p_callback);
             return *this;
         }
 
         Builder& set_get_data_const_callback(std::function<const void*(WBE::MemID)> p_callback) {
-            get_data_const_callback = p_callback;
+            get_data_const_callback = std::move(p_callback);
             return *this;
         }
 
         Builder& set_get_all_keys_callback(std::function<std::vector<std::string>()> p_callback) {
-            get_all_keys_callback = p_callback;
+            get_all_keys_callback = std::move(p_callback);
             return *this;
         }
 
         Builder& set_contains_callback(std::function<bool(std::string_view)> p_callback) {
-            contains_callback = p_callback;
+            contains_callback = std::move(p_callback);
             return *this;
         }
 
         Builder& set_reserve_res_unit_storage_callback(std::function<WBE::RefRes<char>(std::string_view, size_t)> p_callback) {
-            reserve_res_unit_storage_callback = p_callback;
+            reserve_res_unit_storage_callback = std::move(p_callback);
             return *this;
         }
 
         Builder& set_register_res_unit_destructor_callback(std::function<void(void*, void (*)(void*))> p_callback) {
-            register_res_unit_destructor_callback = p_callback;
+            register_res_unit_destructor_callback = std::move(p_callback);
             return *this;
         }
 
         Builder& set_create_ref_to_callback(std::function<void(std::function<void(WBE::RefRes<char>)>, std::string_view)> p_callback) {
-            create_ref_to_callback = p_callback;
+            create_ref_to_callback = std::move(p_callback);
             return *this;
         }
 
@@ -128,8 +128,8 @@ public:
         std::function<void(std::function<void(WBE::RefRes<char>)>, std::string_view)> p_create_ref_to_cb,
         std::ostream& p_os)
         : get_resource_callback(p_get_resource_cb), try_get_resource_callback(p_try_get_resource_cb),
-          get_size_callback(p_get_size_cb), push_data_callback(p_push_data_cb),
-          get_data_callback(p_get_data_cb), get_data_const_callback(p_get_data_const_cb), get_all_keys_callback(p_get_all_keys_cb),
+          get_size_callback(p_get_size_cb), push_data_callback(p_push_data_cb), get_data_callback(p_get_data_cb),
+          get_data_const_callback(p_get_data_const_cb), get_all_keys_callback(p_get_all_keys_cb),
           contains_callback(p_contains_cb), reserve_res_unit_storage_callback(p_reserve_res_unit_storage_cb),
           register_res_unit_destructor_callback(p_register_res_unit_destructor_cb),
           create_ref_to_callback(p_create_ref_to_cb), os(&p_os) {

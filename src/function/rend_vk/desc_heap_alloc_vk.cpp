@@ -15,9 +15,10 @@
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_desc_heap_vk.hh"
+#include "function/render/rend_defs.hh"
 
 #include <algorithm>
 #include <cstdint>
@@ -60,14 +61,12 @@ VkDeviceSize DescHeapConfigVK::reserve_arena_bytes(uint32_t p_desc_count, VkDevi
     return byte_offset;
 }
 
-DescHeapAllocVK::Arena::Arena(
-    RendAlloc* p_alloc, Ref<RODescHeapVK> p_view, VkDeviceSize p_byte_offset, VkDeviceSize p_byte_size)
+DescHeapAllocVK::Arena::Arena(RendAlloc* p_alloc, Ref<RODescHeapVK> p_view, VkDeviceSize p_byte_offset, VkDeviceSize p_byte_size)
     : view(std::move(p_view)), byte_offset(p_byte_offset), byte_size(p_byte_size), free_ranges(p_alloc) {
     free_ranges.push_back({.first_index = view->get_first_index(), .count = view->get_capacity()});
 }
 
-DescHeapAllocVK::Heap::Heap(
-    RendAlloc* p_alloc, DescHeapTypeVK p_type, Ref<RODescHeapVK::Backing> p_backing, VkDeviceSize p_usable_size)
+DescHeapAllocVK::Heap::Heap(RendAlloc* p_alloc, DescHeapTypeVK p_type, Ref<RODescHeapVK::Backing> p_backing, VkDeviceSize p_usable_size)
     : type(p_type), backing(std::move(p_backing)), usable_size(p_usable_size), arenas(p_alloc) {
 }
 
@@ -91,19 +90,16 @@ DescHeapIDVK DescHeapAllocVK::create_heap(const DescHeapConfigVK& p_config) {
     if (heaps.size() >= std::numeric_limits<DescHeapIDVK>::max()) {
         throw std::runtime_error("Failed to create descriptor heap: heap identifier exceeds uint32.");
     }
-    auto backing = make_ref<RODescHeapVK::Backing>(
-        alloc, rend_data, p_config.usable_size, p_config.reserved_size, p_config.alignment);
+    auto backing = make_ref<RODescHeapVK::Backing>(alloc, rend_data, p_config.usable_size, p_config.reserved_size, p_config.alignment);
     DescHeapIDVK heap_id = static_cast<DescHeapIDVK>(heaps.size());
     heaps.emplace_back(alloc, p_config.type, std::move(backing), p_config.usable_size);
     return heap_id;
 }
 
-DescArenaIDVK DescHeapAllocVK::allocate_arena(
-    DescHeapIDVK p_heap_id, const DescArenaConfigVK& p_config) {
+DescArenaIDVK DescHeapAllocVK::allocate_arena(DescHeapIDVK p_heap_id, const DescArenaConfigVK& p_config) {
     Heap& heap = get_heap(p_heap_id);
-    if (p_config.desc_stride == 0 || p_config.desc_count == 0 ||
-        p_config.desc_alignment == 0 || p_config.byte_offset % p_config.desc_stride != 0 ||
-        p_config.byte_offset % p_config.desc_alignment != 0 ||
+    if (p_config.desc_stride == 0 || p_config.desc_count == 0 || p_config.desc_alignment == 0 ||
+        p_config.byte_offset % p_config.desc_stride != 0 || p_config.byte_offset % p_config.desc_alignment != 0 ||
         p_config.desc_stride % p_config.desc_alignment != 0) {
         throw std::runtime_error("Failed to create descriptor arena: invalid stride, alignment, or count.");
     }
@@ -122,13 +118,8 @@ DescArenaIDVK DescHeapAllocVK::allocate_arena(
         heap.arenas.size() >= std::numeric_limits<DescArenaIDVK>::max()) {
         throw std::runtime_error("Failed to create descriptor arena: index exceeds uint32.");
     }
-    auto view = make_ref<RODescHeapVK>(alloc,
-        rend_data,
-        heap.backing,
-        heap.type,
-        static_cast<uint32_t>(first_index),
-        p_config.desc_count,
-        p_config.desc_stride);
+    auto view = make_ref<RODescHeapVK>(
+        alloc, rend_data, heap.backing, heap.type, static_cast<uint32_t>(first_index), p_config.desc_count, p_config.desc_stride);
     DescArenaIDVK arena_id = static_cast<DescArenaIDVK>(heap.arenas.size());
     heap.arenas.emplace_back(alloc, std::move(view), p_config.byte_offset, byte_size);
     return arena_id;
@@ -156,8 +147,7 @@ DescHeapAllocVK::Arena& DescHeapAllocVK::get_arena(DescHeapIDVK p_heap_id, DescA
     return heap.arenas[p_arena_id];
 }
 
-const DescHeapAllocVK::Arena& DescHeapAllocVK::get_arena(
-    DescHeapIDVK p_heap_id, DescArenaIDVK p_arena_id) const {
+const DescHeapAllocVK::Arena& DescHeapAllocVK::get_arena(DescHeapIDVK p_heap_id, DescArenaIDVK p_arena_id) const {
     const Heap& heap = get_heap(p_heap_id);
     if (p_arena_id >= heap.arenas.size()) {
         throw std::runtime_error("Descriptor arena identifier is invalid.");
@@ -199,13 +189,11 @@ bool DescHeapAllocVK::is_allocated(const Arena& p_arena, uint32_t p_first_index,
     return true;
 }
 
-bool DescHeapAllocVK::owns_desc(
-    DescHeapIDVK p_heap_id, DescArenaIDVK p_arena_id, uint32_t p_first_index, uint32_t p_count) const {
+bool DescHeapAllocVK::owns_desc(DescHeapIDVK p_heap_id, DescArenaIDVK p_arena_id, uint32_t p_first_index, uint32_t p_count) const {
     return is_allocated(get_arena(p_heap_id, p_arena_id), p_first_index, p_count);
 }
 
-void DescHeapAllocVK::deallocate_desc(
-    DescHeapIDVK p_heap_id, DescArenaIDVK p_arena_id, uint32_t p_first_index, uint32_t p_count) {
+void DescHeapAllocVK::deallocate_desc(DescHeapIDVK p_heap_id, DescArenaIDVK p_arena_id, uint32_t p_first_index, uint32_t p_count) {
     Arena& arena = get_arena(p_heap_id, p_arena_id);
     if (!is_allocated(arena, p_first_index, p_count)) {
         throw std::runtime_error("Failed to release descriptor range: range is not allocated in this arena.");
@@ -252,8 +240,7 @@ void DescHeapAllocVK::write_sampler_desc(
     arena.view->write_sampler_desc(p_index, p_sampler);
 }
 
-void DescHeapAllocVK::bind_heaps(
-    VkCommandBuffer p_command_buffer, DescHeapIDVK p_resource_heap_id, DescHeapIDVK p_sampler_heap_id) const {
+void DescHeapAllocVK::bind_heaps(VkCommandBuffer p_command_buffer, DescHeapIDVK p_resource_heap_id, DescHeapIDVK p_sampler_heap_id) const {
     const Heap& resource_heap = get_heap(p_resource_heap_id);
     const Heap& sampler_heap = get_heap(p_sampler_heap_id);
     if (resource_heap.type != DescHeapTypeVK::RESOURCE || sampler_heap.type != DescHeapTypeVK::SAMPLER) {

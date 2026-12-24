@@ -13,6 +13,7 @@
    limitations under the License.
 */
 #include "core/alloc/heap_alloc_ram.hh"
+#include "core/alloc/i_alloc.hh"
 #include "core/cache/weak_cache.hh"
 #include "core/memory/reference_strong.hh"
 #include <gtest/gtest.h>

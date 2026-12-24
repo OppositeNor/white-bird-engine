@@ -20,8 +20,8 @@
 #include "core/data/data_value.hh"
 #include "core/engine_core.hh"
 #include "core/parser/parser_json.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/rend_vk_resource_unit_loader.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "function/scene/scene_resource_unit.hh"
 #include "function/scene/scene_resource_unit_loader.hh"
 #include "glm/ext/matrix_transform.hpp"
@@ -403,20 +403,20 @@ protected:
         WBE::StackAlloc& p_stack_alloc, const WBE::RUSchemaSDF& p_scheme, WBE::RefRes<WBE::RUTexture> p_texture) {
         std::stringstream stream;
         WBE::RefRes<WBE::RUSDF> captured_sdf = WBE::MEM_NULL;
-        auto resource_chunk =
-            MockResourceChunk::Builder()
-                .set_reserve_res_unit_storage_callback(
-                    [&p_stack_alloc, &captured_sdf](std::string_view, size_t p_size) -> WBE::RefRes<char> {
-                        WBE::RefRes<char> resource(p_stack_alloc.allocate(p_size), &p_stack_alloc);
-                        captured_sdf = resource.force_cast<WBE::RUSDF>();
-                        return resource;
-                    })
-                .set_create_ref_to_callback([&p_texture](std::function<void(WBE::RefRes<char>)> p_assign_ref, std::string_view p_key) {
-                    if (p_key == "loaded_sdf_texture") {
-                        p_assign_ref(p_texture.force_cast<char>());
-                    }
-                })
-                .build(stream);
+        auto resource_chunk = MockResourceChunk::Builder()
+                                  .set_reserve_res_unit_storage_callback(
+                                      [&p_stack_alloc, &captured_sdf](std::string_view, size_t p_size) -> WBE::RefRes<char> {
+                                          WBE::RefRes<char> resource(p_stack_alloc.allocate(p_size), &p_stack_alloc);
+                                          captured_sdf = resource.force_cast<WBE::RUSDF>();
+                                          return resource;
+                                      })
+                                  .set_create_ref_to_callback(
+                                      [&p_texture](std::function<void(WBE::RefRes<char>)> p_assign_ref, std::string_view p_key) {
+                                          if (p_key == "loaded_sdf_texture") {
+                                              p_assign_ref(p_texture.force_cast<char>());
+                                          }
+                                      })
+                                  .build(stream);
         WBE::ResourceUnitLoaderSDF loader;
         loader.populate_scheme(*resource_chunk, p_scheme);
         return captured_sdf;
@@ -442,21 +442,20 @@ protected:
                     }
                     return resource;
                 })
-            .set_create_ref_to_callback(
-                [this, &p_stack_alloc](std::function<void(WBE::RefRes<char>)> p_assign_ref, std::string_view p_key) {
-                    if (p_key == "loaded_geometry") {
-                        std::array<uint8_t, 64> data{};
-                        WBE::RUBinary binary;
-                        binary.data = push_test_object(p_stack_alloc, data).force_cast<char>();
-                        binary.size = data.size();
-                        p_assign_ref(push_test_object(p_stack_alloc, binary).force_cast<char>());
-                        return;
-                    }
-                    if (p_key == "loaded_material") {
-                        WBE::RUMaterial material;
-                        p_assign_ref(push_test_object(p_stack_alloc, material).force_cast<char>());
-                    }
-                })
+            .set_create_ref_to_callback([this, &p_stack_alloc](std::function<void(WBE::RefRes<char>)> p_assign_ref, std::string_view p_key) {
+                if (p_key == "loaded_geometry") {
+                    std::array<uint8_t, 64> data{};
+                    WBE::RUBinary binary;
+                    binary.data = push_test_object(p_stack_alloc, data).force_cast<char>();
+                    binary.size = data.size();
+                    p_assign_ref(push_test_object(p_stack_alloc, binary).force_cast<char>());
+                    return;
+                }
+                if (p_key == "loaded_material") {
+                    WBE::RUMaterial material;
+                    p_assign_ref(push_test_object(p_stack_alloc, material).force_cast<char>());
+                }
+            })
             .build(p_stream);
     }
 
@@ -480,29 +479,28 @@ protected:
                     }
                     return resource;
                 })
-            .set_create_ref_to_callback(
-                [this, &p_stack_alloc](std::function<void(WBE::RefRes<char>)> p_assign_ref, std::string_view p_key) {
-                    if (p_key == "loaded_vertices") {
-                        std::array<uint8_t, sizeof(float) * 9> data{};
-                        WBE::RUBinary binary;
-                        binary.data = push_test_object(p_stack_alloc, data).force_cast<char>();
-                        binary.size = data.size();
-                        p_assign_ref(push_test_object(p_stack_alloc, binary).force_cast<char>());
-                        return;
-                    }
-                    if (p_key == "loaded_indices") {
-                        std::array<uint8_t, sizeof(uint32_t) * 3> data{};
-                        WBE::RUBinary binary;
-                        binary.data = push_test_object(p_stack_alloc, data).force_cast<char>();
-                        binary.size = data.size();
-                        p_assign_ref(push_test_object(p_stack_alloc, binary).force_cast<char>());
-                        return;
-                    }
-                    if (p_key == "loaded_material") {
-                        WBE::RUMaterial material;
-                        p_assign_ref(push_test_object(p_stack_alloc, material).force_cast<char>());
-                    }
-                })
+            .set_create_ref_to_callback([this, &p_stack_alloc](std::function<void(WBE::RefRes<char>)> p_assign_ref, std::string_view p_key) {
+                if (p_key == "loaded_vertices") {
+                    std::array<uint8_t, sizeof(float) * 9> data{};
+                    WBE::RUBinary binary;
+                    binary.data = push_test_object(p_stack_alloc, data).force_cast<char>();
+                    binary.size = data.size();
+                    p_assign_ref(push_test_object(p_stack_alloc, binary).force_cast<char>());
+                    return;
+                }
+                if (p_key == "loaded_indices") {
+                    std::array<uint8_t, sizeof(uint32_t) * 3> data{};
+                    WBE::RUBinary binary;
+                    binary.data = push_test_object(p_stack_alloc, data).force_cast<char>();
+                    binary.size = data.size();
+                    p_assign_ref(push_test_object(p_stack_alloc, binary).force_cast<char>());
+                    return;
+                }
+                if (p_key == "loaded_material") {
+                    WBE::RUMaterial material;
+                    p_assign_ref(push_test_object(p_stack_alloc, material).force_cast<char>());
+                }
+            })
             .build(p_stream);
     }
 
@@ -1529,14 +1527,13 @@ TEST_F(ResourcePopulatorTest, RendGraphDefaultsToEmptyParameters) {
     WBE::StackAlloc stack_alloc(8192);
     std::stringstream stream;
     WBE::RefRes<WBE::RURendGraph> captured_graph = WBE::MEM_NULL;
-    auto resource_chunk =
-        MockResourceChunk::Builder()
-            .set_reserve_res_unit_storage_callback([&stack_alloc, &captured_graph](std::string_view, size_t p_size) {
-                WBE::RefRes<char> resource(stack_alloc.allocate(p_size), &stack_alloc);
-                captured_graph = resource.force_cast<WBE::RURendGraph>();
-                return resource;
-            })
-            .build(stream);
+    auto resource_chunk = MockResourceChunk::Builder()
+                              .set_reserve_res_unit_storage_callback([&stack_alloc, &captured_graph](std::string_view, size_t p_size) {
+                                  WBE::RefRes<char> resource(stack_alloc.allocate(p_size), &stack_alloc);
+                                  captured_graph = resource.force_cast<WBE::RURendGraph>();
+                                  return resource;
+                              })
+                              .build(stream);
     WBE::RUSchemaRendGraph scheme;
     scheme.id = "loaded_graph";
     scheme.type = "rend_graph";
@@ -1761,18 +1758,17 @@ TEST_F(ResourcePopulatorTest, EmplaceResUnitRegistersDestructorForNonTrivialReso
     int construct_count = 0;
     int destroy_count = 0;
 
-    auto res_chunk =
-        MockResourceChunk::Builder()
-            .set_reserve_res_unit_storage_callback([&stack_alloc](std::string_view, size_t p_size) -> WBE::RefRes<char> {
-                WBE::MemID mem_id = stack_alloc.allocate(p_size);
-                return WBE::RefRes<char>(mem_id, &stack_alloc);
-            })
-            .set_register_res_unit_destructor_callback(
-                [&registered_resource, &registered_destructor](void* p_resource, void (*p_destructor)(void*)) {
-                    registered_resource = p_resource;
-                    registered_destructor = p_destructor;
-                })
-            .build(stream);
+    auto res_chunk = MockResourceChunk::Builder()
+                         .set_reserve_res_unit_storage_callback([&stack_alloc](std::string_view, size_t p_size) -> WBE::RefRes<char> {
+                             WBE::MemID mem_id = stack_alloc.allocate(p_size);
+                             return WBE::RefRes<char>(mem_id, &stack_alloc);
+                         })
+                         .set_register_res_unit_destructor_callback(
+                             [&registered_resource, &registered_destructor](void* p_resource, void (*p_destructor)(void*)) {
+                                 registered_resource = p_resource;
+                                 registered_destructor = p_destructor;
+                             })
+                         .build(stream);
 
     auto resource = res_chunk->emplace_res_unit<ResourceUnitLoaderTestSupport::NonTrivialTestResourceUnit>(
         "typed_resource", &construct_count, &destroy_count, 17);
@@ -1796,16 +1792,15 @@ TEST_F(ResourcePopulatorTest, EmplaceResUnitSkipsDestructorRegistrationForTrivia
     WBE::StackAlloc stack_alloc(1024);
     int register_destructor_count = 0;
 
-    auto res_chunk =
-        MockResourceChunk::Builder()
-            .set_reserve_res_unit_storage_callback([&stack_alloc](std::string_view, size_t p_size) -> WBE::RefRes<char> {
-                WBE::MemID mem_id = stack_alloc.allocate(p_size);
-                return WBE::RefRes<char>(mem_id, &stack_alloc);
-            })
-            .set_register_res_unit_destructor_callback([&register_destructor_count](void*, void (*)(void*)) {
-                ++register_destructor_count;
-            })
-            .build(stream);
+    auto res_chunk = MockResourceChunk::Builder()
+                         .set_reserve_res_unit_storage_callback([&stack_alloc](std::string_view, size_t p_size) -> WBE::RefRes<char> {
+                             WBE::MemID mem_id = stack_alloc.allocate(p_size);
+                             return WBE::RefRes<char>(mem_id, &stack_alloc);
+                         })
+                         .set_register_res_unit_destructor_callback([&register_destructor_count](void*, void (*)(void*)) {
+                             ++register_destructor_count;
+                         })
+                         .build(stream);
 
     auto resource = res_chunk->emplace_res_unit<ResourceUnitLoaderTestSupport::TrivialTestResourceUnit>("trivial_resource", 23);
 
@@ -2172,26 +2167,25 @@ TEST_F(ResourcePopulatorTest, MaterialResourceGeneral) {
         {"normal_texture", referenced_texture_ref.force_cast<char>()},
     };
 
-    auto res_chunk =
-        MockResourceChunk::Builder()
-            .set_push_data_callback(std::function<WBE::RefRes<char>(size_t, const void*)>(push_to_stack))
-            .set_reserve_res_unit_storage_callback(std::function<WBE::RefRes<char>(std::string_view, size_t)>(
-                [&captured_material, &stack_alloc](std::string_view p_res_key, size_t p_size) -> WBE::RefRes<char> {
-                    WBE::MemID mem_id = stack_alloc.allocate(p_size);
-                    WBE::RefRes<char> saved_resource(mem_id, &stack_alloc);
-                    if (p_res_key == "test_material") {
-                        captured_material = saved_resource.force_cast<WBE::RUMaterial>();
-                    }
-                    return saved_resource;
-                }))
-            .set_create_ref_to_callback([&created_ref_keys, &reference_resources](
-                                            std::function<void(WBE::RefRes<char>)> p_assign_ref, std::string_view p_key) {
-                created_ref_keys.emplace_back(p_key);
-                auto found_resource = reference_resources.find(created_ref_keys.back());
-                ASSERT_NE(found_resource, reference_resources.end());
-                p_assign_ref(found_resource->second);
-            })
-            .build(stream);
+    auto res_chunk = MockResourceChunk::Builder()
+                         .set_push_data_callback(std::function<WBE::RefRes<char>(size_t, const void*)>(push_to_stack))
+                         .set_reserve_res_unit_storage_callback(std::function<WBE::RefRes<char>(std::string_view, size_t)>(
+                             [&captured_material, &stack_alloc](std::string_view p_res_key, size_t p_size) -> WBE::RefRes<char> {
+                                 WBE::MemID mem_id = stack_alloc.allocate(p_size);
+                                 WBE::RefRes<char> saved_resource(mem_id, &stack_alloc);
+                                 if (p_res_key == "test_material") {
+                                     captured_material = saved_resource.force_cast<WBE::RUMaterial>();
+                                 }
+                                 return saved_resource;
+                             }))
+                         .set_create_ref_to_callback([&created_ref_keys, &reference_resources](
+                                                         std::function<void(WBE::RefRes<char>)> p_assign_ref, std::string_view p_key) {
+                             created_ref_keys.emplace_back(p_key);
+                             auto found_resource = reference_resources.find(created_ref_keys.back());
+                             ASSERT_NE(found_resource, reference_resources.end());
+                             p_assign_ref(found_resource->second);
+                         })
+                         .build(stream);
 
     std::string json_buffer = R"(
     {
@@ -2371,26 +2365,25 @@ TEST_F(ResourcePopulatorTest, GraphicsPipelineResourceGeneral) {
         {"fragment_shader", fragment_shader_ref.force_cast<char>()},
     };
 
-    auto res_chunk =
-        MockResourceChunk::Builder()
-            .set_push_data_callback(std::function<WBE::RefRes<char>(size_t, const void*)>(push_to_stack))
-            .set_reserve_res_unit_storage_callback(std::function<WBE::RefRes<char>(std::string_view, size_t)>(
-                [&captured_pipeline, &stack_alloc](std::string_view p_res_key, size_t p_size) -> WBE::RefRes<char> {
-                    WBE::MemID mem_id = stack_alloc.allocate(p_size);
-                    WBE::RefRes<char> saved_resource(mem_id, &stack_alloc);
-                    if (p_res_key == "test_pipeline") {
-                        captured_pipeline = saved_resource.force_cast<WBE::RUGraphicsPipeline>();
-                    }
-                    return saved_resource;
-                }))
-            .set_create_ref_to_callback([&created_ref_keys, &reference_resources](
-                                            std::function<void(WBE::RefRes<char>)> p_assign_ref, std::string_view p_key) {
-                created_ref_keys.emplace_back(p_key);
-                auto found_resource = reference_resources.find(created_ref_keys.back());
-                ASSERT_NE(found_resource, reference_resources.end());
-                p_assign_ref(found_resource->second);
-            })
-            .build(stream);
+    auto res_chunk = MockResourceChunk::Builder()
+                         .set_push_data_callback(std::function<WBE::RefRes<char>(size_t, const void*)>(push_to_stack))
+                         .set_reserve_res_unit_storage_callback(std::function<WBE::RefRes<char>(std::string_view, size_t)>(
+                             [&captured_pipeline, &stack_alloc](std::string_view p_res_key, size_t p_size) -> WBE::RefRes<char> {
+                                 WBE::MemID mem_id = stack_alloc.allocate(p_size);
+                                 WBE::RefRes<char> saved_resource(mem_id, &stack_alloc);
+                                 if (p_res_key == "test_pipeline") {
+                                     captured_pipeline = saved_resource.force_cast<WBE::RUGraphicsPipeline>();
+                                 }
+                                 return saved_resource;
+                             }))
+                         .set_create_ref_to_callback([&created_ref_keys, &reference_resources](
+                                                         std::function<void(WBE::RefRes<char>)> p_assign_ref, std::string_view p_key) {
+                             created_ref_keys.emplace_back(p_key);
+                             auto found_resource = reference_resources.find(created_ref_keys.back());
+                             ASSERT_NE(found_resource, reference_resources.end());
+                             p_assign_ref(found_resource->second);
+                         })
+                         .build(stream);
 
     std::string json_buffer = R"(
     {

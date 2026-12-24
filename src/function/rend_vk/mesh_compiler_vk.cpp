@@ -13,22 +13,38 @@
    limitations under the License.
 */
 #include "function/rend_vk/mesh_compiler_vk.hh"
-#include "function/rend_vk/texture_compiler_vk.hh"
 #include "core/alloc/i_alloc.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_raw.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_resource_unit.hh"
+#include "function/function_utils.hh"
+#include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/mesh_buffer_compiler_vk.hh"
 #include "function/rend_vk/mesh_draw_batch_planner_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/mesh_draw_batch_vk.hh"
+#include "function/rend_vk/mesh_gpu_data_vk.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_resource_list_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
+#include "function/rend_vk/renderer_vk.hh"
+#include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/rend_vk/ro_image_view_vk.hh"
+#include "function/rend_vk/ro_sampler_vk.hh"
+#include "function/rend_vk/texture_compiler_vk.hh"
+#include "function/rend_vk/vertex_input_description_vk.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
+#include "generated/type_uuid.gen.hh"
 #include "glm/common.hpp"
 #include "glm/matrix.hpp"
+#include "resource/resource_manager/resource_manager.hh"
 #include "resource/resource_unit/resource_unit.hh"
+#include "utils/defs.hh"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <glm/ext/matrix_float3x3.hpp>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/gtc/matrix_inverse.hpp>
@@ -36,22 +52,11 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 #include <vulkan/vulkan_core.h>
-#include "function/rend_vk/rend_resource_list_vk.hh"
-#include "function/rend_vk/desc_heap_alloc_vk.hh"
-#include "function/rend_vk/renderer_vk.hh"
-#include "function/rend_vk/ro_buffer_vk.hh"
-#include "function/rend_vk/ro_image_view_vk.hh"
-#include "function/rend_vk/ro_sampler_vk.hh"
-#include "resource/resource_manager/resource_manager.hh"
-#include <format>
-#include <string>
-#include "function/rend_vk/mesh_gpu_data_vk.hh"
-#include "generated/type_uuid.gen.hh"
-#include <algorithm>
 
 namespace WhiteBirdEngine {
 
@@ -62,7 +67,7 @@ RefRes<RUMaterial> get_default_material(std::string_view p_default_material_key)
     if (resource_manager == nullptr || p_default_material_key.empty()) {
         return MEM_NULL;
     }
-    return resource_manager->get_resource<RUMaterial>(std::string(p_default_material_key));
+    return resource_manager->get_resource<RUMaterial>(p_default_material_key);
 }
 
 Ref<ROSamplerVK> create_material_sampler(const RendContextVK* p_rend_data) {
@@ -75,8 +80,8 @@ Ref<ROBufferVK> create_host_buffer(const RendContextVK* p_rend_data, const void*
     if (p_size == 0) {
         return MEM_NULL;
     }
-    Ref<ROBufferVK> result =
-        p_rend_data->create_buffer(ROBufferVK::Builder().set_domain(DeviceDomain::HOST_DEVICE).set_size(p_size).set_usage(p_usage));
+    Ref<ROBufferVK> result = p_rend_data->create_buffer(
+        ROBufferVK::Builder().set_domain(DeviceDomain::HOST_DEVICE).set_size(p_size).set_usage(p_usage));
     result->update_buffer(p_data, p_size);
     return result;
 }
@@ -118,10 +123,8 @@ Ref<ROBufferVK> create_storage_buffer(const RendContextVK* p_rend_data, const vo
 }
 
 Ref<ROBufferVK> create_indirect_buffer(const RendContextVK* p_rend_data, std::span<const VkDrawIndexedIndirectCommand> p_commands) {
-    return create_host_buffer(p_rend_data,
-        p_commands.data(),
-        p_commands.size_bytes(),
-        VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    return create_host_buffer(
+        p_rend_data, p_commands.data(), p_commands.size_bytes(), VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 }
 
 MeshBufferCompilerVK::BuildResult compile_geometry_buffers(
@@ -395,11 +398,11 @@ Ref<MeshResourcesVK> MeshCompilerVK::compile(RefRes<RUMesh3D> p_mesh, const Conf
     };
     CombinedStaticInstanceBufferData combined_data = build_combined_static_instance_buffer_data(*p_mesh, material_indexer);
     const StaticInstanceBufferData& instance_data = combined_data.data;
-    result->submeshes =
-        create_storage_buffer(rend_data, instance_data.submeshes.data(), instance_data.submeshes.size() * sizeof(GeometrySubmeshGPU));
+    result->submeshes = create_storage_buffer(
+        rend_data, instance_data.submeshes.data(), instance_data.submeshes.size() * sizeof(GeometrySubmeshGPU));
     result->nodes = create_storage_buffer(rend_data, instance_data.nodes.data(), instance_data.nodes.size() * sizeof(GeometryNodeGPU));
-    result->instances =
-        create_storage_buffer(rend_data, instance_data.instances.data(), instance_data.instances.size() * sizeof(GeometryInstanceGPU));
+    result->instances = create_storage_buffer(
+        rend_data, instance_data.instances.data(), instance_data.instances.size() * sizeof(GeometryInstanceGPU));
 
     const auto compile_category = [rend_data, &result](const RUSubmeshInstance3D& p_category,
                                       std::span<const uint32_t> p_first_instances,
@@ -443,20 +446,18 @@ Ref<MeshResourcesVK> MeshCompilerVK::acquire(std::string_view p_mesh_resource_ke
     if (p_mesh_resource_key.empty()) {
         throw std::runtime_error("Failed to acquire compiled mesh: the mesh resource key is empty.");
     }
-    const std::string cache_key = std::format("{}#vk_mesh_v{}_i{}_{}",
-        p_mesh_resource_key,
-        p_config.vertex_buffer_usage,
-        p_config.index_buffer_usage,
-        p_config.default_material_resource_key);
+    const std::string cache_key = std::format(
+        "{}#vk_mesh_v{}_i{}_{}", p_mesh_resource_key, p_config.vertex_buffer_usage, p_config.index_buffer_usage, p_config.default_material_resource_key);
     return renderer->get_global_rend_cache()->acquire<MeshResourcesVK>(cache_key, [this, p_mesh_resource_key, &p_config] {
         ResourceManager* resource_manager = ResourceManager::get_singleton();
         if (resource_manager == nullptr) {
             throw std::runtime_error(
                 std::format("Failed to acquire compiled mesh '{}': the resource manager is unavailable.", p_mesh_resource_key));
         }
-        RefRes<RUMesh3D> mesh = resource_manager->get_resource<RUMesh3D>(std::string(p_mesh_resource_key));
+        RefRes<RUMesh3D> mesh = resource_manager->get_resource<RUMesh3D>(p_mesh_resource_key);
         if (mesh == MEM_NULL) {
-            throw std::runtime_error(std::format("Failed to acquire compiled mesh '{}': no mesh resource has this key.", p_mesh_resource_key));
+            throw std::runtime_error(
+                std::format("Failed to acquire compiled mesh '{}': no mesh resource has this key.", p_mesh_resource_key));
         }
         return compile(mesh, p_config);
     });

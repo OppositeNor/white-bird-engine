@@ -18,17 +18,17 @@
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_task_create_utils_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_params_run_compute_pipeline_indirect_vk.hh"
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/render/rend_defs.hh"
 #include <array>
 #include <stdexcept>
 #include <string_view>
@@ -54,8 +54,7 @@ RTRunComputePipelineIndirectVK::RTRunComputePipelineIndirectVK(const RendContext
     if (indirect_offset % 4 != 0) {
         throw std::runtime_error("RTRunComputePipelineIndirectVK: indirect buffer offset is not a multiple of 4.");
     }
-    desc_bindings =
-        make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, pipeline->get_desc_layout());
+    desc_bindings = make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, pipeline->get_desc_layout());
 }
 
 void RTRunComputePipelineIndirectVK::bind_resources(const RendResViewVK& p_resources) {
@@ -63,8 +62,7 @@ void RTRunComputePipelineIndirectVK::bind_resources(const RendResViewVK& p_resou
     indirect_buffer_container = p_resources.get(indirect_buffer_id).container;
 }
 
-void RTRunComputePipelineIndirectVK::append_accesses(
-    Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
+void RTRunComputePipelineIndirectVK::append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
     p_reads.push_back({.res_id = indirect_buffer_id, .usage = RendResUsageVK::INDIRECT_BUFFER});
     desc_bindings->append_accesses(p_reads, p_writes);
 }
@@ -84,19 +82,17 @@ void RTRunComputePipelineIndirectVK::set_push_constant(std::string_view p_name, 
     desc_bindings->set_push_constant(p_name, p_value);
 }
 
-Unique<IRendTaskVK> RTRunComputePipelineIndirectVK::create(
-    const RendContextVK* p_rend_data, IRendGraph* p_rend_graph, const RTParamsRunComputePipelineIndirectVK& p_params, const RendGraphContextVK& /*p_context*/) {
+Unique<IRendTaskVK> RTRunComputePipelineIndirectVK::create(const RendContextVK* p_rend_data,
+    IRendGraph* p_rend_graph,
+    const RTParamsRunComputePipelineIndirectVK& p_params,
+    const RendGraphContextVK& /*p_context*/) {
     Ref<ROComputePipelineVK> pipeline =
         acquire_task_compute_pipeline_vk(p_rend_graph, "RTRunComputePipelineIndirectVK", p_params.pipeline);
     const std::array<const ShaderDescHeapLayoutVK*, 1> layouts{&pipeline->get_desc_layout()};
     const std::vector<TaskPushConstantVK> push_constants =
         resolve_task_push_constants_vk(p_params.push_constants, layouts, "RTRunComputePipelineIndirectVK");
-    Unique<RTRunComputePipelineIndirectVK> task = make_unique<RTRunComputePipelineIndirectVK>(p_rend_data->alloc,
-        p_rend_data,
-        std::move(pipeline),
-        p_params.indirect_buffer,
-        p_params.indirect_offset,
-        p_params.queue_family);
+    Unique<RTRunComputePipelineIndirectVK> task = make_unique<RTRunComputePipelineIndirectVK>(
+        p_rend_data->alloc, p_rend_data, std::move(pipeline), p_params.indirect_buffer, p_params.indirect_offset, p_params.queue_family);
     for (const TaskPushConstantVK& push_constant : push_constants) {
         task->set_push_constant(push_constant.name, push_constant.value);
     }

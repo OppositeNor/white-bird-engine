@@ -17,11 +17,11 @@
 
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/i_rend_graph.hh"
-#include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/render/i_rend_graph.hh"
+#include "function/render/i_rend_object_container.hh"
 #include <functional>
 #include <map>
 #include <string>
@@ -145,10 +145,8 @@ public:
      * not a map of strings; or a task cannot be added (see
      * RendTaskRegistryVK::add_task()). Messages name the recipe location, e.g. `tasks[2] 'gbuffer'`.
      */
-    RendGraphDescVK build(const DataValue& p_recipe,
-        const RendGraphRecipeImportsVK& p_imports,
-        const RendContextVK* p_rend_data,
-        IRendGraph* p_rend_graph) const;
+    RendGraphDescVK build(
+        const DataValue& p_recipe, const RendGraphRecipeImportsVK& p_imports, const RendContextVK* p_rend_data, IRendGraph* p_rend_graph) const;
 };
 
 } // namespace WhiteBirdEngine

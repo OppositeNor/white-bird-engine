@@ -17,16 +17,15 @@
 
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/global_rend_cache.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/pipeline_compiler_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/ro_shader_vk.hh"
+#include "function/render/global_rend_cache.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include <string_view>
-#include <vector>
 
 namespace WhiteBirdEngine {
 
@@ -60,17 +59,13 @@ public:
      * @param p_variant Name of the shader's variant; empty selects the default variant.
      * @return The compiled pipeline.
      */
-    CompileResult compile(std::string_view p_resource_key,
-        RefRes<RUShader> p_shader_resource,
-        std::string_view p_variant = {});
+    CompileResult compile(std::string_view p_resource_key, RefRes<RUShader> p_shader_resource, std::string_view p_variant = {});
 
 private:
     ComputePipelineCompilerVKContext context;
 
-    Ref<ROComputePipelineVK> compile_compute_pipeline(std::string_view p_resource_key,
-        Ref<ROShaderVK> p_compute_shader,
-        std::string_view p_compute_entry,
-        std::string_view p_variant);
+    Ref<ROComputePipelineVK> compile_compute_pipeline(
+        std::string_view p_resource_key, Ref<ROShaderVK> p_compute_shader, std::string_view p_compute_entry, std::string_view p_variant);
 };
 
 } // namespace WhiteBirdEngine

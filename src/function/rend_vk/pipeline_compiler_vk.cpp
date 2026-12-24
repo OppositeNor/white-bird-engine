@@ -15,9 +15,9 @@
 #include "function/rend_vk/pipeline_compiler_vk.hh"
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/rend_vk/ro_shader_vk.hh"
 #include "function/render/rend_defs.hh"
 #include "function/render/rend_resource_unit.hh"
-#include "function/rend_vk/ro_shader_vk.hh"
 #include "generated/type_uuid.gen.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include <format>

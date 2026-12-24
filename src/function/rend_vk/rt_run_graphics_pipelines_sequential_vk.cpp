@@ -17,13 +17,14 @@
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_targets_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -55,8 +56,7 @@ RTRunGraphicsPipelinesSequentialVK::Dispatch::Dispatch(RendAlloc* p_alloc, Indir
     base = std::move(p_dispatch);
 }
 
-RTRunGraphicsPipelinesSequentialVK::Sequence::Sequence(RendAlloc* p_alloc)
-    : alloc(p_alloc), dispatches(p_alloc) {
+RTRunGraphicsPipelinesSequentialVK::Sequence::Sequence(RendAlloc* p_alloc) : alloc(p_alloc), dispatches(p_alloc) {
 }
 
 RTRunGraphicsPipelinesSequentialVK::Sequence& RTRunGraphicsPipelinesSequentialVK::Sequence::add_dispatch(RegularDispatch p_dispatch) {
@@ -82,8 +82,7 @@ RTRunGraphicsPipelinesSequentialVK::BoundEntry::BoundEntry(const RendContextVK* 
                                 RendTargetsVK::Config{.clear_values = p_dispatch.base.clear_values,
                                     .color_load_op = p_dispatch.base.color_load_op,
                                     .depth_load_op = p_dispatch.base.depth_load_op}) {
-    desc_bindings = make_unique<PipelineDescBindingsVK>(
-        p_rend_data->alloc, p_rend_data, dispatch.base.pipeline->get_desc_layout());
+    desc_bindings = make_unique<PipelineDescBindingsVK>(p_rend_data->alloc, p_rend_data, dispatch.base.pipeline->get_desc_layout());
 }
 
 RTRunGraphicsPipelinesSequentialVK::RTRunGraphicsPipelinesSequentialVK(const RendContextVK* p_rend_data, const Sequence& p_sequence)

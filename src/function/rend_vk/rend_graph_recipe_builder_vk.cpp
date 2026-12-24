@@ -18,18 +18,18 @@
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/profiling/profiler.hh"
-#include "function/render/i_rend_graph.hh"
-#include "function/render/i_rend_object.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
-#include "function/rend_vk/rend_graph_recipe_params_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_params_vk.hh"
 #include "function/rend_vk/rend_task_registry_vk.hh"
 #include "function/rend_vk/rt_multiplexer_vk.hh"
 #include "function/rend_vk/rt_toggle_vk.hh"
 #include "function/rend_vk/rt_triggered_vk.hh"
+#include "function/render/i_rend_graph.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/serializables_sd.gen.hh"
 #include "generated/type_uuid.gen.hh"
 #include <algorithm>
@@ -72,8 +72,8 @@ void bind_imports(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, B
     for (size_t i = 0; i < p_recipe.imports.size(); ++i) {
         const std::string& name = p_recipe.imports[i];
         if (!declared.insert(name).second) {
-            throw std::runtime_error(std::format(
-                "Failed to build render graph recipe: imports[{}] '{}' is listed more than once.", i, name));
+            throw std::runtime_error(
+                std::format("Failed to build render graph recipe: imports[{}] '{}' is listed more than once.", i, name));
         }
         if (p_state.imports.contains(name)) {
             p_state.imports.bind(p_graph, name);
@@ -122,8 +122,8 @@ void declare_resources(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_reci
             throw std::runtime_error(std::format("Failed to build render graph recipe: resources[{}] has an empty id.", i));
         }
         if (!ids.insert(resource.id).second || p_graph.contains_resource(resource.id)) {
-            throw std::runtime_error(std::format("Failed to build render graph recipe: {} repeats a resource or import id.",
-                resource_location(i, resource)));
+            throw std::runtime_error(std::format(
+                "Failed to build render graph recipe: {} repeats a resource or import id.", resource_location(i, resource)));
         }
         const int kind_count = static_cast<int>(resource.buffer.has_value()) + static_cast<int>(resource.image.has_value()) +
                                static_cast<int>(resource.image_view.has_value()) + static_cast<int>(resource.sampler.has_value());
@@ -200,8 +200,8 @@ RendTaskFactoryVK wrap_gating(
         if (p_recipe_task.toggle->event.empty()) {
             throw std::runtime_error(std::format("Failed to build render graph recipe: {} toggle event is empty.", p_location));
         }
-        p_factory = RTToggleVK::wrap_factory(
-            std::move(p_factory), p_recipe_task.toggle->event, p_rend_data, p_recipe_task.toggle->enabled);
+        p_factory =
+            RTToggleVK::wrap_factory(std::move(p_factory), p_recipe_task.toggle->event, p_rend_data, p_recipe_task.toggle->enabled);
     }
     return p_factory;
 }
@@ -301,8 +301,8 @@ void add_tasks(RendGraphDescVK& p_graph, const RendGraphRecipeVK& p_recipe, Buil
             throw std::runtime_error(std::format("Failed to build render graph recipe: {} sets a select but no branches.", location));
         }
         if (!recipe_task.branches.empty() && recipe_task.import) {
-            throw std::runtime_error(std::format(
-                "Failed to build render graph recipe: {} sets branches, so it cannot be an import.", location));
+            throw std::runtime_error(
+                std::format("Failed to build render graph recipe: {} sets branches, so it cannot be an import.", location));
         }
         if (recipe_task.import) {
             add_imported_task(p_graph, recipe_task, p_state, location);

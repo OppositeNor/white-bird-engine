@@ -14,13 +14,13 @@
 */
 #include "core/alloc/i_alloc.hh"
 #include "core/alloc/stack_alloc.hh"
+#include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/rend_vk/vertex_input_description_vk.hh"
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/shader_metadata.hh"
 #include "function/render/shader_role.hh"
 #include "function/render/vertex_input_contract_resolver.hh"
 #include "function/render/vertex_input_requirement.hh"
-#include "function/rend_vk/shader_metadata_vk_utils.hh"
-#include "function/rend_vk/vertex_input_description_vk.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include "utils/defs.hh"
 #include "utils/utils.hh"
@@ -117,11 +117,8 @@ ShaderMetadata make_vertex_shader_metadata(std::span<const ShaderMetadataTypeFie
     return metadata;
 }
 
-ShaderMetadataTypeField make_desc_heap_field(std::string_view p_name,
-    std::string_view p_desc_type,
-    int32_t p_offset,
-    std::string_view p_resource_id = {},
-    std::string_view p_access = {}) {
+ShaderMetadataTypeField make_desc_heap_field(
+    std::string_view p_name, std::string_view p_desc_type, int32_t p_offset, std::string_view p_resource_id = {}, std::string_view p_access = {}) {
     ShaderMetadataTypeField field;
     field.name = p_name;
     field.type.kind = "vector";
@@ -611,7 +608,8 @@ TEST(WBEShaderMetadataVKUtilsTest, RejectsInvalidVertexInputContracts) {
         make_vertex_shader_field("uv", "", 0, "vector", "float32", 2),
     }};
     ShaderMetadata duplicate_location_metadata = make_vertex_shader_metadata(duplicate_location_fields);
-    EXPECT_THROW(build_vertex_input_description_vk(duplicate_location_metadata, "vertex_main", single_binding(vertex_data)), std::runtime_error);
+    EXPECT_THROW(build_vertex_input_description_vk(duplicate_location_metadata, "vertex_main", single_binding(vertex_data)),
+        std::runtime_error);
 
     ShaderMetadataTypeField malformed = make_vertex_shader_field("position", "", 0, "vector", "float32", 3);
     malformed.user_attributes[0].arguments.emplace_back();
@@ -727,8 +725,8 @@ TEST(WBEShaderMetadataVKUtilsTest, TreatsTheReflectedEmptyAccessDefaultAsOmitted
     }
     const std::array<ShaderMetadataTypeField, 2> fields{{storage, uniform}};
 
-    ShaderDescHeapLayoutVK layout = collect_shader_desc_heap_layout(
-        make_desc_heap_metadata("compute", "compute_main", fields), "compute", "compute_main");
+    ShaderDescHeapLayoutVK layout =
+        collect_shader_desc_heap_layout(make_desc_heap_metadata("compute", "compute_main", fields), "compute", "compute_main");
 
     ASSERT_EQ(layout.fields.size(), 2U);
     EXPECT_EQ(layout.fields[0].access, ShaderDescAccessVK::READ_WRITE);
@@ -737,20 +735,16 @@ TEST(WBEShaderMetadataVKUtilsTest, TreatsTheReflectedEmptyAccessDefaultAsOmitted
 
 TEST(WBEShaderMetadataVKUtilsTest, RejectsInvalidDescAccess) {
     const std::array<ShaderMetadataTypeField, 1> unknown{{make_desc_heap_field("storage", "storage_buffer", 0, {}, "modify")}};
-    EXPECT_THROW(collect_shader_desc_heap_layout(
-                     make_desc_heap_metadata("compute", "compute_main", unknown), "compute", "compute_main"),
+    EXPECT_THROW(collect_shader_desc_heap_layout(make_desc_heap_metadata("compute", "compute_main", unknown), "compute", "compute_main"),
         std::runtime_error);
-    const std::array<ShaderMetadataTypeField, 1> read_only_write{
-        {make_desc_heap_field("sampled", "sampled_image", 0, {}, "write")}};
-    EXPECT_THROW(collect_shader_desc_heap_layout(
-                     make_desc_heap_metadata("compute", "compute_main", read_only_write), "compute", "compute_main"),
+    const std::array<ShaderMetadataTypeField, 1> read_only_write{{make_desc_heap_field("sampled", "sampled_image", 0, {}, "write")}};
+    EXPECT_THROW(collect_shader_desc_heap_layout(make_desc_heap_metadata("compute", "compute_main", read_only_write), "compute", "compute_main"),
         std::runtime_error);
 }
 
 TEST(WBEShaderMetadataVKUtilsTest, MergesDescAccessesAcrossGraphicsStages) {
     const std::array<ShaderMetadataTypeField, 1> vertex_fields{{make_desc_heap_field("state", "storage_buffer", 0, {}, "read")}};
-    const std::array<ShaderMetadataTypeField, 1> fragment_fields{
-        {make_desc_heap_field("state", "storage_buffer", 0, {}, "write")}};
+    const std::array<ShaderMetadataTypeField, 1> fragment_fields{{make_desc_heap_field("state", "storage_buffer", 0, {}, "write")}};
     ShaderMetadata vertex = make_desc_heap_metadata("vertex", "vertex_main", vertex_fields);
     ShaderMetadata fragment = make_desc_heap_metadata("fragment", "fragment_main", fragment_fields);
 
@@ -819,8 +813,7 @@ TEST(WBEShaderMetadataVKUtilsTest, VertexInputRequirementSeparatesShaderAndMeshE
         make_vertex_shader_field("position", "", 0, "vector", "float32", 3),
         make_vertex_shader_field("uv", "", 0, "vector", "float32", 2),
     }};
-    EXPECT_THROW(
-        (void)VertexInputContractResolver().resolve_requirement(make_vertex_shader_metadata(duplicate_location_fields), "vertex_main"),
+    EXPECT_THROW((void)VertexInputContractResolver().resolve_requirement(make_vertex_shader_metadata(duplicate_location_fields), "vertex_main"),
         std::runtime_error);
     ShaderMetadataTypeField unsupported = make_vertex_shader_field("position", "", 0, "matrix", "float32", 3);
     EXPECT_THROW((void)VertexInputContractResolver().resolve_requirement(
@@ -831,15 +824,17 @@ TEST(WBEShaderMetadataVKUtilsTest, VertexInputRequirementSeparatesShaderAndMeshE
     const VertexAttributeTestSpec position_spec{.role = "position", .format = RUVertexAttributeFormat::FLOAT3, .offset = 0, .size = 12};
     const RUVertexView vertex_data = make_vertex_test_data(alloc, std::span<const VertexAttributeTestSpec>(&position_spec, 1), 12);
     VertexInputRequirement missing;
-    missing.attributes.push_back(VertexInputRequirement::Attribute{.role = ShaderRole("uv"), .format = RUVertexAttributeFormat::FLOAT2, .location = 0});
+    missing.attributes.push_back(
+        VertexInputRequirement::Attribute{.role = ShaderRole("uv"), .format = RUVertexAttributeFormat::FLOAT2, .location = 0});
     EXPECT_THROW((void)build_vertex_input_description_vk(missing, single_binding(vertex_data)), std::runtime_error);
     VertexInputRequirement incompatible;
-    incompatible.attributes.push_back(
-        VertexInputRequirement::Attribute{.role = ShaderRole("position"), .format = RUVertexAttributeFormat::UINT3, .location = 0});
+    incompatible.attributes.push_back(VertexInputRequirement::Attribute{
+        .role = ShaderRole("position"), .format = RUVertexAttributeFormat::UINT3, .location = 0});
     EXPECT_THROW((void)build_vertex_input_description_vk(incompatible, single_binding(vertex_data)), std::runtime_error);
 
     // An empty requirement is a vertex-less draw, whatever the mesh declares.
-    const VertexInputDescriptionVK vertex_less = build_vertex_input_description_vk(VertexInputRequirement{}, single_binding(vertex_data));
+    const VertexInputDescriptionVK vertex_less =
+        build_vertex_input_description_vk(VertexInputRequirement{}, single_binding(vertex_data));
     EXPECT_TRUE(vertex_less.bindings.empty());
     EXPECT_TRUE(vertex_less.attributes.empty());
 }

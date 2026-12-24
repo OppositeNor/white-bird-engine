@@ -28,8 +28,8 @@ namespace WhiteBirdEngine {
  *
  * Compute tasks name the pipeline by its registration key. Deserialization is strict.
  */
-struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT,
-                WBE_RECIPE_REGISTRATION(compute_pipeline, ROComputePipelineVK)) RDParamsComputePipelineVK {
+struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT, WBE_RECIPE_REGISTRATION(compute_pipeline, ROComputePipelineVK))
+    RDParamsComputePipelineVK {
     /**
      * @brief ResourceManager key of the RUShader resource.
      */

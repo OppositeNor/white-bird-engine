@@ -15,9 +15,10 @@
 #ifndef WBE_FILE_RO_RAY_TRACING_VK
 #define WBE_FILE_RO_RAY_TRACING_VK
 
-#include "function/render/i_rend_object.hh"
 #include "core/core_utils.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
+#include "function/render/i_rend_object.hh"
 #include <stdexcept>
 namespace WhiteBirdEngine {
 class IRORayTracingVK : public IRendObject {

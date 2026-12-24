@@ -18,14 +18,14 @@
 #include "core/alloc/i_alloc.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/i_rend_task.hh"
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_vk_utils_private.hh"
+#include "function/render/i_rend_task.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "resource/resource_unit/resource_unit.hh"
 
 #include <cstddef>
@@ -128,8 +128,7 @@ public:
      * @param p_physical_device Selected physical device.
      * @param p_logical_device Created logical device.
      */
-    virtual void on_after_device_created(
-        RendContextVK* p_rend_data, VkPhysicalDevice p_physical_device, VkDevice p_logical_device) = 0;
+    virtual void on_after_device_created(RendContextVK* p_rend_data, VkPhysicalDevice p_physical_device, VkDevice p_logical_device) = 0;
 
     /**
      * @brief Refresh plugin-owned physical-device properties stored in the base render data.
@@ -142,8 +141,7 @@ public:
     /**
      * @brief Reserve plugin-owned regions in renderer-provided descriptor heap configurations.
      */
-    virtual void configure_desc_heaps(
-        const RendContextVK* p_rend_data, std::span<DescHeapConfigVK> p_configs) = 0;
+    virtual void configure_desc_heaps(const RendContextVK* p_rend_data, std::span<DescHeapConfigVK> p_configs) = 0;
 
     /**
      * @brief Register plugin-owned arenas after the renderer has created the physical heaps.

@@ -12,16 +12,13 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 */
-#ifndef WBE_FILE_PROFILLING_MANAGER_HH
-#define WBE_FILE_PROFILLING_MANAGER_HH
+#ifndef WBE_FILE_PROFILING_MANAGER_HH
+#define WBE_FILE_PROFILING_MANAGER_HH
 
 #include "platform/file_system/path.hh"
 #include "utils/interface/i_singleton.hh"
 #include <memory>
-
-namespace perfetto {
-class TracingSession;
-} // namespace perfetto
+#include "perfetto.h"
 
 namespace WhiteBirdEngine {
 

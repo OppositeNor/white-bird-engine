@@ -33,7 +33,6 @@ struct VertexBufferBindingVK {
     VkDeviceSize offset = 0;
 };
 
-
 /**
  * @class VertexInputDescriptionVK
  * @brief Owned Vulkan dynamic state translated from a backend-neutral vertex contract.

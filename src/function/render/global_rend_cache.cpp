@@ -13,8 +13,10 @@
    limitations under the License.
 */
 #include "function/render/global_rend_cache.hh"
+#include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
 #include "function/render/i_rend_object.hh"
+#include "utils/utils.hh"
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -22,8 +24,7 @@
 
 namespace WhiteBirdEngine {
 
-GlobalRendCache::GlobalRendCache(AllocType* p_alloc)
-    : cache(p_alloc) {
+GlobalRendCache::GlobalRendCache(AllocType* p_alloc) : cache(p_alloc) {
     singleton = this;
 }
 
@@ -34,8 +35,7 @@ void GlobalRendCache::insert(std::string_view p_resource_key, Ref<IRendObject> p
     if (p_rend_object == MEM_NULL) {
         throw std::runtime_error("Failed to cache compiled render object: the render object is null.");
     }
-    cache.insert(Key{.resource_key = std::string(p_resource_key), .rend_object_type_id = p_rend_object->get_type_uuid()},
-        p_rend_object);
+    cache.insert(Key{.resource_key = std::string(p_resource_key), .rend_object_type_id = p_rend_object->get_type_uuid()}, p_rend_object);
     p_rend_object->set_debug_name(p_resource_key);
 }
 

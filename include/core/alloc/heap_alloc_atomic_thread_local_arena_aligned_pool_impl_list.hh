@@ -28,8 +28,7 @@
 namespace WhiteBirdEngine {
 
 template <>
-struct AllocTrait<class HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList> final
-    : public AllocTrait<HeapAllocAligned> {
+struct AllocTrait<class HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList> final : public AllocTrait<HeapAllocAligned> {
     WBE_TRAIT(AllocTrait<HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList>);
     static constexpr bool IS_POOL = true;
     static constexpr bool IS_GURANTEED_CONTINUOUS = false;
@@ -68,8 +67,7 @@ public:
     HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList(HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList&&) = delete;
     HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList& operator=(
         const HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList&) = delete;
-    HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList& operator=(
-        HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList&&) = delete;
+    HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList& operator=(HeapAllocAtomicThreadLocalArenaAlignedPoolImplicitList&&) = delete;
 
     /**
      * @brief Constructor.

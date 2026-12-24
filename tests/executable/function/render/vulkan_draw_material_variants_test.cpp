@@ -19,15 +19,15 @@
 #include "core/profiling/profiler.hh"
 #include "function/application/application_game.hh"
 #include "function/function_utils.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/i_rend_graph_bindings_vk.hh"
 #include "function/rend_vk/mesh_compiler_vk.hh"
-#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_bindings_function_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
+#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "glm/ext/matrix_clip_space.hpp"
 #include "glm/trigonometric.hpp"
 #include "global/global.hh"
@@ -104,8 +104,7 @@ public:
             MATERIAL_VARIANTS_REND_GRAPH,
             WBE::make_ref<WBE::RendGraphBindingsFunctionVK>(WBE::global_alloc(),
                 MATERIAL_VARIANTS_REND_GRAPH,
-                [camera_info_ubo = camera_info_ubo](
-                    const WBE::RendContextVK& /*p_rend_context*/, const WBE::RendRecipeContextVK& /*p_recipe_context*/) {
+                [camera_info_ubo = camera_info_ubo](const WBE::RendContextVK& /*p_rend_context*/, const WBE::RendRecipeContextVK& /*p_recipe_context*/) {
                     WBE::RendGraphPreparedBindingsVK result;
                     result.imports.add(REND_RES_TEST_MATERIAL_VARIANTS_CAMERA_INFO_BUFFER, *camera_info_ubo);
                     return result;

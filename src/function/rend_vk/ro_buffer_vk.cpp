@@ -13,21 +13,25 @@
    limitations under the License.
 */
 #include "function/rend_vk/ro_buffer_vk.hh"
-#include "function/rend_vk/barrier_vk.hh"
-#include "function/rend_vk/debug_utils_vk.hh"
 #include "core/alloc/i_alloc.hh"
 #include "core/async/worker.hh"
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/memory/unique.hh"
 #include "function/function_utils.hh"
-#include "function/render/debug_data.hh"
+#include "function/rend_vk/barrier_vk.hh"
+#include "function/rend_vk/debug_utils_vk.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/device_memory_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_fense_vk.hh"
 #include "function/rend_vk/ro_staging_buffer_vk.hh"
 #include "function/rend_vk/vma_vk.hh"
+#include "function/render/debug_data.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/defs.hh"
 #include "utils/utils.hh"
@@ -114,8 +118,8 @@ BufferReadbackOperation begin_device_buffer_readback(
         throw std::runtime_error("Failed to acquire buffer content: the Vulkan renderer is unavailable.");
     }
     const size_t staging_buffer_size = ROStagingBufferVK::required_buffer_size(p_size);
-    Ref<ROStagingBufferVK> staging_buffer =
-        p_rend_data->create_staging_buffer(ROStagingBufferVK::Builder().set_size(staging_buffer_size).set_usage(VK_BUFFER_USAGE_TRANSFER_DST_BIT));
+    Ref<ROStagingBufferVK> staging_buffer = p_rend_data->create_staging_buffer(
+        ROStagingBufferVK::Builder().set_size(staging_buffer_size).set_usage(VK_BUFFER_USAGE_TRANSFER_DST_BIT));
     const ROStagingBufferVK::Allocation staging_allocation = staging_buffer->allocate_region(p_size);
     std::future<Ref<ROFenseVK>> submission_future = renderer->register_gpu_job([alloc = p_rend_data->alloc,
                                                                                    source_buffer = p_source_buffer,
@@ -144,7 +148,7 @@ void release_device_buffer_readback(BufferReadbackOperation& p_operation) {
     RendererVK* renderer = RendererVK::get_singleton();
     WBE_DEBUG_ASSERT(renderer != nullptr);
     static_cast<void>(renderer->try_add_job(
-        [completion_fense = std::move(p_operation.completion_fense), staging_buffer = std::move(p_operation.staging_buffer)]() {
+        [completion_fense = std::move(p_operation.completion_fense), staging_buffer = std::move(p_operation.staging_buffer)] {
             static_cast<void>(completion_fense);
             static_cast<void>(staging_buffer);
         }));
@@ -174,7 +178,7 @@ auto schedule_device_buffer_readback(const RendContextVK* p_rend_data,
     std::packaged_task<Result(BufferReadbackOperation&)> copy_task(std::move(p_completion));
     std::future<Result> result = copy_task.get_future();
     // Failures after the copy have no future to report to, so they terminate the program.
-    static_cast<void>(worker->submit_task([operation = std::move(operation), copy_task = std::move(copy_task)]() mutable noexcept {
+    static_cast<void>(worker->submit_task([operation = std::move(operation), copy_task = std::move(copy_task)] mutable noexcept {
         copy_task(operation);
         release_device_buffer_readback(operation);
     }));
@@ -183,8 +187,7 @@ auto schedule_device_buffer_readback(const RendContextVK* p_rend_data,
 
 } // namespace
 
-BufferDescVK& BufferDescVK::set_properties(
-    size_t p_element_size, size_t p_element_count, VkBufferUsageFlags p_usage, DeviceDomain p_domain) {
+BufferDescVK& BufferDescVK::set_properties(size_t p_element_size, size_t p_element_count, VkBufferUsageFlags p_usage, DeviceDomain p_domain) {
     if (p_element_size == 0 || p_element_count == 0) {
         throw std::runtime_error("Failed to set buffer properties: element size and count must be non-zero.");
     }
@@ -263,8 +266,7 @@ VkDeviceAddressRangeEXT get_buffer_address_range(const RendContextVK* p_rend_dat
     return VkDeviceAddressRangeEXT{.address = vkGetBufferDeviceAddress(p_rend_data->logic_device, &address_info), .size = p_size};
 }
 
-void write_buffer_desc(
-    const RendContextVK* p_rend_data, uint32_t p_index, VkDescriptorType p_type, VkBuffer p_buffer, VkDeviceSize p_size) {
+void write_buffer_desc(const RendContextVK* p_rend_data, uint32_t p_index, VkDescriptorType p_type, VkBuffer p_buffer, VkDeviceSize p_size) {
     VkDeviceAddressRangeEXT address_range = get_buffer_address_range(p_rend_data, p_buffer, p_size);
     VkResourceDescriptorInfoEXT desc{};
     desc.sType = VK_STRUCTURE_TYPE_RESOURCE_DESCRIPTOR_INFO_EXT;
@@ -299,16 +301,14 @@ void validate_distinct_desc_indices(const BufferDescVK& p_builder) {
     }
 }
 
-void validate_adopted_desc_indices(
-    const RendContextVK* p_rend_data, const BufferDescVK& p_builder, VkBufferUsageFlags p_usage) {
+void validate_adopted_desc_indices(const RendContextVK* p_rend_data, const BufferDescVK& p_builder, VkBufferUsageFlags p_usage) {
     if (p_builder.uniform_view_index.has_value()) {
         if ((p_usage & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) == 0) {
             throw std::runtime_error("Failed to adopt uniform-buffer descriptor index: buffer does not have uniform-buffer usage.");
         }
         if (p_rend_data->desc_heap_alloc == nullptr ||
-            !p_rend_data->desc_heap_alloc->owns_desc(p_rend_data->buffer_desc_arena.heap_id,
-                p_rend_data->buffer_desc_arena.arena_id,
-                *p_builder.uniform_view_index)) {
+            !p_rend_data->desc_heap_alloc->owns_desc(
+                p_rend_data->buffer_desc_arena.heap_id, p_rend_data->buffer_desc_arena.arena_id, *p_builder.uniform_view_index)) {
             throw std::runtime_error("Failed to adopt uniform-buffer descriptor index: the index is not allocated by the buffer arena.");
         }
     }
@@ -317,9 +317,8 @@ void validate_adopted_desc_indices(
             throw std::runtime_error("Failed to adopt storage-buffer descriptor index: buffer does not have storage-buffer usage.");
         }
         if (p_rend_data->desc_heap_alloc == nullptr ||
-            !p_rend_data->desc_heap_alloc->owns_desc(p_rend_data->buffer_desc_arena.heap_id,
-                p_rend_data->buffer_desc_arena.arena_id,
-                *p_builder.storage_view_index)) {
+            !p_rend_data->desc_heap_alloc->owns_desc(
+                p_rend_data->buffer_desc_arena.heap_id, p_rend_data->buffer_desc_arena.arena_id, *p_builder.storage_view_index)) {
             throw std::runtime_error("Failed to adopt storage-buffer descriptor index: the index is not allocated by the buffer arena.");
         }
     }
@@ -356,17 +355,13 @@ void adopt_buffer_descs(const RendContextVK* p_rend_data,
     }
 }
 
-void upload_init_data(
-    ROBufferVK* p_buffer, const RendContextVK* p_rend_data, const BufferDescVK& p_builder, DeviceDomain p_domain) {
+void upload_init_data(ROBufferVK* p_buffer, const RendContextVK* p_rend_data, const BufferDescVK& p_builder, DeviceDomain p_domain) {
     if (p_builder.init_data_bytes.empty()) {
         return;
     }
     if (p_domain == DeviceDomain::DEVICE) {
-        Ref<ROStagingBufferVK> staging_buffer =
-            p_rend_data->create_staging_buffer(ROStagingBufferVK::Builder()
-                .set_size(ROStagingBufferVK::required_buffer_size(p_builder.init_data_bytes.size()))
-                .set_usage(VK_BUFFER_USAGE_TRANSFER_SRC_BIT)
-                );
+        Ref<ROStagingBufferVK> staging_buffer = p_rend_data->create_staging_buffer(
+            ROStagingBufferVK::Builder().set_size(ROStagingBufferVK::required_buffer_size(p_builder.init_data_bytes.size())).set_usage(VK_BUFFER_USAGE_TRANSFER_SRC_BIT));
         void* staging_data = staging_buffer->allocate(p_builder.init_data_bytes.size());
         std::memcpy(staging_data, p_builder.init_data_bytes.data(), p_builder.init_data_bytes.size());
         p_buffer->update_buffer(staging_buffer, staging_data, p_builder.init_data_bytes.size());
@@ -377,7 +372,8 @@ void upload_init_data(
 
 } // namespace
 
-ROBufferVK::ROBufferVK(const RendContextVK* p_rend_data, const Builder& p_builder) : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {
+ROBufferVK::ROBufferVK(const RendContextVK* p_rend_data, const Builder& p_builder)
+    : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {
     exposed_fields.domain = WBE_REQUIRED(p_builder.domain);
     create_buffer(p_builder, false);
     memory = DeviceMemoryVK::Builder().set_buffer_requirements(buffer).set_domain(exposed_fields.domain).create_ref(rend_data);
@@ -431,7 +427,7 @@ void ROBufferVK::finish_creation(const Builder& p_builder) {
 ROBufferVK::~ROBufferVK() {
     // Deallocate resource after frames in flight. The memory reference is released after the buffer is destroyed.
     rend_data->register_delayed_call(
-        [rend_data = rend_data, buffer = buffer, memory = memory, uniform_view_index = uniform_view_index, storage_view_index = storage_view_index]() mutable {
+        [rend_data = rend_data, buffer = buffer, memory = memory, uniform_view_index = uniform_view_index, storage_view_index = storage_view_index] mutable {
             if (uniform_view_index.has_value()) {
                 const DescArenaLocationVK arena = rend_data->buffer_desc_arena;
                 rend_data->desc_heap_alloc->deallocate_desc(arena.heap_id, arena.arena_id, *uniform_view_index);

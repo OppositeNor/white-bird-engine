@@ -15,6 +15,7 @@
 #include "function/event/event_manager.hh"
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/event/event_registration.hh"
 #include "utils/defs.hh"
 #include <algorithm>
 #include <atomic>

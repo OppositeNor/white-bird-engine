@@ -18,22 +18,23 @@
 #include "core/parser/parser_json.hh"
 #include "fake_rend_graph.hh"
 #include "function/event/event_manager.hh"
+#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
+#include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_context_vk.hh"
+#include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
+#include "function/rend_vk/rend_graph_vk.hh"
+#include "function/rend_vk/rend_res_view_vk.hh"
+#include "function/rend_vk/rt_multiplexer_vk.hh"
+#include "function/rend_vk/rt_toggle_vk.hh"
+#include "function/rend_vk/rt_triggered_vk.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/render/i_rend_object.hh"
 #include "function/render/i_resource_description.hh"
 #include "function/render/i_resource_registrator.hh"
 #include "function/render/rend_defs.hh"
 #include "function/render/rr_typed.hh"
-#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
-#include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
-#include "function/rend_vk/rend_graph_context_vk.hh"
-#include "function/rend_vk/rend_graph_desc_vk.hh"
-#include "function/rend_vk/rend_graph_vk.hh"
-#include "function/rend_vk/rt_multiplexer_vk.hh"
-#include "function/rend_vk/rt_toggle_vk.hh"
-#include "function/rend_vk/rt_triggered_vk.hh"
 #include "generated/serializables_sd.gen.hh"
 #include "generated/type_uuid.gen.hh"
 #include "global/global.hh"
@@ -153,8 +154,8 @@ TEST_F(WBERendGraphRecipeBuilderVKTest, RequiresDeclaredImportsToMatchSuppliedOn
 
 TEST_F(WBERendGraphRecipeBuilderVKTest, RejectsMalformedResourcesWithTheirLocation) {
     const RendGraphRecipeImportsVK imports;
-    EXPECT_NE(build_error(builder, R"({"resources": [{"id": "both", "buffer": {"size": 4}, "sampler": {}}]})", imports, &rend_data)
-                  .find("resources[0] 'both' must set exactly one"),
+    EXPECT_NE(
+        build_error(builder, R"({"resources": [{"id": "both", "buffer": {"size": 4}, "sampler": {}}]})", imports, &rend_data).find("resources[0] 'both' must set exactly one"),
         std::string::npos);
     EXPECT_NE(build_error(builder, R"({"resources": [{"id": "none"}]})", imports, &rend_data).find("resources[0] 'none' must set exactly one"),
         std::string::npos);
@@ -504,8 +505,7 @@ protected:
 // The registrator of RendRecipeRegistrationTestParams; it records the keys it compiles, in order.
 class TestBindableRegistratorVK final : public RRTyped<RendRecipeRegistrationTestParams> {
 public:
-    TestBindableRegistratorVK(RendAlloc* p_alloc, std::vector<std::string>* p_order)
-        : alloc(p_alloc), order(p_order) {
+    TestBindableRegistratorVK(RendAlloc* p_alloc, std::vector<std::string>* p_order) : alloc(p_alloc), order(p_order) {
     }
     virtual ~TestBindableRegistratorVK() override = default;
     TestBindableRegistratorVK(const TestBindableRegistratorVK&) = delete;
@@ -607,14 +607,12 @@ TEST_F(WBERendGraphRecipeBuilderVKRegistrationTest, RejectsInvalidRegistrations)
                   .find("no registrator is installed for description type"),
         std::string::npos);
     // The registrator deserializes strictly.
-    EXPECT_FALSE(error(R"({"registrations": [{"key": "texture", "type": "RendRecipeRegistrationTestParams", "description": {"wrong": 1}}]})",
-        &rend_graph)
+    EXPECT_FALSE(error(R"({"registrations": [{"key": "texture", "type": "RendRecipeRegistrationTestParams", "description": {"wrong": 1}}]})", &rend_graph)
             .empty());
     EXPECT_NE(error(R"({"imports": ["absent"]})", &rend_graph).find("imports[0] 'absent' is neither supplied nor registered"),
         std::string::npos);
     // The description is required.
-    EXPECT_FALSE(
-        error(R"({"registrations": [{"key": "texture", "type": "RendRecipeRegistrationTestParams"}]})", &rend_graph).empty());
+    EXPECT_FALSE(error(R"({"registrations": [{"key": "texture", "type": "RendRecipeRegistrationTestParams"}]})", &rend_graph).empty());
 }
 
 } // namespace WhiteBirdEngine

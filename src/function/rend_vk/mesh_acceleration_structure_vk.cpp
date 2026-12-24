@@ -13,10 +13,11 @@
    limitations under the License.
 */
 #include "function/rend_vk/mesh_acceleration_structure_vk.hh"
+#include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/rend_vk/ro_acceleration_structure_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
 #include <cstddef>
 #include <stdexcept>
@@ -85,8 +86,7 @@ void MeshAccelerationStructureVK::record_build(VkCommandBuffer p_command_buffer)
         }
     }
     // Every bottom-level structure must be complete before the top level references it.
-    record_build_barrier(
-        p_command_buffer, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+    record_build_barrier(p_command_buffer, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
 
     VkAccelerationStructureBuildGeometryInfoKHR top_level_build_info =
         make_build_info(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, &top_level_geometry);

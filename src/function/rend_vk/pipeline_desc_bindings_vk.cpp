@@ -15,17 +15,18 @@
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/i_rend_object.hh"
-#include "function/render/i_rend_task.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_vk.hh"
+#include "function/rend_vk/rend_res_view_vk.hh"
 #include "function/rend_vk/ro_acceleration_structure_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/rend_vk/ro_sampler_vk.hh"
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/i_rend_task.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include <cstdint>
 #include <cstring>
@@ -162,8 +163,7 @@ void PipelineDescBindingsVK::set_push_constant(std::string_view p_name, PushCons
     }
 }
 
-void PipelineDescBindingsVK::append_accesses(
-    Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
+void PipelineDescBindingsVK::append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
     for (const ShaderDescHeapFieldVK& field : layout.fields) {
         std::optional<RendResUsageVK> usage = access_usage(field.type);
         if (!usage.has_value()) {

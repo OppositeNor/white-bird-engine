@@ -16,18 +16,20 @@
 #define WBE_FILE_REND_GRAPH_DESC_VK_HH
 
 #include "core/alloc/stl_alloc.hh"
+#include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
 #include "function/function_utils.hh"
+#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
+#include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_graph_context_vk.hh"
+#include "function/rend_vk/rend_graph_vk.hh"
+#include "function/rend_vk/rend_res_view_vk.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/render/i_rend_object_container.hh"
 #include "function/render/i_rend_task.hh"
 #include "function/render/rend_defs.hh"
 #include "function/render/rend_task_resource_map.hh"
-#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
-#include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_context_vk.hh"
-#include "function/rend_vk/rend_graph_vk.hh"
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -341,9 +343,8 @@ struct RendGraphDescVK {
      * for descriptors whose tasks name no registered resource.
      */
     explicit RendGraphDescVK(RendAlloc* p_alloc, IRendGraph* p_rend_graph = nullptr)
-        : alloc(p_alloc), rend_graph(p_rend_graph), tasks(p_alloc), resources(p_alloc),
-          buffers(p_alloc), images(p_alloc), image_views(p_alloc), samplers(p_alloc),
-          debug_names(p_alloc), exports(p_alloc) {
+        : alloc(p_alloc), rend_graph(p_rend_graph), tasks(p_alloc), resources(p_alloc), buffers(p_alloc), images(p_alloc),
+          image_views(p_alloc), samplers(p_alloc), debug_names(p_alloc), exports(p_alloc) {
     }
 
     /**

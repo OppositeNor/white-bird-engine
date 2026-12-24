@@ -16,16 +16,18 @@
 #define WBE_FILE_RAY_TRACING_PLUGIN_VK_HH
 
 #include "core/memory/unique.hh"
-#include "function/render/i_rend_task.hh"
-#include "function/render/i_renderer.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_plugin_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_plugin_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
+#include "function/render/i_rend_task.hh"
+#include "function/render/i_renderer.hh"
 #include "utils/interface/i_singleton.hh"
 
 #include <cstddef>
 #include <span>
+#include <string_view>
 #include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
@@ -79,23 +81,17 @@ public:
     virtual void on_before_device_creation(
         VkPhysicalDevice p_physical_device, VkDeviceCreateInfo* p_create_info, VkPhysicalDeviceFeatures* p_device_features) override;
 
-    virtual void on_after_device_created(
-        RendContextVK* p_rend_data, VkPhysicalDevice p_physical_device, VkDevice p_logical_device) override;
+    virtual void on_after_device_created(RendContextVK* p_rend_data, VkPhysicalDevice p_physical_device, VkDevice p_logical_device) override;
 
     virtual void update_rend_context(RendContextVK* p_rend_data, VkPhysicalDevice p_physical_device) override;
-    virtual void configure_desc_heaps(
-        const RendContextVK* p_rend_data, std::span<DescHeapConfigVK> p_configs) override;
+    virtual void configure_desc_heaps(const RendContextVK* p_rend_data, std::span<DescHeapConfigVK> p_configs) override;
     virtual void create_desc_arenas(RendContextVK* p_rend_data) override;
     virtual void on_frame_begin(const RendContextVK* p_rend_data) override;
     virtual void on_rend_graph_registered(std::string_view p_graph_key, const RendGraphVK& p_graph) override;
-    virtual void on_before_task_recorded(VkCommandBuffer p_command_buffer,
-        const RendGraphVK& p_graph,
-        const RendTaskID& p_task_id,
-        QueueFamilyVK p_queue_family) override;
-    virtual void on_after_task_recorded(VkCommandBuffer p_command_buffer,
-        const RendGraphVK& p_graph,
-        const RendTaskID& p_task_id,
-        QueueFamilyVK p_queue_family) override;
+    virtual void on_before_task_recorded(
+        VkCommandBuffer p_command_buffer, const RendGraphVK& p_graph, const RendTaskID& p_task_id, QueueFamilyVK p_queue_family) override;
+    virtual void on_after_task_recorded(
+        VkCommandBuffer p_command_buffer, const RendGraphVK& p_graph, const RendTaskID& p_task_id, QueueFamilyVK p_queue_family) override;
     virtual void on_renderer_terminating() override;
 
     /**

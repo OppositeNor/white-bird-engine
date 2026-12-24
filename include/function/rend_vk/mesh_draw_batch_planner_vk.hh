@@ -18,6 +18,7 @@
 #include "core/alloc/stl_alloc.hh"
 #include "function/render/rend_defs.hh"
 #include "function/render/rend_resource_unit.hh"
+#include "resource/resource_unit/resource_unit.hh"
 #include <cstdint>
 #include <span>
 #include <string>
@@ -202,10 +203,8 @@ public:
      * preserve source order internally and split at the device's maximum indirect draw count.
      * @throws std::runtime_error When spans differ, the draw limit is zero, or Vulkan draw/layout limits are exceeded.
      */
-    BuildResult build(RendAlloc* p_alloc,
-        std::span<const RUSubmesh3D> p_submeshes,
-        std::span<const uint32_t> p_first_instances,
-        uint32_t p_max_draw_count) const;
+    BuildResult build(
+        RendAlloc* p_alloc, std::span<const RUSubmesh3D> p_submeshes, std::span<const uint32_t> p_first_instances, uint32_t p_max_draw_count) const;
 };
 
 } // namespace WhiteBirdEngine

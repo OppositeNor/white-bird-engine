@@ -112,7 +112,7 @@ public:
      */
     template <typename T = uint8_t>
     std::future<std::vector<T>> read_binary_file(const Path& p_path) {
-        return thread_pool.submit_task([path = p_path]() {
+        return thread_pool.submit_task([path = p_path] {
             return load_binary_file<T>(path.string().c_str());
         });
     }

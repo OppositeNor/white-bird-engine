@@ -68,18 +68,18 @@ public:
 
     /**
      * @brief Collect the vertex input a shader vertex entry consumes, without a resource layout.
-     * @throws std::runtime_error When a wbe::vertex_input field is not a located varying input or has an unsupported type, or a
-     * role or location is duplicated.
+     * @throws std::runtime_error When a wbe::vertex_input field is not a located varying input or has an unsupported type,
+     * or a role or location is duplicated.
      */
     VertexInputRequirement resolve_requirement(const ShaderMetadata& p_metadata, std::string_view p_entry_name) const;
 
     /**
      * @brief Match a vertex input requirement against the vertex bindings of a submesh.
      *
-     * Each required role must be declared by exactly one binding with the same format. Only the bindings the requirement reads
-     * appear in the contract, in binding order.
-     * @throws std::runtime_error When a binding layout is malformed, or a role is missing, declared by more than one binding, or
-     * has a different format.
+     * Each required role must be declared by exactly one binding with the same format. Only the bindings the requirement
+     * reads appear in the contract, in binding order.
+     * @throws std::runtime_error When a binding layout is malformed, or a role is missing, declared by more than one
+     * binding, or has a different format.
      */
     VertexInputContract resolve(const VertexInputRequirement& p_requirement, std::span<const RUVertexView> p_vertex_bindings) const;
 };

@@ -16,10 +16,10 @@
 #define WBE_FILE_SHADER_METADATA_VK_UTILS_HH
 
 #include "core/reflection/reflection_defs.hh"
+#include "function/rend_vk/vertex_input_description_vk.hh"
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/shader_metadata.hh"
 #include "function/render/vertex_input_requirement.hh"
-#include "function/rend_vk/vertex_input_description_vk.hh"
 #include <cstdint>
 #include <span>
 #include <string>
@@ -171,13 +171,13 @@ VertexInputDescriptionVK build_vertex_input_description_vk(
  * @brief Collect the explicit uint2 descriptor-heap push-data contract used by one shader entry point.
  *
  * A descriptor-free entry point produces an empty layout. Otherwise it may use exactly one pushConstantBuffer parameter.
- * wbe::descriptor fields must be eight-byte uint2 values with supported descriptor-type and resource-id string arguments, and an
- * optional access argument: `read`, `write`, or `read_write`. Only storage buffers and storage images may be written.
+ * wbe::descriptor fields must be eight-byte uint2 values with supported descriptor-type and resource-id string arguments,
+ * and an optional access argument: `read`, `write`, or `read_write`. Only storage buffers and storage images may be written.
  * A resource id ending in `[]` is per element: inside element `i` of the nearest enclosing descriptor struct array,
  * `shadowmap[]` resolves to `shadowmap[i]`, so each element can be aliased to its own graph resource. Other resource ids
  * are shared by every element. An indexed resource id outside a descriptor struct array, or one without a name, is rejected.
- * wbe::push_constant fields must be four-byte scalars with one non-empty identifier. `time` (float) and `frame_slot` (uint) are
- * renderer-provided; every other identifier declares a custom uint, int, or float value supplied by the owning task.
+ * wbe::push_constant fields must be four-byte scalars with one non-empty identifier. `time` (float) and `frame_slot` (uint)
+ * are renderer-provided; every other identifier declares a custom uint, int, or float value supplied by the owning task.
  *
  * @throws std::runtime_error When the reflected push-data or annotation contract is malformed.
  */

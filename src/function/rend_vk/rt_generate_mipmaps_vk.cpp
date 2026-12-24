@@ -14,20 +14,20 @@
 */
 #include "function/rend_vk/rt_generate_mipmaps_vk.hh"
 #include "core/alloc/i_alloc.hh"
-#include "function/rend_vk/barrier_vk.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
+#include "function/rend_vk/barrier_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
-#include "function/render/i_rend_object_container.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/rend_vk/ro_image_vk.hh"
 #include "function/rend_vk/rt_params_generate_mipmaps_vk.hh"
 #include "function/rend_vk/vulkan_enums_vk.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/defs.hh"
 #include <algorithm>
@@ -91,8 +91,7 @@ RTGenerateMipmapsVK::RTGenerateMipmapsVK(const RendContextVK* p_rend_data,
     }
 }
 
-void RTGenerateMipmapsVK::append_accesses(
-    Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
+void RTGenerateMipmapsVK::append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
     // The first blit reads mip level zero; later blits read and write the generated levels of the mip chain.
     p_reads.push_back({.res_id = source_view_id, .usage = RendResUsageVK::TRANSFER_SRC});
     p_reads.push_back({.res_id = mip_chain_view_id, .usage = RendResUsageVK::TRANSFER_SRC});
@@ -128,8 +127,7 @@ void RTGenerateMipmapsVK::record(VkCommandBuffer p_command_buffer, double /*p_de
     const int32_t rate = static_cast<int32_t>(downsample_rate);
     int32_t source_width = static_cast<int32_t>(base_extent.width);
     int32_t source_height = static_cast<int32_t>(base_extent.height);
-    int32_t source_depth =
-        image->fields().view_type == VK_IMAGE_VIEW_TYPE_3D ? static_cast<int32_t>(image->fields().extent.depth) : 1;
+    int32_t source_depth = image->fields().view_type == VK_IMAGE_VIEW_TYPE_3D ? static_cast<int32_t>(image->fields().extent.depth) : 1;
     for (uint32_t mip_level = 1; mip_level < mipmap_level_count; ++mip_level) {
         if (mip_level > 1) {
             // Make a previously generated source mip visible before reading it in the next blit.

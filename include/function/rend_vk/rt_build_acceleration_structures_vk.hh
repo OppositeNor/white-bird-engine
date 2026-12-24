@@ -16,9 +16,10 @@
 #define WBE_FILE_RT_BUILD_ACCELERATION_STRUCTURES_VK_HH
 
 #include "core/alloc/stl_alloc.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
+#include "function/render/rend_defs.hh"
 
 #include <string>
 #include <string_view>

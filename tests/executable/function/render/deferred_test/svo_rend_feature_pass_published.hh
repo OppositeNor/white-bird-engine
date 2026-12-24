@@ -21,7 +21,9 @@
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "i_svo_rend_feature.hh"
+#include "svo_recipe_params.hh"
 #include <atomic>
 #include <cstdint>
 #include <string_view>
@@ -58,7 +60,6 @@ public:
 private:
     virtual uint32_t get_reset_group_count() const override;
     virtual SVORecipeVariant get_recipe_variant() const override;
-
 };
 
 } // namespace WhiteBirdEngine

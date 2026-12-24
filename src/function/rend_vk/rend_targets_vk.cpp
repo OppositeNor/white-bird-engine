@@ -16,12 +16,12 @@
 #include "core/alloc/i_alloc.hh"
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/ro_graphics_pipeline_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <cstddef>
@@ -95,8 +95,7 @@ void RendTargetsVK::bind_resources(const RendResViewVK& p_resources) {
     depth_container = has_depth ? p_resources.get(DEPTH_ID).container : MEM_NULL;
 }
 
-void RendTargetsVK::begin_rendering(
-    const RendContextVK* p_rend_data, VkCommandBuffer p_command_buffer, VkExtent2D p_rend_extent) const {
+void RendTargetsVK::begin_rendering(const RendContextVK* p_rend_data, VkCommandBuffer p_command_buffer, VkExtent2D p_rend_extent) const {
     WBE_DEBUG_ASSERT(color_containers.size() == color_count);
     Vector<VkRenderingAttachmentInfo, RendAlloc> color_attachments(p_rend_data->alloc);
     color_attachments.reserve(color_count);

@@ -13,6 +13,6 @@
    limitations under the License.
 */
 // NOLINTBEGIN
-#include "sb_lua_test.hh"      // IWYU pragma: keep
+#include "sb_lua_test.hh"       // IWYU pragma: keep
 #include "script_value_test.hh" // IWYU pragma: keep
 // NOLINTEND

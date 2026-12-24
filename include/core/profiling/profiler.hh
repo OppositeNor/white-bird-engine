@@ -36,8 +36,7 @@ inline constexpr const char* PROFILE_CATEGORY_RENDER = "wbe.render";
 
 #include <perfetto.h>
 
-PERFETTO_DEFINE_CATEGORIES_IN_NAMESPACE(
-    WhiteBirdEngine,
+PERFETTO_DEFINE_CATEGORIES_IN_NAMESPACE(WhiteBirdEngine,
     perfetto::Category(WhiteBirdEngine::PROFILE_CATEGORY_GLOBAL).SetDescription("Engine-wide scopes."),
     perfetto::Category(WhiteBirdEngine::PROFILE_CATEGORY_LOGIC).SetDescription("Logic-thread scopes."),
     perfetto::Category(WhiteBirdEngine::PROFILE_CATEGORY_RENDER).SetDescription("Rendering-thread scopes."));
@@ -52,7 +51,7 @@ PERFETTO_DEFINE_CATEGORIES_IN_NAMESPACE(
  * @param NAME The slice name, a string literal.
  */
 #define WBE_START_PROFILE(CATEGORY, NAME)                                                                                   \
-    PERFETTO_USE_CATEGORIES_FROM_NAMESPACE_SCOPED(::WhiteBirdEngine);                                                     \
+    PERFETTO_USE_CATEGORIES_FROM_NAMESPACE_SCOPED(::WhiteBirdEngine);                                                       \
     TRACE_EVENT(CATEGORY, NAME)
 
 #else

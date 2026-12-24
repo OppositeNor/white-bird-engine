@@ -15,6 +15,7 @@
 #ifndef WBE_FILE_MESH_GPU_DATA_VK_HH
 #define WBE_FILE_MESH_GPU_DATA_VK_HH
 
+#include "glm/ext/matrix_float4x4.hpp"
 #include <cstdint>
 #include <glm/mat4x4.hpp>
 

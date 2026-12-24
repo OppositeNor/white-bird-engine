@@ -511,8 +511,7 @@ enum class WBE_META(WBE_REFLECT_ENUM) ColorSpace {
  *
  */
 template <typename Child>
-struct BufferBase {
-};
+struct BufferBase {};
 
 /**
  * @brief A buffer type.

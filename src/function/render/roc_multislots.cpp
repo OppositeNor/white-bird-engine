@@ -16,9 +16,9 @@
 #include "core/alloc/i_alloc.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/render/debug_data.hh"
 #include "function/render/i_rend_object.hh"
 #include "function/render/rend_defs.hh"
-#include "function/render/debug_data.hh"
 #include "function/render/ro_buffer.hh"
 #include <algorithm>
 #include <cstddef>
@@ -67,8 +67,7 @@ Ref<ROBuffer> require_buffer_resource(Ref<IRendObject> p_resource, uint32_t p_sl
 } // namespace
 
 ROCMultislots::ROCMultislots(RendAlloc* p_alloc, uint32_t p_slot_count, Factory p_factory, bool p_flush)
-    : factory(std::move(p_factory)), flush(p_flush),
-      resources(create_slot_resources(p_alloc, p_slot_count)),
+    : factory(std::move(p_factory)), flush(p_flush), resources(create_slot_resources(p_alloc, p_slot_count)),
       applied_generations(create_applied_generations(p_alloc, p_slot_count)), pending_buffer_data(p_alloc) {
     if (factory == nullptr) {
         throw std::runtime_error("ROCMultislots: resource factory is null.");

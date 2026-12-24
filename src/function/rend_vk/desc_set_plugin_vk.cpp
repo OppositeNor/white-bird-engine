@@ -13,11 +13,12 @@
    limitations under the License.
 */
 #include "function/rend_vk/desc_set_plugin_vk.hh"
-#include "function/render/i_rend_task.hh"
-#include "function/render/i_renderer.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_plugin_vk.hh"
+#include "function/render/i_rend_task.hh"
+#include "function/render/i_renderer.hh"
 #include "utils/defs.hh"
 
 #include <array>
@@ -88,13 +89,14 @@ VkDescriptorSet DescSetPluginVK::allocate_desc_set(VkDescriptorSetLayout p_layou
 void DescSetPluginVK::free_desc_set(VkDescriptorSet p_desc_set) {
     VkResult free_result = vkFreeDescriptorSets(logical_device, get_desc_pool(), 1, &p_desc_set);
     if (free_result != VK_SUCCESS) {
-        throw std::runtime_error(
-            std::format("DescSetPluginVK: failed to free a descriptor set: {}.", string_VkResult(free_result)));
+        throw std::runtime_error(std::format("DescSetPluginVK: failed to free a descriptor set: {}.", string_VkResult(free_result)));
     }
 }
 
-bool DescSetPluginVK::try_enable(
-    RendererCapabilities& p_capabilities, VkPhysicalDevice /*p_physical_device*/, const char* const* /*p_enabled_layers*/, size_t /*p_enabled_layer_count*/) {
+bool DescSetPluginVK::try_enable(RendererCapabilities& p_capabilities,
+    VkPhysicalDevice /*p_physical_device*/,
+    const char* const* /*p_enabled_layers*/,
+    size_t /*p_enabled_layer_count*/) {
     enabled = p_capabilities.desc_set;
     return enabled;
 }
@@ -134,8 +136,7 @@ void DescSetPluginVK::on_after_device_created(
     pool_create_info.maxSets = MAX_DESC_SETS;
     pool_create_info.poolSizeCount = static_cast<uint32_t>(pool_sizes.size());
     pool_create_info.pPoolSizes = pool_sizes.data();
-    VkResult create_result =
-        vkCreateDescriptorPool(logical_device, &pool_create_info, rend_data->allocation_callbacks, &desc_pool);
+    VkResult create_result = vkCreateDescriptorPool(logical_device, &pool_create_info, rend_data->allocation_callbacks, &desc_pool);
     if (create_result != VK_SUCCESS) {
         desc_pool = VK_NULL_HANDLE;
         throw std::runtime_error(
@@ -146,8 +147,7 @@ void DescSetPluginVK::on_after_device_created(
 void DescSetPluginVK::update_rend_context(RendContextVK* /*p_rend_data*/, VkPhysicalDevice /*p_physical_device*/) {
 }
 
-void DescSetPluginVK::configure_desc_heaps(
-    const RendContextVK* /*p_rend_data*/, std::span<DescHeapConfigVK> /*p_configs*/) {
+void DescSetPluginVK::configure_desc_heaps(const RendContextVK* /*p_rend_data*/, std::span<DescHeapConfigVK> /*p_configs*/) {
 }
 
 void DescSetPluginVK::create_desc_arenas(RendContextVK* /*p_rend_data*/) {
@@ -159,16 +159,12 @@ void DescSetPluginVK::on_frame_begin(const RendContextVK* /*p_rend_data*/) {
 void DescSetPluginVK::on_rend_graph_registered(std::string_view /*p_graph_key*/, const RendGraphVK& /*p_graph*/) {
 }
 
-void DescSetPluginVK::on_before_task_recorded(VkCommandBuffer /*p_command_buffer*/,
-    const RendGraphVK& /*p_graph*/,
-    const RendTaskID& /*p_task_id*/,
-    QueueFamilyVK /*p_queue_family*/) {
+void DescSetPluginVK::on_before_task_recorded(
+    VkCommandBuffer /*p_command_buffer*/, const RendGraphVK& /*p_graph*/, const RendTaskID& /*p_task_id*/, QueueFamilyVK /*p_queue_family*/) {
 }
 
-void DescSetPluginVK::on_after_task_recorded(VkCommandBuffer /*p_command_buffer*/,
-    const RendGraphVK& /*p_graph*/,
-    const RendTaskID& /*p_task_id*/,
-    QueueFamilyVK /*p_queue_family*/) {
+void DescSetPluginVK::on_after_task_recorded(
+    VkCommandBuffer /*p_command_buffer*/, const RendGraphVK& /*p_graph*/, const RendTaskID& /*p_task_id*/, QueueFamilyVK /*p_queue_family*/) {
 }
 
 void DescSetPluginVK::on_renderer_terminating() {

@@ -20,17 +20,17 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
-#include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/rend_targets_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_graphics_pipeline_vk.hh"
 #include "function/rend_vk/rt_params_run_graphics_pipeline_indirect_vk.hh"
 #include "function/rend_vk/vertex_input_description_vk.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include <cstdint>
 #include <span>
 #include <string>
@@ -196,12 +196,14 @@ struct WBE_META(WBE_REND_TASK(draw_indirect), WBE_SERIALIZATION_ALIASES(run_grap
     /**
      * @brief Create the task from recipe parameters, as one batch of the pipeline without vertex buffers; used by
      * RendTaskRegistryVK.
-     * @throws std::runtime_error If the pipeline is not registered on the render graph, or the parameters do not make a valid
-     * builder (see Builder::create_unique()).
+     * @throws std::runtime_error If the pipeline is not registered on the render graph, or the parameters do not make a
+     * valid builder (see Builder::create_unique()).
      */
     WBE_META(WBE_REFLECT)
-    static Unique<IRendTaskVK> create(
-        const RendContextVK* p_rend_data, IRendGraph* p_rend_graph, const RTParamsRunGraphicsPipelineIndirectVK& p_params, const RendGraphContextVK& p_context);
+    static Unique<IRendTaskVK> create(const RendContextVK* p_rend_data,
+        IRendGraph* p_rend_graph,
+        const RTParamsRunGraphicsPipelineIndirectVK& p_params,
+        const RendGraphContextVK& p_context);
 
     virtual QueueFamilyVK queue_family() const override {
         return QueueFamilyVK::GRAPHICS;

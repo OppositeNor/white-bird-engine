@@ -15,9 +15,11 @@
 #ifndef WBE_FILE_RR_TYPED_HH
 #define WBE_FILE_RR_TYPED_HH
 
+#include "core/alloc/i_alloc.hh"
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
+#include "core/reflection/serializable_sd.hh"
 #include "function/render/i_rend_object.hh"
 #include "function/render/i_resource_description.hh"
 #include "function/render/i_resource_registrator.hh"
@@ -54,7 +56,8 @@ public:
 
     virtual Ref<IRendObject> compile(IRendGraph& p_graph, std::string_view p_key, const IResourceDescription& p_description) override {
         if (p_description.get_type_uuid() != get_description_type_uuid()) {
-            throw std::runtime_error(std::format("Failed to register resource '{}': the description has the wrong type for its registrator.", p_key));
+            throw std::runtime_error(
+                std::format("Failed to register resource '{}': the description has the wrong type for its registrator.", p_key));
         }
         Ref<IRendObject> result = compile_typed(p_graph, p_key, static_cast<const RDTyped<TParams>&>(p_description).params);
         if (result == MEM_NULL) {

@@ -17,13 +17,13 @@
 #include "core/memory/unique.hh"
 #include "function/event/event_manager.hh"
 #include "function/event/event_registration.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_task_registry_vk.hh"
 #include "function/rend_vk/rt_cpu_in_flight_acquire_vk.hh"
 #include "function/rend_vk/rt_triggered_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "global/global.hh"
 #include "test_global.hh"
 #include "utils/defs.hh"
@@ -110,8 +110,7 @@ TEST_F(WBERTCPUInFlightAcquireVKTest, RegistryCreatesTaskFromParameters) {
     params.set_entry("image_view", DataValue::make_string("source_image"));
     params.set_entry("event", DataValue::make_string("source_image_event"));
     for (std::string_view task_type : {"RTCPUInFlightAcquireVK", "cpu_acquire_image"}) {
-        const Unique<IRendTaskVK> task =
-            RendTaskRegistryVK::create_factory(task_type, params, &rend_data)(RendGraphContextVK{});
+        const Unique<IRendTaskVK> task = RendTaskRegistryVK::create_factory(task_type, params, &rend_data)(RendGraphContextVK{});
         ASSERT_NE(dynamic_cast<const RTCPUInFlightAcquireVK*>(task.get()), nullptr) << task_type;
         Vector<ResAccessVK, RendAlloc> reads(&alloc);
         Vector<ResAccessVK, RendAlloc> writes(&alloc);

@@ -14,11 +14,11 @@
 */
 #include "function/rend_vk/rend_plugin_vk.hh"
 #include "core/alloc/stl_alloc.hh"
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/desc_set_plugin_vk.hh"
 #include "function/rend_vk/ray_tracing_plugin_vk.hh"
 #include "function/rend_vk/timestamp_query_plugin_vk.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_defs.hh"
 
 #include "core/memory/reference_strong.hh"
 #include "function/rend_vk/rend_context_vk.hh"

@@ -15,10 +15,15 @@
 #ifndef WBE_FILE_RR_COMPUTE_PIPELINE_VK_HH
 #define WBE_FILE_RR_COMPUTE_PIPELINE_VK_HH
 
+#include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/i_rend_object.hh"
-#include "function/render/rr_typed.hh"
+#include "core/memory/unique.hh"
 #include "function/rend_vk/rd_params_compute_pipeline_vk.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/i_resource_description.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rr_typed.hh"
+#include "utils/utils.hh"
 #include <string_view>
 
 namespace WhiteBirdEngine {

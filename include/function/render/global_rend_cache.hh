@@ -15,6 +15,7 @@
 #ifndef WBE_FILE_GLOBAL_REND_CACHE_HH
 #define WBE_FILE_GLOBAL_REND_CACHE_HH
 
+#include "core/alloc/i_alloc.hh"
 #include "core/cache/weak_cache.hh"
 #include "core/memory/reference_strong.hh"
 #include "function/render/i_rend_object.hh"
@@ -23,6 +24,7 @@
 #include "utils/utils.hh"
 #include <compare>
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>

@@ -70,8 +70,8 @@ public:
     /**
      * @brief Return the descriptor-debug rows of the render object.
      *
-     * Implementations must report only descriptors that already exist and must not allocate new descriptors while inspecting.
-     * The default implementation reports no rows.
+     * Implementations must report only descriptors that already exist and must not allocate new descriptors while
+     * inspecting. The default implementation reports no rows.
      *
      * @param p_alloc The allocator of the returned rows.
      * @return Descriptor-debug rows for this object.

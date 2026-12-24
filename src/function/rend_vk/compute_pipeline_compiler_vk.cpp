@@ -14,15 +14,15 @@
 */
 #include "function/rend_vk/compute_pipeline_compiler_vk.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/rend_vk/pipeline_compiler_vk.hh"
+#include "function/rend_vk/ro_compute_pipeline_vk.hh"
+#include "function/rend_vk/ro_shader_vk.hh"
+#include "function/rend_vk/shader_metadata_vk_utils.hh"
 #include "function/render/rend_defs.hh"
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/shader_metadata.hh"
 #include "function/render/shader_metadata_loader.hh"
 #include "function/render/shader_metadata_query.hh"
-#include "function/rend_vk/pipeline_compiler_vk.hh"
-#include "function/rend_vk/ro_compute_pipeline_vk.hh"
-#include "function/rend_vk/ro_shader_vk.hh"
-#include "function/rend_vk/shader_metadata_vk_utils.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include <stdexcept>
 #include <string>
@@ -57,10 +57,7 @@ ComputePipelineCompilerVK::CompileResult ComputePipelineCompilerVK::compile(
 }
 
 Ref<ROComputePipelineVK> ComputePipelineCompilerVK::compile_compute_pipeline(
-    std::string_view p_resource_key,
-    Ref<ROShaderVK> p_compute_shader,
-    std::string_view p_compute_entry,
-    std::string_view p_variant) {
+    std::string_view p_resource_key, Ref<ROShaderVK> p_compute_shader, std::string_view p_compute_entry, std::string_view p_variant) {
     ROComputePipelineVK::Builder pipeline_builder;
     pipeline_builder.set_shader_stage(p_compute_shader, p_compute_entry, p_variant);
     Ref<ROComputePipelineVK> compute_pipeline = context.rend_data->create_compute_pipeline(pipeline_builder);

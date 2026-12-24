@@ -14,14 +14,17 @@
 */
 
 #include "function/rend_vk/ro_shader_vk.hh"
-#include "function/rend_vk/debug_utils_vk.hh"
 #include "core/core_utils.hh"
+#include "core/memory/reference_strong.hh"
+#include "core/memory/unique.hh"
+#include "function/rend_vk/debug_utils_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/i_rend_object.hh"
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/shader_variant_resolver.hh"
-#include "function/render/i_rend_object.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "generated/type_uuid.gen.hh"
 #include "resource/resource_manager/resource_manager.hh"
+#include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <cstdint>
 #include <span>
@@ -49,8 +52,7 @@ TypeID ROShaderVK::get_type_uuid() const {
 
 ShaderDescVK& ShaderDescVK::set_code(std::span<const uint32_t> p_code) {
     default_variant_index = 0;
-    variants = std::vector<Variant>{
-        Variant{.name = "default", .code = std::vector<uint32_t>(p_code.begin(), p_code.end())}};
+    variants = std::vector<Variant>{Variant{.name = "default", .code = std::vector<uint32_t>(p_code.begin(), p_code.end())}};
     return *this;
 }
 
@@ -68,7 +70,8 @@ ShaderDescVK& ShaderDescVK::set_code(RefRes<RUShader> p_resource) {
         if (variant.data == nullptr) {
             throw std::runtime_error("Failed to set shader code: shader resource variant is missing binary data.");
         }
-        resource_variants.push_back(Variant{.name = variant.name.get(), .code = std::vector<uint32_t>(variant.data.get(), variant.data.get() + variant.size)});
+        resource_variants.push_back(Variant{.name = variant.name.get(),
+            .code = std::vector<uint32_t>(variant.data.get(), variant.data.get() + variant.size)});
     }
     default_variant_index = p_resource->default_variant_index;
     variants = std::move(resource_variants);
@@ -113,7 +116,10 @@ VkShaderModule ROShaderVK::get_shader_module() const {
 
 VkShaderModule ROShaderVK::get_variant(std::string_view p_name) const {
     return ShaderVariantResolver()
-        .find(std::span<const VariantModule>(variant_modules), default_variant_index, p_name,
+        .find(
+            std::span<const VariantModule>(variant_modules),
+            default_variant_index,
+            p_name,
             [](const VariantModule& p_variant) {
                 return std::string_view(p_variant.name);
             },
@@ -124,7 +130,7 @@ VkShaderModule ROShaderVK::get_variant(std::string_view p_name) const {
 ROShaderVK::~ROShaderVK() {
     // Deallocate resource after frames in flight.
     rend_data->register_delayed_call(
-        [rend_data = rend_data, variant_modules = std::move(variant_modules)]() {
+        [rend_data = rend_data, variant_modules = std::move(variant_modules)] {
             for (const VariantModule& variant_module : variant_modules) {
                 vkDestroyShaderModule(rend_data->logic_device, variant_module.module, rend_data->allocation_callbacks);
             }

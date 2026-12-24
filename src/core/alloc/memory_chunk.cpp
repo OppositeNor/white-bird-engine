@@ -16,6 +16,7 @@
 #include "platform/os/os.hh"
 #include "utils/utils.hh"
 #include <atomic>
+#include <cstddef>
 #include <stdexcept>
 #include <utility>
 

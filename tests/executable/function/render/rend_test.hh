@@ -19,17 +19,18 @@
 #include "core/memory/reference_strong.hh"
 #include "core/parser/parser_json.hh"
 #include "function/ecs/components.hh"
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_resource_unit.hh"
-#include "function/render/debug_data.hh"
 #include "function/rend_vk/i_rend_graph_bindings_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_bindings_function_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
-#include "function/render/roc_multislots.hh"
 #include "function/rend_vk/vulkan_enums_vk.hh"
+#include "function/render/debug_data.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
+#include "function/render/roc_multislots.hh"
 #include "function/window/i_window.hh"
 #include "platform/file_system/path.hh"
 #include "platform/os/os.hh"
@@ -289,8 +290,7 @@ using RendTestExtentFactory = std::function<VkExtent2D(const RendGraphContextVK&
 inline Ref<RendGraphVK> acquire_test_rend_graph(
     RendererVK& p_renderer, std::string_view p_resource_key, Ref<IRendGraphBindingsVK> p_bindings, bool p_activate = true) {
     Ref<RendGraphVK> graph = p_renderer.acquire_rend_graph(p_resource_key, p_bindings).dynamic_cast_ref<RendGraphVK>();
-    write_desc_debug_output(
-        std::format("{}_{}_descriptors", p_resource_key, p_bindings->get_instance_key()), graph->list_descs());
+    write_desc_debug_output(std::format("{}_{}_descriptors", p_resource_key, p_bindings->get_instance_key()), graph->list_descs());
     if (p_activate) {
         p_renderer.activate_rend_graph(graph);
     }

@@ -13,9 +13,9 @@
    limitations under the License.
 */
 #include "core/alloc/i_alloc.hh"
+#include "function/rend_dummy/renderer_dummy.hh"
 #include "function/render/i_renderer.hh"
 #include "function/render/rend_defs.hh"
-#include "function/rend_dummy/renderer_dummy.hh"
 #include "utils/defs.hh"
 #include <future>
 #include <gtest/gtest.h>
@@ -25,7 +25,8 @@ namespace WhiteBirdEngine {
 
 TEST(WBERendererCapabilitiesTest, DummyRendererDisablesUnsupportedCapabilities) {
     RendAlloc alloc(WBE_KI_B(64));
-    RendererCapabilities capabilities{.conservative_rasterization = true, .ray_tracing = true, .ray_query = true, .timestamp_query = true, .desc_set = true};
+    RendererCapabilities capabilities{
+        .conservative_rasterization = true, .ray_tracing = true, .ray_query = true, .timestamp_query = true, .desc_set = true};
 
     RendererDummy renderer(&alloc, capabilities);
 
@@ -41,7 +42,7 @@ TEST(WBERendererCapabilitiesTest, DefaultTryAddJobAcceptsJobs) {
     RendererCapabilities capabilities{};
     RendererDummy renderer(&alloc, capabilities);
 
-    std::optional<std::future<void>> result = renderer.try_add_job([]() {
+    std::optional<std::future<void>> result = renderer.try_add_job([] {
     });
 
     ASSERT_TRUE(result.has_value());

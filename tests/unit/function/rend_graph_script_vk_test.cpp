@@ -1644,7 +1644,8 @@ TEST_F(WBERendGraphScriptVKResourceTest, RunsTheShippedDeferredRecipeWithItsVoxe
     EXPECT_TRUE(copy->contains("toggle"));
     EXPECT_TRUE(write->contains("toggle"));
     EXPECT_TRUE(contains_import(summed_area_table, "pixel_sort_contrast"));
-    EXPECT_EQ(copy->get_entry("aliases").get_value<std::string>("pixel_sort_input"), named_id(summed_area_table, "result_image", "image_view"));
+    EXPECT_EQ(copy->get_entry("aliases").get_value<std::string>("pixel_sort_input"),
+        named_id(summed_area_table, "result_image", "image_view"));
 }
 
 } // namespace WhiteBirdEngine

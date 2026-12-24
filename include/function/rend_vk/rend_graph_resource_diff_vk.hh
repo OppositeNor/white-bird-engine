@@ -17,6 +17,7 @@
 
 #include "core/alloc/stl_alloc.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <cstdint>
 #include <string>
 #include <variant>

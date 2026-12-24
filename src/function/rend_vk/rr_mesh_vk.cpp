@@ -13,23 +13,31 @@
    limitations under the License.
 */
 #include "function/rend_vk/rr_mesh_vk.hh"
+#include "core/alloc/i_alloc.hh"
+#include "core/data/data_value.hh"
 #include "core/memory/reference_raw.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/memory/unique.hh"
 #include "core/profiling/profiler.hh"
+#include "function/rend_vk/mesh_compiler_vk.hh"
+#include "function/rend_vk/mesh_resources_vk.hh"
+#include "function/rend_vk/rd_params_mesh_vk.hh"
+#include "function/rend_vk/renderer_vk.hh"
+#include "function/rend_vk/vulkan_enums_vk.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/render/i_rend_object.hh"
-#include "function/rend_vk/renderer_vk.hh"
+#include "function/render/i_resource_description.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "generated/serializables_sd.gen.hh"
 #include "generated/type_uuid.gen.hh"
 #include "resource/resource_manager/resource_manager.hh"
+#include "resource/resource_unit/resource_unit.hh"
+#include "utils/utils.hh"
 #include <format>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include "function/render/rend_resource_unit.hh"
-#include "function/rend_vk/mesh_compiler_vk.hh"
-#include "function/rend_vk/mesh_resources_vk.hh"
-#include "function/rend_vk/vulkan_enums_vk.hh"
 
 namespace WhiteBirdEngine {
 
@@ -49,7 +57,7 @@ RefRes<TResource> load_source(std::string_view p_key, std::string_view p_source_
     if (resource_manager == nullptr) {
         throw std::runtime_error(std::format("Failed to register mesh '{}': the resource manager is unavailable.", p_key));
     }
-    RefRes<TResource> resource = resource_manager->get_resource<TResource>(std::string(p_source_key));
+    RefRes<TResource> resource = resource_manager->get_resource<TResource>(p_source_key);
     if (resource == MEM_NULL) {
         throw std::runtime_error(std::format("Failed to register mesh '{}': no resource has the key '{}'.", p_key, p_source_key));
     }

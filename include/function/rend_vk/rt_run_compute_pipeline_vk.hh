@@ -19,13 +19,13 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rt_params_run_compute_pipeline_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
-#include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
+#include "function/rend_vk/rt_params_run_compute_pipeline_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -40,8 +40,7 @@ class IRendGraph;
  * @brief Render task that binds a compute pipeline and dispatches workgroups.
  * The task reports its reflected shader accesses; map reflected resource ids to graph resources with RendTaskDescVK::alias().
  */
-struct WBE_META(WBE_REND_TASK(compute), WBE_SERIALIZATION_ALIASES(run_compute_pipeline)) RTRunComputePipelineVK final
-    : public IRendTaskVK {
+struct WBE_META(WBE_REND_TASK(compute), WBE_SERIALIZATION_ALIASES(run_compute_pipeline)) RTRunComputePipelineVK final : public IRendTaskVK {
     RTRunComputePipelineVK() = delete;
     virtual ~RTRunComputePipelineVK() override = default;
     RTRunComputePipelineVK(const RTRunComputePipelineVK&) = delete;
@@ -72,8 +71,10 @@ struct WBE_META(WBE_REND_TASK(compute), WBE_SERIALIZATION_ALIASES(run_compute_pi
      * under p_params.pipeline.
      */
     WBE_META(WBE_REFLECT)
-    static Unique<IRendTaskVK> create(
-        const RendContextVK* p_rend_data, IRendGraph* p_rend_graph, const RTParamsRunComputePipelineVK& p_params, const RendGraphContextVK& p_context);
+    static Unique<IRendTaskVK> create(const RendContextVK* p_rend_data,
+        IRendGraph* p_rend_graph,
+        const RTParamsRunComputePipelineVK& p_params,
+        const RendGraphContextVK& p_context);
 
     /**
      * @brief Set a custom wbe::push_constant value pushed with every later dispatch of the pipeline.

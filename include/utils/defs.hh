@@ -33,10 +33,10 @@
 #define WBE_ENABLE_PROFILING 0
 #endif
 
-#if defined(__clang__)
+#ifdef __clang__
 // Disable optimization for a function.
 #define WBE_NO_OPTIMIZE __attribute__((optnone))
-#elif defined(__GNUC__)
+#elifdef __GNUC__
 // Disable optimization for a function.
 #define WBE_NO_OPTIMIZE __attribute__((optimize("O0")))
 #elif defined(_MSC_VER)
@@ -51,7 +51,7 @@
 #define WBE_CONCAT(a, b) WBE_CONCAT_IMPL(a, b)
 #define WBE_CONCAT_IMPL(a, b) a##b
 
-#if defined(_WIN32)
+#ifdef _WIN32
 // Windows runs on little-endian architectures.
 #define WBE_PLATFORM_LITTLE_ENDIAN
 

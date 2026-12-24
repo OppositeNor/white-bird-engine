@@ -13,26 +13,27 @@
    limitations under the License.
    */
 #include "function/rend_vk/ro_image_vk.hh"
-#include "function/rend_vk/ro_image_view_vk.hh"
-#include "function/rend_vk/barrier_vk.hh"
-#include "function/rend_vk/debug_utils_vk.hh"
-#include <string_view>
 #include "core/alloc/i_alloc.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/async/worker.hh"
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
+#include "core/memory/unique.hh"
 #include "function/function_utils.hh"
-#include "function/render/rend_defs.hh"
+#include "function/rend_vk/barrier_vk.hh"
+#include "function/rend_vk/debug_utils_vk.hh"
 #include "function/rend_vk/device_memory_vk.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/rend_vk/ktx_vulkan_adapter.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_desc_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_fense_vk.hh"
+#include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/rend_vk/ro_staging_buffer_vk.hh"
 #include "function/rend_vk/vma_vk.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include "glm/ext/vector_uint2.hpp"
 #include "glm/ext/vector_uint3.hpp"
@@ -50,6 +51,7 @@
 #include <set>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -253,8 +255,8 @@ ImageReadbackOperation begin_image_readback(
 
     // Allocate a dedicated mapped staging buffer that remains alive through the worker copy.
     const size_t staging_buffer_size = ROStagingBufferVK::required_buffer_size(static_cast<size_t>(p_plan.buffer_size));
-    Ref<ROStagingBufferVK> staging_buffer =
-        p_rend_data->create_staging_buffer(ROStagingBufferVK::Builder().set_size(staging_buffer_size).set_usage(VK_BUFFER_USAGE_TRANSFER_DST_BIT));
+    Ref<ROStagingBufferVK> staging_buffer = p_rend_data->create_staging_buffer(
+        ROStagingBufferVK::Builder().set_size(staging_buffer_size).set_usage(VK_BUFFER_USAGE_TRANSFER_DST_BIT));
     const ROStagingBufferVK::Allocation staging_allocation = staging_buffer->allocate_region(static_cast<size_t>(p_plan.buffer_size));
     for (VkBufferImageCopy& copy_region : p_plan.copy_regions) {
         // Translate plan-relative offsets into the staging buffer's suballocation.
@@ -278,15 +280,8 @@ ImageReadbackOperation begin_image_readback(
                                        staging_offset = staging_allocation.offset,
                                        buffer_size = p_plan.buffer_size,
                                        copy_regions = std::move(p_plan.copy_regions)](VkCommandBuffer p_command_buffer) {
-            record_image_readback(p_command_buffer,
-                alloc,
-                image,
-                image_layout,
-                subresource_range,
-                staging_buffer,
-                staging_offset,
-                buffer_size,
-                copy_regions);
+            record_image_readback(
+                p_command_buffer, alloc, image, image_layout, subresource_range, staging_buffer, staging_offset, buffer_size, copy_regions);
         });
 
     return ImageReadbackOperation{.submission_future = std::move(submission_future),
@@ -307,7 +302,6 @@ void copy_image_readback(ImageReadbackOperation& p_operation, std::span<uint8_t>
             static_cast<const uint8_t*>(p_operation.mapped_memory) + segment.buffer_offset,
             segment.size);
     }
-
 }
 
 // Transfer final render-object ownership back to the rendering thread for delayed destruction. The references are moved,
@@ -317,7 +311,7 @@ void release_image_readback(ImageReadbackOperation& p_operation) {
     RendererVK* renderer = RendererVK::get_singleton();
     WBE_DEBUG_ASSERT(renderer != nullptr);
     static_cast<void>(renderer->try_add_job(
-        [completion_fense = std::move(p_operation.completion_fense), staging_buffer = std::move(p_operation.staging_buffer)]() {
+        [completion_fense = std::move(p_operation.completion_fense), staging_buffer = std::move(p_operation.staging_buffer)] {
             static_cast<void>(completion_fense);
             static_cast<void>(staging_buffer);
         }));
@@ -348,7 +342,7 @@ auto schedule_image_readback(
     std::packaged_task<Result(ImageReadbackOperation&)> copy_task(std::move(p_completion));
     std::future<Result> result = copy_task.get_future();
     // Failures after the copy have no future to report to, so they terminate the program.
-    static_cast<void>(worker->submit_task([operation = std::move(operation), copy_task = std::move(copy_task)]() mutable noexcept {
+    static_cast<void>(worker->submit_task([operation = std::move(operation), copy_task = std::move(copy_task)] mutable noexcept {
         copy_task(operation);
         release_image_readback(operation);
     }));
@@ -474,7 +468,8 @@ ImageDescVK& ImageDescVK::rgba_hdr() {
     return *this;
 }
 
-ROImageVK::ROImageVK(const RendContextVK* p_rend_data, const Builder& p_builder) : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {
+ROImageVK::ROImageVK(const RendContextVK* p_rend_data, const Builder& p_builder)
+    : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {
     create_image(p_builder, MEM_NULL, 0);
     memory = DeviceMemoryVK::Builder().set_image_requirements(exposed_fields.image).set_domain(DeviceDomain::DEVICE).create_ref(rend_data);
     VkResult result = vmaBindImageMemory(rend_data->vma_allocator, memory->get(), exposed_fields.image);
@@ -484,7 +479,8 @@ ROImageVK::ROImageVK(const RendContextVK* p_rend_data, const Builder& p_builder)
     exposed_fields.image_memory = memory->fields().device_memory;
 }
 
-ROImageVK::ROImageVK(const RendContextVK* p_rend_data, const AliasBuilder& p_builder) : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {
+ROImageVK::ROImageVK(const RendContextVK* p_rend_data, const AliasBuilder& p_builder)
+    : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {
     if (p_builder.memory == MEM_NULL) {
         throw std::runtime_error("Failed to create aliasing image: device memory is null.");
     }
@@ -504,7 +500,8 @@ ROImageVK::ROImageVK(const RendContextVK* p_rend_data, VkImage p_image, VkImageL
     ownership = Ownership::SWAP_CHAIN;
 }
 
-ROImageVK::ROImageVK(const RendContextVK* p_rend_data, ktxVulkanTexture p_texture) : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {
+ROImageVK::ROImageVK(const RendContextVK* p_rend_data, ktxVulkanTexture p_texture)
+    : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {
     if (p_texture.image == VK_NULL_HANDLE || p_texture.deviceMemory == VK_NULL_HANDLE) {
         ktxVulkanTexture_Destruct(&p_texture, p_rend_data->logic_device, p_rend_data->allocation_callbacks);
         throw std::runtime_error("Failed to adopt libktx Vulkan texture: image or device memory is null.");
@@ -526,14 +523,14 @@ ROImageVK::~ROImageVK() {
     // Deallocate resource after frames in flight.
     if (ownership == Ownership::KTX && ktx_texture.image != VK_NULL_HANDLE) {
         rend_data->register_delayed_call(
-            [rend_data = rend_data, texture = ktx_texture]() mutable {
+            [rend_data = rend_data, texture = ktx_texture] mutable {
                 ktxVulkanTexture_Destruct(&texture, rend_data->logic_device, rend_data->allocation_callbacks);
             },
             rend_data->frames_in_flight);
     } else if (ownership == Ownership::DEVICE_MEMORY && exposed_fields.image != VK_NULL_HANDLE) {
         // The memory reference is released after the image is destroyed.
         rend_data->register_delayed_call(
-            [rend_data = rend_data, image = exposed_fields.image, memory = memory]() mutable {
+            [rend_data = rend_data, image = exposed_fields.image, memory = memory] mutable {
                 vkDestroyImage(rend_data->logic_device, image, rend_data->allocation_callbacks);
                 memory = MEM_NULL;
             },
@@ -560,8 +557,8 @@ void ROImageVK::create_image(const Builder& p_builder, Ref<DeviceMemoryVK> p_ali
         queue_families = Vector<uint32_t, RendAlloc>(
             rend_data->queue_family_indices.begin(), rend_data->queue_family_indices.end(), rend_data->alloc);
     } else {
-        queue_families = Vector<uint32_t, RendAlloc>(
-            p_builder.queue_families.begin(), p_builder.queue_families.end(), rend_data->alloc);
+        queue_families =
+            Vector<uint32_t, RendAlloc>(p_builder.queue_families.begin(), p_builder.queue_families.end(), rend_data->alloc);
     }
     if (queue_families.size() > 1) {
         create_info.sharingMode = VK_SHARING_MODE_CONCURRENT;
@@ -655,18 +652,13 @@ size_t ROImageVK::get_content_size() const {
 Ref<ROImageViewVK> ROImageVK::get_image_view_ref() const {
     return get_image_view_ref(exposed_fields.view_type,
         exposed_fields.format,
-        VkImageSubresourceRange{.aspectMask = 0,
-            .baseMipLevel = 0,
-            .levelCount = VK_REMAINING_MIP_LEVELS,
-            .baseArrayLayer = 0,
-            .layerCount = VK_REMAINING_ARRAY_LAYERS},
+        VkImageSubresourceRange{
+            .aspectMask = 0, .baseMipLevel = 0, .levelCount = VK_REMAINING_MIP_LEVELS, .baseArrayLayer = 0, .layerCount = VK_REMAINING_ARRAY_LAYERS},
         VkComponentMapping{});
 }
 
-Ref<ROImageViewVK> ROImageVK::get_image_view_ref(VkImageViewType p_view_type,
-    VkFormat p_format,
-    VkImageSubresourceRange p_subresource_range,
-    VkComponentMapping p_components) const {
+Ref<ROImageViewVK> ROImageVK::get_image_view_ref(
+    VkImageViewType p_view_type, VkFormat p_format, VkImageSubresourceRange p_subresource_range, VkComponentMapping p_components) const {
     if (p_format == VK_FORMAT_UNDEFINED) {
         throw std::runtime_error("Failed to create image view: image view format is unavailable.");
     }

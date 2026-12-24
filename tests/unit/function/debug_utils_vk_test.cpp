@@ -13,13 +13,14 @@
    limitations under the License.
 */
 #include "core/alloc/i_alloc.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/debug_utils_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <string>
+#include <vulkan/vk_platform.h>
 #include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
@@ -64,7 +65,7 @@ protected:
 } // namespace
 
 TEST_F(WBEDebugUtilsVKTest, NamesObjectsThroughTheExtensionCommand) {
-    const auto buffer = reinterpret_cast<VkBuffer>(uintptr_t{0x1234});
+    auto* const buffer = reinterpret_cast<VkBuffer>(uintptr_t{0x1234});
     set_debug_object_name_vk(&rend_data, VK_OBJECT_TYPE_BUFFER, buffer, std::string_view("sponza.nodes_and_more").substr(0, 11));
     const RecordedObjectName& recorded = recorded_object_name();
     ASSERT_EQ(recorded.call_count, 1);

@@ -13,11 +13,14 @@
    limitations under the License.
 */
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
-#include "function/rend_vk/debug_utils_vk.hh"
 #include "core/core_utils.hh"
+#include "core/memory/reference_strong.hh"
+#include "core/memory/unique.hh"
+#include "function/rend_vk/debug_utils_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_pipeline_vk.hh"
 #include "generated/type_uuid.gen.hh"
+#include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <stdexcept>
 #include <vulkan/vulkan_core.h>

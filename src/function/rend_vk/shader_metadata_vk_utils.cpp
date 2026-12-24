@@ -13,12 +13,13 @@
    limitations under the License.
 */
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/rend_vk/vertex_input_description_vk.hh"
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/shader_metadata.hh"
 #include "function/render/shader_metadata_query.hh"
 #include "function/render/vertex_input_contract.hh"
 #include "function/render/vertex_input_contract_resolver.hh"
-#include "function/rend_vk/vertex_input_description_vk.hh"
+#include "function/render/vertex_input_requirement.hh"
 #include "generated/enum_reflection.gen.hh"
 #include <algorithm>
 #include <array>
@@ -58,8 +59,7 @@ bool desc_type_is_writable(ShaderDescHeapTypeVK p_type) {
     return p_type == ShaderDescHeapTypeVK::STORAGE_BUFFER || p_type == ShaderDescHeapTypeVK::STORAGE_IMAGE;
 }
 
-ShaderDescAccessVK desc_access(
-    ShaderDescHeapTypeVK p_type, const ShaderMetadataUserAttribute& p_attribute, std::string_view p_field_path) {
+ShaderDescAccessVK desc_access(ShaderDescHeapTypeVK p_type, const ShaderMetadataUserAttribute& p_attribute, std::string_view p_field_path) {
     // Slang reflects an omitted access argument as its empty default value.
     if (p_attribute.arguments.size() < 3 || p_attribute.arguments[2].string_value.empty()) {
         return desc_type_is_writable(p_type) ? ShaderDescAccessVK::READ_WRITE : ShaderDescAccessVK::READ;
@@ -72,8 +72,8 @@ ShaderDescAccessVK desc_access(
     }
     const ShaderDescAccessVK access = *parsed_access;
     if (access != ShaderDescAccessVK::READ && !desc_type_is_writable(p_type)) {
-        throw std::runtime_error(
-            std::format("Failed to resolve wbe::descriptor: field '{}' writes a descriptor type that is read-only.", p_field_path));
+        throw std::runtime_error(std::format(
+            "Failed to resolve wbe::descriptor: field '{}' writes a descriptor type that is read-only.", p_field_path));
     }
     return access;
 }
@@ -194,8 +194,7 @@ void append_default_push_field(ShaderDescHeapLayoutVK& p_layout, ShaderDefaultPu
 // A resource id ending in "[]" is resolved per element of the nearest enclosing descriptor struct array.
 constexpr std::string_view INDEXED_RESOURCE_ID_SUFFIX = "[]";
 
-std::string resolve_desc_resource_id(
-    std::string_view p_resource_id, std::optional<uint32_t> p_array_index, std::string_view p_field_path) {
+std::string resolve_desc_resource_id(std::string_view p_resource_id, std::optional<uint32_t> p_array_index, std::string_view p_field_path) {
     if (!p_resource_id.ends_with(INDEXED_RESOURCE_ID_SUFFIX)) {
         return std::string(p_resource_id);
     }
@@ -234,8 +233,8 @@ uint32_t collect_desc_heap_fields(const std::vector<ShaderMetadataTypeField>& p_
         const ShaderMetadataUserAttribute* desc_attribute = find_unique_attribute(field, "wbe_desc");
         const ShaderMetadataUserAttribute* default_push_attribute = find_unique_attribute(field, "wbe_push_constant");
         if (desc_attribute != nullptr && default_push_attribute != nullptr) {
-            throw std::runtime_error(
-                std::format("Failed to resolve push data: field '{}' has both wbe::descriptor and wbe::push_constant.", field_path));
+            throw std::runtime_error(std::format(
+                "Failed to resolve push data: field '{}' has both wbe::descriptor and wbe::push_constant.", field_path));
         }
         if (desc_attribute != nullptr) {
             const std::vector<ShaderMetadataUserAttributeArgument>& arguments = desc_attribute->arguments;

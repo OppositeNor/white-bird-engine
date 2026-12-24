@@ -15,11 +15,11 @@
 #include "function/rend_vk/rt_full_memory_barrier_vk.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rt_params_full_memory_barrier_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <stdexcept>
 #include <string_view>
 #include <vulkan/vulkan_core.h>
@@ -44,8 +44,7 @@ Unique<IRendTaskVK> RTFullMemoryBarrierVK::create(
     return make_unique<RTFullMemoryBarrierVK>(p_rend_data->alloc, p_params.resource);
 }
 
-void RTFullMemoryBarrierVK::append_accesses(
-    Vector<ResAccessVK, RendAlloc>& /*p_reads*/, Vector<ResAccessVK, RendAlloc>& p_writes) const {
+void RTFullMemoryBarrierVK::append_accesses(Vector<ResAccessVK, RendAlloc>& /*p_reads*/, Vector<ResAccessVK, RendAlloc>& p_writes) const {
     // The barrier covers every command, so subsequent users wait for all prior work.
     p_writes.push_back({.res_id = resource_id, .usage = RendResUsageVK::ALL_COMMANDS});
 }

@@ -13,22 +13,25 @@
    limitations under the License.
 */
 #include "core/alloc/i_alloc.hh"
-#include "core/core_utils.hh"
 #include "core/alloc/stl_alloc.hh"
+#include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/pipeline_desc_bindings_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_vk.hh"
+#include "function/rend_vk/rend_res_view_vk.hh"
+#include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/rend_vk/ro_image_view_vk.hh"
+#include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/render/i_rend_object.hh"
 #include "function/render/i_rend_task.hh"
 #include "function/render/rend_defs.hh"
 #include "function/render/rend_task_resource_map.hh"
-#include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/pipeline_desc_bindings_vk.hh"
-#include "function/rend_vk/rend_graph_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
-#include "function/rend_vk/ro_buffer_vk.hh"
-#include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/render/roc_multislots.hh"
-#include "function/rend_vk/shader_metadata_vk_utils.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/defs.hh"
+#include "utils/utils.hh"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -92,16 +95,10 @@ TEST(WBEPipelineDescBindingsVKTest, PushesTaskSuppliedCustomValues) {
     ShaderDescHeapLayoutVK layout;
     layout.size = captured_push_data.size();
     layout.default_fields = {
-        ShaderDefaultPushFieldVK{.field_path = "level",
-            .value = ShaderDefaultPushValueVK::CUSTOM,
-            .name = "level",
-            .type = ShaderPushConstantTypeVK::UINT32,
-            .offset = 0},
-        ShaderDefaultPushFieldVK{.field_path = "scale",
-            .value = ShaderDefaultPushValueVK::CUSTOM,
-            .name = "scale",
-            .type = ShaderPushConstantTypeVK::FLOAT32,
-            .offset = 4},
+        ShaderDefaultPushFieldVK{
+            .field_path = "level", .value = ShaderDefaultPushValueVK::CUSTOM, .name = "level", .type = ShaderPushConstantTypeVK::UINT32, .offset = 0},
+        ShaderDefaultPushFieldVK{
+            .field_path = "scale", .value = ShaderDefaultPushValueVK::CUSTOM, .name = "scale", .type = ShaderPushConstantTypeVK::FLOAT32, .offset = 4},
     };
     PipelineDescBindingsVK bindings(&rend_data, layout);
 
@@ -160,10 +157,8 @@ public:
 };
 
 // Add a resource whose two slots are empty, so that pushing its descriptor fails.
-void add_mapping_resource(RendAlloc* p_alloc,
-    Map<std::string, Ref<RendResVK>, RendAlloc>& p_resources,
-    std::string_view p_id,
-    RendResTID p_type) {
+void add_mapping_resource(
+    RendAlloc* p_alloc, Map<std::string, Ref<RendResVK>, RendAlloc>& p_resources, std::string_view p_id, RendResTID p_type) {
     auto resource = make_ref<RendResVK>(p_alloc);
     resource->res_id = p_id;
     resource->res_type_id = p_type;
@@ -231,9 +226,24 @@ TEST(WBEPipelineDescBindingsVKTest, AppendsReflectedAccessesWithTheirReflectedId
     constexpr VkShaderStageFlags GRAPHICS_STAGES = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     layout.fields = {
         {.field_path = "uniform", .type = ShaderDescHeapTypeVK::UNIFORM_BUFFER, .resource_id = "camera", .offset = 0, .stage_flags = GRAPHICS_STAGES},
-        {.field_path = "input", .type = ShaderDescHeapTypeVK::STORAGE_BUFFER, .resource_id = "input", .offset = 8, .access = ShaderDescAccessVK::READ, .stage_flags = VK_SHADER_STAGE_FRAGMENT_BIT},
-        {.field_path = "output", .type = ShaderDescHeapTypeVK::STORAGE_IMAGE, .resource_id = "output", .offset = 16, .access = ShaderDescAccessVK::WRITE, .stage_flags = VK_SHADER_STAGE_FRAGMENT_BIT},
-        {.field_path = "state", .type = ShaderDescHeapTypeVK::STORAGE_BUFFER, .resource_id = "state", .offset = 24, .access = ShaderDescAccessVK::READ_WRITE, .stage_flags = GRAPHICS_STAGES},
+        {.field_path = "input",
+            .type = ShaderDescHeapTypeVK::STORAGE_BUFFER,
+            .resource_id = "input",
+            .offset = 8,
+            .access = ShaderDescAccessVK::READ,
+            .stage_flags = VK_SHADER_STAGE_FRAGMENT_BIT},
+        {.field_path = "output",
+            .type = ShaderDescHeapTypeVK::STORAGE_IMAGE,
+            .resource_id = "output",
+            .offset = 16,
+            .access = ShaderDescAccessVK::WRITE,
+            .stage_flags = VK_SHADER_STAGE_FRAGMENT_BIT},
+        {.field_path = "state",
+            .type = ShaderDescHeapTypeVK::STORAGE_BUFFER,
+            .resource_id = "state",
+            .offset = 24,
+            .access = ShaderDescAccessVK::READ_WRITE,
+            .stage_flags = GRAPHICS_STAGES},
         {.field_path = "sampler", .type = ShaderDescHeapTypeVK::SAMPLER, .resource_id = "sampler", .offset = 32, .stage_flags = GRAPHICS_STAGES},
     };
     PipelineDescBindingsVK bindings(&rend_data, layout);

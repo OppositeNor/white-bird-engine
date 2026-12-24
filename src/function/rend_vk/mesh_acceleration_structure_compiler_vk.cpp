@@ -13,13 +13,16 @@
    limitations under the License.
 */
 #include "function/rend_vk/mesh_acceleration_structure_compiler_vk.hh"
+#include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_resource_unit.hh"
-#include "function/rend_vk/rend_context_vk.hh"
-#include "function/rend_vk/ro_acceleration_structure_vk.hh"
-#include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/function_utils.hh"
 #include "function/rend_vk/mesh_acceleration_structure_vk.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
+#include "function/rend_vk/ro_acceleration_structure_vk.hh"
+#include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include <algorithm>
 #include <array>
@@ -154,8 +157,8 @@ void append_bottom_level_inputs(std::vector<BottomLevelInput>& p_inputs,
         input.primitive_count = static_cast<uint32_t>(submesh.indices.index_count / 3);
         input.instance_transforms.reserve(submesh.instance_count);
         for (size_t instance_index = 0; instance_index < submesh.instance_count; ++instance_index) {
-            input.instance_transforms.push_back(
-                to_vk_transform(p_mesh_transform * p_mesh.instances.get()[submesh.first_instance + instance_index].global_transform));
+            input.instance_transforms.push_back(to_vk_transform(
+                p_mesh_transform * p_mesh.instances.get()[submesh.first_instance + instance_index].global_transform));
         }
         p_inputs.push_back(std::move(input));
     }
@@ -166,10 +169,8 @@ Ref<ROBufferVK> create_scratch_buffer(
     if (p_size > std::numeric_limits<VkDeviceSize>::max() - p_alignment + 1) {
         throw std::runtime_error("Failed to compile static-mesh acceleration structure: invalid scratch-buffer size or alignment.");
     }
-    Ref<ROBufferVK> result = p_rend_data->create_buffer(ROBufferVK::Builder()
-                                 .set_domain(DeviceDomain::DEVICE)
-                                 .set_size(p_size + p_alignment - 1)
-                                 .set_usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT));
+    Ref<ROBufferVK> result = p_rend_data->create_buffer(
+        ROBufferVK::Builder().set_domain(DeviceDomain::DEVICE).set_size(p_size + p_alignment - 1).set_usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT));
     p_aligned_address = ((result->get_device_address() + p_alignment - 1) / p_alignment) * p_alignment;
     return result;
 }
@@ -221,8 +222,7 @@ Ref<MeshAccelerationStructureVK> MeshAccelerationStructureCompilerVK::compile(
         throw std::runtime_error("Failed to compile static-mesh acceleration structure: the mesh has no drawable opaque geometry.");
     }
 
-    Ref<MeshAccelerationStructureVK> result =
-        make_ref<MeshAccelerationStructureVK>(rend_data->alloc, rend_data->alloc);
+    Ref<MeshAccelerationStructureVK> result = make_ref<MeshAccelerationStructureVK>(rend_data->alloc, rend_data->alloc);
     result->command_build_acceleration_structures = ray_tracing_data->command_build_acceleration_structures;
     result->static_mesh = p_static_mesh;
 
@@ -243,7 +243,7 @@ Ref<MeshAccelerationStructureVK> MeshAccelerationStructureCompilerVK::compile(
                                            .set_size(sizes.accelerationStructureSize)
                                            .set_type(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR)
                                            .create_ref(rend_data, ray_tracing_data);
-        bottom_level_scratch_size = std::max(bottom_level_scratch_size, std::max<VkDeviceSize>(sizes.buildScratchSize, 1));
+        bottom_level_scratch_size = std::max({bottom_level_scratch_size, sizes.buildScratchSize, static_cast<unsigned long>(1)});
         const uint64_t reference = build.acceleration_structure->get_device_address();
         for (const VkTransformMatrixKHR& transform : input.instance_transforms) {
             VkAccelerationStructureInstanceKHR instance{};
@@ -265,8 +265,7 @@ Ref<MeshAccelerationStructureVK> MeshAccelerationStructureCompilerVK::compile(
         throw std::runtime_error("Failed to compile static-mesh top-level acceleration structure: device geometry limits exceeded.");
     }
     const size_t instance_buffer_size = sizeof(VkAccelerationStructureInstanceKHR) * top_level_instances.size();
-    result->top_level_instance_buffer =
-        rend_data->create_buffer(ROBufferVK::Builder()
+    result->top_level_instance_buffer = rend_data->create_buffer(ROBufferVK::Builder()
             .set_domain(DeviceDomain::HOST)
             .set_size(instance_buffer_size)
             .set_usage(VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT));
@@ -285,10 +284,8 @@ Ref<MeshAccelerationStructureVK> MeshAccelerationStructureCompilerVK::compile(
                             .set_size(top_level_sizes.accelerationStructureSize)
                             .set_type(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
                             .create_ref(rend_data, ray_tracing_data);
-    result->top_level_scratch_buffer = create_scratch_buffer(rend_data,
-        std::max<VkDeviceSize>(top_level_sizes.buildScratchSize, 1),
-        scratch_alignment,
-        result->top_level_scratch_address);
+    result->top_level_scratch_buffer = create_scratch_buffer(
+        rend_data, std::max<VkDeviceSize>(top_level_sizes.buildScratchSize, 1), scratch_alignment, result->top_level_scratch_address);
     result->top_level_build_range = VkAccelerationStructureBuildRangeInfoKHR{.primitiveCount = top_level_instance_count};
     return result;
 }

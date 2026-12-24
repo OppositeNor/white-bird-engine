@@ -30,8 +30,8 @@ namespace WhiteBirdEngine {
  * The mesh is compiled into MeshResourcesVK, which graphics_draw_mesh tasks draw by the registration key. Deserialization is
  * strict.
  */
-struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT,
-                WBE_RECIPE_REGISTRATION(mesh, MeshResourcesVK)) RDParamsMeshVK {
+struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION, WBE_REFLECT_SCRIPT, WBE_RECIPE_REGISTRATION(mesh, MeshResourcesVK))
+    RDParamsMeshVK {
     /**
      * @brief ResourceManager key of the RUMesh3D resource.
      */

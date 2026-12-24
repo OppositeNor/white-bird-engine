@@ -40,7 +40,7 @@ JobBufferRingMPSC::JobBufferRingMPSC(HeapAllocDefault* p_alloc, size_t p_buffer_
 std::future<void> JobBufferRingMPSC::add_job(std::function<void()> p_job) {
     Ref<std::promise<void>> completion_promise = make_ref<std::promise<void>>(alloc);
     std::future<void> completion_future = completion_promise->get_future();
-    std::function<void()> wrapped_job = [job = std::move(p_job), completion_promise]() mutable {
+    std::function<void()> wrapped_job = [job = std::move(p_job), completion_promise] mutable {
         try {
             job();
             completion_promise->set_value();

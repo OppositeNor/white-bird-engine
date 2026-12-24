@@ -16,7 +16,7 @@
 #define WBE_FILE_PROFILER_TEST_HH
 
 #include "core/profiling/profiler.hh"
-#include "utils/defs.hh"
+#include <ios>
 
 #if WBE_ENABLE_PROFILING
 
@@ -68,7 +68,7 @@ struct TestTraceSlice {
  * @return The decoded slices.
  */
 inline std::vector<TestTraceSlice> decode_test_trace_slices(const Path& p_trace_path) {
-    namespace pbzero = perfetto::protos::pbzero;
+    namespace Pbzero = perfetto::protos::pbzero;
     constexpr uint32_t CLOCK_ID_INCREMENTAL = 64;
 
     std::ifstream input(p_trace_path, std::ios::binary);
@@ -87,27 +87,27 @@ inline std::vector<TestTraceSlice> decode_test_trace_slices(const Path& p_trace_
     std::map<std::pair<uint32_t, uint64_t>, std::vector<OpenSlice>> open_slices;
     std::vector<TestTraceSlice> result;
 
-    pbzero::Trace_Decoder trace(reinterpret_cast<const uint8_t*>(trace_data.data()), trace_data.size());
+    Pbzero::Trace_Decoder trace(reinterpret_cast<const uint8_t*>(trace_data.data()), trace_data.size());
     for (auto packet_iterator = trace.packet(); packet_iterator; ++packet_iterator) {
-        pbzero::TracePacket_Decoder packet(*packet_iterator);
+        Pbzero::TracePacket_Decoder packet(*packet_iterator);
         const uint32_t sequence = packet.trusted_packet_sequence_id();
         if (packet.has_clock_snapshot()) {
-            pbzero::ClockSnapshot_Decoder snapshot(packet.clock_snapshot());
+            Pbzero::ClockSnapshot_Decoder snapshot(packet.clock_snapshot());
             for (auto clock_iterator = snapshot.clocks(); clock_iterator; ++clock_iterator) {
-                pbzero::ClockSnapshot_Clock_Decoder clock(*clock_iterator);
+                Pbzero::ClockSnapshot_Clock_Decoder clock(*clock_iterator);
                 if (clock.clock_id() == CLOCK_ID_INCREMENTAL) {
                     sequence_times[sequence] = clock.timestamp();
                 }
             }
         }
         if (packet.has_interned_data()) {
-            pbzero::InternedData_Decoder interned(packet.interned_data());
+            Pbzero::InternedData_Decoder interned(packet.interned_data());
             for (auto name_iterator = interned.event_names(); name_iterator; ++name_iterator) {
-                pbzero::EventName_Decoder event_name(*name_iterator);
+                Pbzero::EventName_Decoder event_name(*name_iterator);
                 event_names[{sequence, event_name.iid()}] = event_name.name().ToStdString();
             }
             for (auto category_iterator = interned.event_categories(); category_iterator; ++category_iterator) {
-                pbzero::EventCategory_Decoder event_category(*category_iterator);
+                Pbzero::EventCategory_Decoder event_category(*category_iterator);
                 event_categories[{sequence, event_category.iid()}] = event_category.name().ToStdString();
             }
         }
@@ -119,20 +119,19 @@ inline std::vector<TestTraceSlice> decode_test_trace_slices(const Path& p_trace_
             sequence_times[sequence] += timestamp;
             timestamp = sequence_times[sequence];
         }
-        pbzero::TrackEvent_Decoder event(packet.track_event());
+        Pbzero::TrackEvent_Decoder event(packet.track_event());
         const std::pair<uint32_t, uint64_t> track{sequence, event.has_track_uuid() ? event.track_uuid() : 0};
-        if (event.type() == pbzero::TrackEvent_Type::TYPE_SLICE_BEGIN) {
+        if (event.type() == Pbzero::TrackEvent_Type::TYPE_SLICE_BEGIN) {
             OpenSlice open_slice;
             open_slice.begin_ns = timestamp;
-            open_slice.slice.name =
-                event.has_name() ? event.name().ToStdString() : event_names[{sequence, event.name_iid()}];
+            open_slice.slice.name = event.has_name() ? event.name().ToStdString() : event_names[{sequence, event.name_iid()}];
             if (event.has_categories()) {
                 open_slice.slice.category = (*event.categories()).ToStdString();
             } else if (event.has_category_iids()) {
                 open_slice.slice.category = event_categories[{sequence, *event.category_iids()}];
             }
             open_slices[track].push_back(std::move(open_slice));
-        } else if (event.type() == pbzero::TrackEvent_Type::TYPE_SLICE_END) {
+        } else if (event.type() == Pbzero::TrackEvent_Type::TYPE_SLICE_END) {
             std::vector<OpenSlice>& stack = open_slices[track];
             if (stack.empty()) {
                 continue;

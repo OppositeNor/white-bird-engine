@@ -12,11 +12,13 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 */
+#include "core/alloc/i_alloc.hh"
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
 #include "function/render/gpu_vector.hh"
 #include "function/render/rend_defs.hh"
 #include "function/render/ro_buffer.hh"
+#include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <algorithm>
 #include <cstddef>
@@ -28,6 +30,7 @@
 #include <ranges>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -44,7 +47,8 @@ struct TestElement {
 
 class ROBufferHostTest final : public ROBuffer {
 public:
-    ROBufferHostTest(size_t p_size, bool p_host_visible) : memory(p_size, std::byte{0xCD}), host_visible(p_host_visible) {}
+    ROBufferHostTest(size_t p_size, bool p_host_visible) : memory(p_size, std::byte{0xCD}), host_visible(p_host_visible) {
+    }
     virtual ~ROBufferHostTest() override = default;
     ROBufferHostTest(const ROBufferHostTest&) = delete;
     ROBufferHostTest(ROBufferHostTest&&) noexcept = delete;

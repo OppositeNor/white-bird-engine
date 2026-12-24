@@ -17,17 +17,18 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "function/function_utils.hh"
-#include "function/render/i_rend_task.hh"
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_plugin_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_plugin_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/rend_vk_utils_private.hh"
 #include "function/rend_vk/ro_acceleration_structure_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_desc_heap_vk.hh"
+#include "function/render/i_rend_task.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "function/render/roc_single.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include "utils/defs.hh"
@@ -41,6 +42,7 @@
 #include <limits>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <vulkan/vulkan_core.h>
@@ -280,8 +282,7 @@ void RayTracingPluginVK::update_rend_context(RendContextVK* p_rend_data, VkPhysi
     base_ray_tracing_data->max_acceleration_structure_primitive_count = acceleration_structure_properties.maxPrimitiveCount;
 }
 
-void RayTracingPluginVK::configure_desc_heaps(
-    const RendContextVK* p_rend_data, std::span<DescHeapConfigVK> p_configs) {
+void RayTracingPluginVK::configure_desc_heaps(const RendContextVK* p_rend_data, std::span<DescHeapConfigVK> p_configs) {
     WBE_DEBUG_ASSERT(enabled);
     auto resource_config = std::ranges::find_if(p_configs, [](const DescHeapConfigVK& p_config) {
         return p_config.type == DescHeapTypeVK::RESOURCE;
@@ -318,16 +319,12 @@ void RayTracingPluginVK::on_frame_begin(const RendContextVK* /*p_rend_data*/) {
 void RayTracingPluginVK::on_rend_graph_registered(std::string_view /*p_graph_key*/, const RendGraphVK& /*p_graph*/) {
 }
 
-void RayTracingPluginVK::on_before_task_recorded(VkCommandBuffer /*p_command_buffer*/,
-    const RendGraphVK& /*p_graph*/,
-    const RendTaskID& /*p_task_id*/,
-    QueueFamilyVK /*p_queue_family*/) {
+void RayTracingPluginVK::on_before_task_recorded(
+    VkCommandBuffer /*p_command_buffer*/, const RendGraphVK& /*p_graph*/, const RendTaskID& /*p_task_id*/, QueueFamilyVK /*p_queue_family*/) {
 }
 
-void RayTracingPluginVK::on_after_task_recorded(VkCommandBuffer /*p_command_buffer*/,
-    const RendGraphVK& /*p_graph*/,
-    const RendTaskID& /*p_task_id*/,
-    QueueFamilyVK /*p_queue_family*/) {
+void RayTracingPluginVK::on_after_task_recorded(
+    VkCommandBuffer /*p_command_buffer*/, const RendGraphVK& /*p_graph*/, const RendTaskID& /*p_task_id*/, QueueFamilyVK /*p_queue_family*/) {
 }
 
 void RayTracingPluginVK::on_renderer_terminating() {

@@ -13,12 +13,12 @@
    limitations under the License.
 */
 
-#if defined(__has_feature)
+#ifdef __has_feature
 #if __has_feature(thread_sanitizer)
 #define WBE_UNIT_TEST_TSAN_ENABLED
 #endif
 #endif
-#if defined(__SANITIZE_THREAD__)
+#ifdef __SANITIZE_THREAD__
 #define WBE_UNIT_TEST_TSAN_ENABLED
 #endif
 

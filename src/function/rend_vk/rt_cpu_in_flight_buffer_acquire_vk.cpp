@@ -14,21 +14,21 @@
 */
 #include "function/rend_vk/rt_cpu_in_flight_buffer_acquire_vk.hh"
 #include "core/alloc/i_alloc.hh"
-#include "function/rend_vk/barrier_vk.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/engine_core.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_manager.hh"
-#include "function/render/rend_defs.hh"
+#include "function/rend_vk/barrier_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
-#include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_staging_buffer_vk.hh"
 #include "function/rend_vk/rt_params_cpu_in_flight_buffer_acquire_vk.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/defs.hh"
 #include <cstdint>
@@ -66,8 +66,7 @@ Unique<IRendTaskVK> RTCPUInFlightBufferAcquireVK::create(
     return make_unique<RTCPUInFlightBufferAcquireVK>(p_rend_data->alloc, p_rend_data, p_params.buffer, p_params.event);
 }
 
-void RTCPUInFlightBufferAcquireVK::append_accesses(
-    Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
+void RTCPUInFlightBufferAcquireVK::append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
     static_cast<void>(p_writes);
     p_reads.push_back({.res_id = buffer_id, .usage = RendResUsageVK::TRANSFER_SRC});
 }
@@ -127,7 +126,7 @@ void RTCPUInFlightBufferAcquireVK::record(VkCommandBuffer p_command_buffer, doub
             buffer_size,
             acquired_buffer = std::move(acquired_buffer),
             event_manager = event_manager,
-            event_id = event_id]() mutable {
+            event_id = event_id] mutable {
             std::memcpy(acquired_buffer.content.data(), mapped_memory, buffer_size);
             event_manager->emit(event_id, acquired_buffer);
         },

@@ -23,7 +23,9 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/reference_weak.hh"
 #include "core/memory/unique.hh"
+#include "core/memory_test/ref_raw_test.hh"
 #include "mock_heap_alloc_aligned.hh"
+#include "resource/resource_unit/resource_unit.hh"
 #include <atomic>
 #include <cstdlib>
 #include <functional>
@@ -40,7 +42,7 @@ namespace WBE = WhiteBirdEngine;
 /**
  * @brief Counts how many MRDestructionCounted objects have been destroyed.
  */
-inline std::atomic<int> mr_destruction_count{0};
+inline std::atomic<int> mr_destruction_count{0}; // NOLINT
 
 struct MRLeft {
     virtual ~MRLeft() = default;
@@ -497,8 +499,7 @@ TEST(WBEMemoryRegressionTest, RefRawStackAllocation) {
     TestObject::instance_count = 0;
     {
         WBE::RefRaw<TestObject, WBE::StackAlloc, true> first = WBE::new_ref_stack<TestObject>(&stack, 4);
-        WBE::RefRaw<TestObject, WBE::StackAlloc, true> second =
-            WBE::RefRaw<TestObject, WBE::StackAlloc, true>::new_ref(&stack, 5);
+        WBE::RefRaw<TestObject, WBE::StackAlloc, true> second = WBE::RefRaw<TestObject, WBE::StackAlloc, true>::new_ref(&stack, 5);
         EXPECT_EQ(first->value, 4);
         EXPECT_EQ(second->value, 5);
         EXPECT_EQ(TestObject::instance_count, 2);

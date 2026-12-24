@@ -14,15 +14,15 @@
 */
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/render/global_rend_cache.hh"
+#include "function/render/i_rend_object.hh"
 #include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <gtest/gtest.h>
 #include <stdexcept>
-#include <string_view>
 #include <string>
+#include <string_view>
 
 namespace WhiteBirdEngine {
 

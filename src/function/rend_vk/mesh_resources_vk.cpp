@@ -13,25 +13,33 @@
    limitations under the License.
 */
 #include "function/rend_vk/mesh_resources_vk.hh"
-#include "core/core_utils.hh"
-#include "function/render/global_rend_cache.hh"
 #include "core/alloc/i_alloc.hh"
+#include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/function_utils.hh"
+#include "function/rend_vk/desc_heap_alloc_vk.hh"
+#include "function/rend_vk/mesh_draw_batch_vk.hh"
+#include "function/rend_vk/mesh_gpu_data_vk.hh"
+#include "function/rend_vk/mesh_material_resource_builder_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_resource_list_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
+#include "function/render/global_rend_cache.hh"
 #include "function/render/material_texture_contract.hh"
 #include "function/render/mesh_node_contract.hh"
 #include "function/render/rend_defs.hh"
-#include "function/rend_vk/desc_heap_alloc_vk.hh"
-#include "function/rend_vk/mesh_gpu_data_vk.hh"
-#include "function/rend_vk/mesh_material_resource_builder_vk.hh"
-#include "function/rend_vk/rend_resource_list_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "generated/type_uuid.gen.hh"
+#include "resource/resource_unit/resource_unit.hh"
+#include "utils/utils.hh"
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
 
@@ -48,10 +56,10 @@ Ref<ROBufferVK> create_material_params_buffer(const RendContextVK* p_rend_data, 
     const DescArenaLocationVK arena = p_rend_data->buffer_desc_arena;
     uint32_t uniform_view_index = p_rend_data->desc_heap_alloc->allocate_desc(arena.heap_id, arena.arena_id);
     Ref<ROBufferVK> result = p_rend_data->create_buffer(ROBufferVK::Builder()
-                                 .set_domain(DeviceDomain::HOST_DEVICE)
-                                 .set_size(p_buffer_data.size())
-                                 .set_usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
-                                 .set_uniform_view_index(uniform_view_index));
+            .set_domain(DeviceDomain::HOST_DEVICE)
+            .set_size(p_buffer_data.size())
+            .set_usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT)
+            .set_uniform_view_index(uniform_view_index));
     result->update_buffer(p_buffer_data.data(), p_buffer_data.size());
     return result;
 }
@@ -184,12 +192,8 @@ size_t MeshResourcesVK::acquire_material_table(const MaterialTextureContract& p_
             return i;
         }
     }
-    MeshMaterialResourcesVK material_resources = MeshMaterialResourceBuilderVK().build(p_contract,
-        materials,
-        default_material,
-        rend_data->sampled_image_desc_capacity,
-        material_sampler,
-        [this](RefRes<RUTexture> p_texture) {
+    MeshMaterialResourcesVK material_resources = MeshMaterialResourceBuilderVK().build(
+        p_contract, materials, default_material, rend_data->sampled_image_desc_capacity, material_sampler, [this](RefRes<RUTexture> p_texture) {
             for (const auto& [texture, image_view] : texture_views) {
                 if (texture == p_texture) {
                     return image_view->get_sampled_view_index();
@@ -205,8 +209,8 @@ size_t MeshResourcesVK::acquire_material_table(const MaterialTextureContract& p_
         .buffer = create_material_params_buffer(rend_data, material_resources.material_params_data),
     });
     if (!get_debug_name().empty() && rend_data->rend_cache != nullptr) {
-        rend_data->rend_cache->insert(
-            make_member_resource_id(get_debug_name(), get_material_params_member(material_tables.size() - 1)), material_tables.back().buffer);
+        rend_data->rend_cache->insert(make_member_resource_id(get_debug_name(), get_material_params_member(material_tables.size() - 1)),
+            material_tables.back().buffer);
     }
     return material_tables.size() - 1;
 }

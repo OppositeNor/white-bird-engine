@@ -1343,11 +1343,7 @@ void RendGraphVK::record_general_transition(VkCommandBuffer p_command_buffer, st
 void RendGraphVK::add_resource_barrier(BarrierVK& p_batch, size_t p_index, const VkMemoryBarrier2& p_barrier) const {
     Ref<IRendObject> resource = resolve_rend_object(*sync_resources[p_index], rend_data->current_frame_slot);
     if (auto buffer = resource.dynamic_cast_ref<ROBufferVK>(); buffer != MEM_NULL) {
-        p_batch.add_buffer(buffer,
-            p_barrier.srcStageMask,
-            p_barrier.srcAccessMask,
-            p_barrier.dstStageMask,
-            p_barrier.dstAccessMask);
+        p_batch.add_buffer(buffer, p_barrier.srcStageMask, p_barrier.srcAccessMask, p_barrier.dstStageMask, p_barrier.dstAccessMask);
         return;
     }
     auto image_view = resource.dynamic_cast_ref<ROImageViewVK>();

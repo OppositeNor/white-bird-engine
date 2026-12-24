@@ -18,11 +18,11 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -41,8 +41,7 @@ struct WBE_META(WBE_SERIALIZABLE_STATIC, WBE_STRICT_DESERIALIZATION) RTParamsReg
 };
 
 // A GPU-free render task registered through RendTaskRegistryVK; it records what create() received.
-class WBE_META(WBE_REND_TASK, WBE_SERIALIZATION_ALIASES(registry_probe, registry_probe_alias)) RTRegistryProbeVK final
-    : public IRendTaskVK {
+class WBE_META(WBE_REND_TASK, WBE_SERIALIZATION_ALIASES(registry_probe, registry_probe_alias)) RTRegistryProbeVK final : public IRendTaskVK {
 public:
     RTRegistryProbeVK() = delete;
     RTRegistryProbeVK(const RendContextVK* p_rend_data, RTParamsRegistryProbeVK p_params, VkExtent2D p_extent)

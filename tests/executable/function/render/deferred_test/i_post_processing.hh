@@ -16,10 +16,10 @@
 #define WBE_FILE_I_POST_PROCESSING_HH
 
 #include "core/data/data_value.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_vk_defs.hh"
+#include "function/render/rend_defs.hh"
 #include <string>
 #include <string_view>
 
@@ -67,7 +67,6 @@ public:
      * @param p_imports The imports of the recipe, to supply the effect's application-owned resources to.
      */
     virtual void configure_recipe(DataValue& p_parameters, RendGraphRecipeImportsVK& p_imports) const = 0;
-
 
     /**
      * @brief Whether the effect's tasks record their commands.

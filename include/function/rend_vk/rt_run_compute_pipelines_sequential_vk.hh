@@ -20,14 +20,14 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
-#include "function/rend_vk/rend_graph_context_vk.hh"
-#include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_params_run_compute_pipelines_sequential_vk.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -44,8 +44,8 @@ class IRendGraph;
  * @brief Render task that dispatches an ordered sequence of synchronized compute passes in one command buffer.
  * The task reports every pass's reflected shader accesses and indirect buffers; map reflected resource ids to graph
  * resources with RendTaskDescVK::alias(). An entry's resource bindings first rename the ids its pipeline reflects to
- * task-local ids, so passes may bind one shader resource to different resources. Consecutive passes are separated by a global compute
- * memory barrier, which also covers the indirect command read when the next pass is indirect.
+ * task-local ids, so passes may bind one shader resource to different resources. Consecutive passes are separated by a
+ * global compute memory barrier, which also covers the indirect command read when the next pass is indirect.
  */
 struct WBE_META(WBE_REND_TASK(compute_sequential), WBE_SERIALIZATION_ALIASES(run_compute_pipelines_sequential))
     RTRunComputePipelinesSequentialVK final : public IRendTaskVK {
@@ -165,7 +165,8 @@ struct WBE_META(WBE_REND_TASK(compute_sequential), WBE_SERIALIZATION_ALIASES(run
      * no compute pipeline is registered under a dispatch pipeline key. The constructor's own validation also applies.
      */
     WBE_META(WBE_REFLECT)
-    static Unique<IRendTaskVK> create(const RendContextVK* p_rend_data, IRendGraph* p_rend_graph,
+    static Unique<IRendTaskVK> create(const RendContextVK* p_rend_data,
+        IRendGraph* p_rend_graph,
         const RTParamsRunComputePipelinesSequentialVK& p_params,
         const RendGraphContextVK& p_context);
 

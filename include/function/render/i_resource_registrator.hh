@@ -33,9 +33,9 @@ class IRendGraph;
  * @brief Compiles the resources of one description type registered on a render graph. Neither copyable nor movable.
  *
  * A render graph maps each description type to one registrator (IRendGraph::add_resource_registrator()), the way the
- * ResourceManager maps a resource schema type to its loader. The registrator owns the compile step: loading the source resources its
- * description names, compiling them (through the GlobalRendCache, so graphs share compiled objects), and returning the
- * object the graph keeps under the registration key. Called on the rendering thread.
+ * ResourceManager maps a resource schema type to its loader. The registrator owns the compile step: loading the source
+ * resources its description names, compiling them (through the GlobalRendCache, so graphs share compiled objects), and
+ * returning the object the graph keeps under the registration key. Called on the rendering thread.
  */
 class IResourceRegistrator {
 public:

@@ -16,11 +16,11 @@
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
 #include "function/function_utils.hh"
-#include "function/render/i_rend_object.hh"
-#include "function/render/global_rend_cache.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/global_rend_cache.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "generated/type_uuid.gen.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include <algorithm>
@@ -126,36 +126,32 @@ Ref<ROBufferVK> build_binary_buffer(
     }
 
     const std::string cache_key = build_buffer_cache_key(p_binary, p_usage);
-    Ref<IRendObject> registered_buffer =
-        p_rend_data->rend_cache->try_get(cache_key, TypeUUID<ROBufferVK>::UUID);
+    Ref<IRendObject> registered_buffer = p_rend_data->rend_cache->try_get(cache_key, TypeUUID<ROBufferVK>::UUID);
     if (registered_buffer != MEM_NULL) {
         Ref<ROBufferVK> result = registered_buffer.dynamic_cast_ref<ROBufferVK>();
         if (result == MEM_NULL) {
             throw std::runtime_error("Failed to compile mesh buffer: registered geometry buffer has the wrong type.");
         }
         if (result->fields().buffer_size != p_binary->size) {
-            throw std::runtime_error(
-                "Failed to compile mesh buffer: registered geometry buffer size does not match its binary resource.");
+            throw std::runtime_error("Failed to compile mesh buffer: registered geometry buffer size does not match its binary resource.");
         }
         return result;
     }
 
-    Ref<ROBufferVK> result =
-        p_rend_data->create_buffer(ROBufferVK::Builder().set_domain(DeviceDomain::HOST_DEVICE).set_size(p_binary->size).set_usage(p_usage));
+    Ref<ROBufferVK> result = p_rend_data->create_buffer(
+        ROBufferVK::Builder().set_domain(DeviceDomain::HOST_DEVICE).set_size(p_binary->size).set_usage(p_usage));
     result->update_buffer(p_binary->data.get(), p_binary->size);
     p_rend_data->rend_cache->insert(cache_key, result);
     return result;
 }
 
-MeshBufferCompilerVK::BuildResult build_shared_buffers(const RendContextVK* p_rend_data,
-    const MeshDrawBinaries& p_binaries,
-    VkBufferUsageFlags p_vertex_usage,
-    VkBufferUsageFlags p_index_usage) {
+MeshBufferCompilerVK::BuildResult build_shared_buffers(
+    const RendContextVK* p_rend_data, const MeshDrawBinaries& p_binaries, VkBufferUsageFlags p_vertex_usage, VkBufferUsageFlags p_index_usage) {
     if (p_binaries.vertex_binaries.empty() || p_binaries.index_binary == nullptr) {
         return {};
     }
     MeshBufferCompilerVK::BuildResult result;
-    for (RefRes<RUBinary> vertex_binary : p_binaries.vertex_binaries) {
+    for (const RefRes<RUBinary>& vertex_binary : p_binaries.vertex_binaries) {
         result.vertex_buffers.push_back(build_binary_buffer(p_rend_data, vertex_binary, p_vertex_usage, "vertex"));
         result.vertex_binaries.push_back(vertex_binary);
     }

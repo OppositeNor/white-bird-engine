@@ -14,6 +14,7 @@
 */
 #include "function/rend_vk/rend_graph_resource_diff_vk.hh"
 #include "function/rend_vk/rend_vk_defs.hh"
+#include "function/render/rend_defs.hh"
 #include <string>
 
 namespace WhiteBirdEngine {
@@ -50,8 +51,7 @@ RendResRebuildActionVK decide(const RendGraphResourceDiffVK::Signatures& p_previ
 
 } // namespace
 
-RendGraphResourceDiffVK::Actions RendGraphResourceDiffVK::plan(
-    const Signatures& p_previous, const Signatures& p_next, RendAlloc* p_alloc) {
+RendGraphResourceDiffVK::Actions RendGraphResourceDiffVK::plan(const Signatures& p_previous, const Signatures& p_next, RendAlloc* p_alloc) {
     Actions actions(p_alloc);
     actions.reserve(p_next.size());
     // Views are decided after everything else, because their action depends on the action of their image.

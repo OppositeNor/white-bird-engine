@@ -15,8 +15,9 @@
 #include "function/render/roc_single.hh"
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/render/debug_data.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
 #include <cstdint>
 #include <stdexcept>

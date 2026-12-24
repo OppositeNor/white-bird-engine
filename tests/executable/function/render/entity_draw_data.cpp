@@ -13,11 +13,17 @@
    limitations under the License.
 */
 #include "entity_draw_data.hh"
+#include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/i_rend_object.hh"
+#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/rend_vk/mesh_gpu_data_vk.hh"
+#include "function/rend_vk/mesh_resources_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/roc_multislots.hh"
 #include "glm/ext/matrix_float3x3.hpp"
+#include "glm/ext/matrix_float4x4.hpp"
 #include "glm/matrix.hpp"
 #include "utils/defs.hh"
 #include <cmath>
@@ -36,11 +42,10 @@ EntityDrawData::EntityDrawData(const RendContextVK* p_rend_data, Ref<MeshResourc
     if (p_rend_data == nullptr || mesh == MEM_NULL) {
         throw std::runtime_error("Failed to construct entity draw data: render data or mesh is missing.");
     }
-    transform_buffers = make_ref<ROCMultislots>(p_rend_data->alloc,
-        p_rend_data->alloc,
-        p_rend_data->frames_in_flight,
-        [p_rend_data](uint32_t) -> Ref<IRendObject> {
-            return p_rend_data->create_buffer(ROBufferVK::Builder().set_properties(sizeof(GeometryNodeGPU), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT));
+    transform_buffers = make_ref<ROCMultislots>(
+        p_rend_data->alloc, p_rend_data->alloc, p_rend_data->frames_in_flight, [p_rend_data](uint32_t) -> Ref<IRendObject> {
+            return p_rend_data->create_buffer(
+                ROBufferVK::Builder().set_properties(sizeof(GeometryNodeGPU), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT));
         });
     set_transform(glm::mat4(1.0F));
 }

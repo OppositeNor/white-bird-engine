@@ -16,6 +16,7 @@
 #include "core/memory/reference_strong.hh"
 #include "core/parser/parser_json.hh"
 #include "function/render/debug_data.hh"
+#include "function/render/rend_defs.hh"
 #include <sstream>
 #include <stdexcept>
 #include <string>

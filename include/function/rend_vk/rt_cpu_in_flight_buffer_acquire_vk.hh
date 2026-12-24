@@ -21,12 +21,12 @@
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
 #include "function/event/event_manager.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
-#include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/rt_params_cpu_in_flight_buffer_acquire_vk.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include <cstdint>
 #include <string>
 #include <string_view>

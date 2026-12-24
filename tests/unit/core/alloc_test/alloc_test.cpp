@@ -15,8 +15,8 @@
 // NOLINTBEGIN
 #include "core/alloc/heap_alloc_ram.hh"
 #include "heap_alloc_align_pool_test.hh"
-#include "heap_alloc_aligned_ram_test.hh"
 #include "heap_alloc_aligned_pool_impl_list_test.hh"
+#include "heap_alloc_aligned_ram_test.hh"
 #include "heap_alloc_atomic_arena_aligned_pool_impl_list_test.hh"
 #include "heap_alloc_atomic_mutex_aligned_pool_impl_list_test.hh"
 #include "heap_alloc_atomic_shared_mutex_aligned_pool_impl_list_test.hh"

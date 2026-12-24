@@ -17,12 +17,12 @@
 
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/rend_software/rend_software_defs.hh"
 #include "function/render/global_rend_cache.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/render/i_rend_graph_bindings.hh"
 #include "function/render/i_renderer.hh"
 #include "function/render/rend_defs.hh"
-#include "function/rend_software/rend_software_defs.hh"
 #include "utils/defs.hh"
 #include <algorithm>
 #include <cstddef>

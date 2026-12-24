@@ -16,9 +16,10 @@
 #define WBE_FILE_MESH_ACCELERATION_STRUCTURE_COMPILER_VK_HH
 
 #include "core/memory/reference_strong.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/mesh_acceleration_structure_vk.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "glm/ext/matrix_float4x4.hpp"
 
 namespace WhiteBirdEngine {

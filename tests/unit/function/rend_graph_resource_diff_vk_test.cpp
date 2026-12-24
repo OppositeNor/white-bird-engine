@@ -12,10 +12,13 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 */
-#include "function/rend_vk/rend_graph_resource_diff_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_graph_resource_diff_vk.hh"
 #include "function/rend_vk/rend_vk_defs.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
+#include <cstddef>
+#include <cstdint>
 #include <gtest/gtest.h>
 #include <string>
 #include <string_view>
@@ -85,7 +88,8 @@ TEST_F(WBERendGraphResourceDiffVKTest, ConfigChangesRecreateInPlace) {
     previous.emplace("image", image_signature(8));
     next.emplace("image", image_signature(8, VK_FORMAT_R16G16B16A16_SFLOAT));
     previous.emplace("sampler", RendResSignatureVK{.kind = RendResKindVK::SAMPLER, .desc = RendSamplerDescVK{}});
-    next.emplace("sampler", RendResSignatureVK{.kind = RendResKindVK::SAMPLER, .desc = RendSamplerDescVK{.min_filter = VK_FILTER_NEAREST}});
+    next.emplace("sampler",
+        RendResSignatureVK{.kind = RendResKindVK::SAMPLER, .desc = RendSamplerDescVK{.min_filter = VK_FILTER_NEAREST}});
     EXPECT_EQ(action_of("buffer"), RendResRebuildActionVK::RECREATE);
     EXPECT_EQ(action_of("image"), RendResRebuildActionVK::RECREATE);
     EXPECT_EQ(action_of("sampler"), RendResRebuildActionVK::RECREATE);

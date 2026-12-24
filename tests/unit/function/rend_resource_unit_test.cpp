@@ -83,7 +83,8 @@ static RUVertexView make_test_vertex_view(
 
 static RUSubmesh3D make_test_submesh(StackAlloc& p_alloc, std::span<const RUVertexView> p_bindings) {
     RUSubmesh3D result;
-    result.vertex_bindings = push_rend_resource_test_data(p_alloc, p_bindings.size_bytes(), p_bindings.data()).force_cast<RUVertexView>();
+    result.vertex_bindings =
+        push_rend_resource_test_data(p_alloc, p_bindings.size_bytes(), p_bindings.data()).force_cast<RUVertexView>();
     result.vertex_binding_count = p_bindings.size();
     result.vertex_count = p_bindings.empty() ? 0 : p_bindings.front().vertex_count;
     return result;
@@ -211,7 +212,8 @@ TEST(WBERendResourceUnitTest, RejectsVertexBoundsRoleTypeAndLayoutFailures) {
 }
 
 static RUSubmesh3D make_two_binding_submesh(StackAlloc& p_alloc, size_t p_second_vertex_count = 2) {
-    constexpr std::array<VertexSetterTestSpec, 1> GEOMETRY_SPECS{{{.role = "position", .format = RUVertexAttributeFormat::FLOAT3, .size = 12}}};
+    constexpr std::array<VertexSetterTestSpec, 1> GEOMETRY_SPECS{
+        {{.role = "position", .format = RUVertexAttributeFormat::FLOAT3, .size = 12}}};
     constexpr std::array<VertexSetterTestSpec, 2> JOINT_SPECS{{
         {.role = "joint_binding_ids", .format = RUVertexAttributeFormat::INT4, .size = 16},
         {.role = "joint_binding_weights", .format = RUVertexAttributeFormat::FLOAT4, .size = 16},
@@ -259,7 +261,8 @@ TEST(WBERendResourceUnitTest, RejectsInconsistentVertexBindings) {
     RUSubmesh3D mismatched_count = make_two_binding_submesh(alloc, 3);
     EXPECT_THROW(mismatched_count.get_vertices_num(), std::runtime_error);
 
-    constexpr std::array<VertexSetterTestSpec, 1> POSITION_SPECS{{{.role = "position", .format = RUVertexAttributeFormat::FLOAT3, .size = 12}}};
+    constexpr std::array<VertexSetterTestSpec, 1> POSITION_SPECS{
+        {{.role = "position", .format = RUVertexAttributeFormat::FLOAT3, .size = 12}}};
     const std::array<RUVertexView, 2> duplicated_bindings{
         make_test_vertex_view(alloc, POSITION_SPECS, 2, 0x11),
         make_test_vertex_view(alloc, POSITION_SPECS, 2, 0x21),

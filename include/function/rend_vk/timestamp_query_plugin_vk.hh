@@ -16,13 +16,13 @@
 #define WBE_FILE_TIMESTAMP_QUERY_PLUGIN_VK_HH
 
 #include "core/alloc/stl_alloc.hh"
+#include "function/rend_vk/desc_heap_alloc_vk.hh"
+#include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_plugin_vk.hh"
 #include "function/render/i_rend_task.hh"
 #include "function/render/i_renderer.hh"
 #include "function/render/rend_defs.hh"
-#include "function/rend_vk/desc_heap_alloc_vk.hh"
-#include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_plugin_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "platform/file_system/path.hh"
 #include "utils/interface/i_singleton.hh"
 
@@ -118,11 +118,9 @@ public:
     virtual void on_after_instance_created(VkInstance p_instance) override;
     virtual void on_before_device_creation(
         VkPhysicalDevice p_physical_device, VkDeviceCreateInfo* p_create_info, VkPhysicalDeviceFeatures* p_device_features) override;
-    virtual void on_after_device_created(
-        RendContextVK* p_rend_data, VkPhysicalDevice p_physical_device, VkDevice p_logical_device) override;
+    virtual void on_after_device_created(RendContextVK* p_rend_data, VkPhysicalDevice p_physical_device, VkDevice p_logical_device) override;
     virtual void update_rend_context(RendContextVK* p_rend_data, VkPhysicalDevice p_physical_device) override;
-    virtual void configure_desc_heaps(
-        const RendContextVK* p_rend_data, std::span<DescHeapConfigVK> p_configs) override;
+    virtual void configure_desc_heaps(const RendContextVK* p_rend_data, std::span<DescHeapConfigVK> p_configs) override;
     virtual void create_desc_arenas(RendContextVK* p_rend_data) override;
 
     /**
@@ -147,18 +145,14 @@ public:
      *
      * @throws std::runtime_error If the frame slot has not begun or the frame exceeds MAX_TASKS_PER_FRAME tasks.
      */
-    virtual void on_before_task_recorded(VkCommandBuffer p_command_buffer,
-        const RendGraphVK& p_graph,
-        const RendTaskID& p_task_id,
-        QueueFamilyVK p_queue_family) override;
+    virtual void on_before_task_recorded(
+        VkCommandBuffer p_command_buffer, const RendGraphVK& p_graph, const RendTaskID& p_task_id, QueueFamilyVK p_queue_family) override;
 
     /**
      * @brief Write the task's end timestamp after all of its commands.
      */
-    virtual void on_after_task_recorded(VkCommandBuffer p_command_buffer,
-        const RendGraphVK& p_graph,
-        const RendTaskID& p_task_id,
-        QueueFamilyVK p_queue_family) override;
+    virtual void on_after_task_recorded(
+        VkCommandBuffer p_command_buffer, const RendGraphVK& p_graph, const RendTaskID& p_task_id, QueueFamilyVK p_queue_family) override;
 
     /**
      * @brief Collect all outstanding timestamps, write the JSON report, and destroy the query pools.
@@ -168,7 +162,6 @@ public:
     virtual void on_renderer_terminating() override;
 
 private:
-
     // Running duration statistics in nanoseconds, accumulated with Welford's algorithm.
     struct DurationStatistics {
         uint64_t sample_count = 0;

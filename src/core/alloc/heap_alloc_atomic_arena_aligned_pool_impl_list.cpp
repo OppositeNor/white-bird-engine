@@ -201,8 +201,7 @@ void HeapAllocAtomicArenaAlignedPoolImplicitList::destroy_arenas() {
     arena_storage = nullptr;
 }
 
-HeapAllocAtomicArenaAlignedPoolImplicitList::ArenaAlloc& HeapAllocAtomicArenaAlignedPoolImplicitList::get_arena(
-    size_t p_arena_index) {
+HeapAllocAtomicArenaAlignedPoolImplicitList::ArenaAlloc& HeapAllocAtomicArenaAlignedPoolImplicitList::get_arena(size_t p_arena_index) {
     return *reinterpret_cast<ArenaAlloc*>(arena_storage + p_arena_index * sizeof(ArenaAlloc));
 }
 

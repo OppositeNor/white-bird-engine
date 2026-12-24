@@ -13,8 +13,9 @@
    limitations under the License.
 */
 #include "core/alloc/i_alloc.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
 #include <gtest/gtest.h>
 #include <stdexcept>

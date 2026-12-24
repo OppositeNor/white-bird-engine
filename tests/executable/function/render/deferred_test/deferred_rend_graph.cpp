@@ -354,7 +354,7 @@ VoxelDebugViewMode ApplicationVulkanDeferredPBRTest::get_next_voxel_debug_view_m
         VoxelDebugViewMode::OCCUPANCY,
         VoxelDebugViewMode::RADIANCE,
     };
-    const auto current = std::ranges::find(CYCLE, p_mode);
+    const auto* const current = std::ranges::find(CYCLE, p_mode);
     if (current == CYCLE.end()) {
         throw std::runtime_error("Unknown voxel debug view mode.");
     }

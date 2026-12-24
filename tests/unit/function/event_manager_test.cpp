@@ -29,6 +29,7 @@
 #include <string_view>
 #include <thread>
 #include <typeindex>
+#include <utility>
 #include <vector>
 
 namespace WhiteBirdEngine {
@@ -127,7 +128,10 @@ TEST_F(WBEEventManagerTest, PayloadTypesSeparateEventsOfOneEventId) {
 
 TEST_F(WBEEventManagerTest, RejectsEmptyEventId) {
     EventManager& events = get_events();
-    EXPECT_THROW((void)events.subscribe<TestEventOther>("", [](const TestEventOther&) {}), std::runtime_error);
+    EXPECT_THROW((void)events.subscribe<TestEventOther>("",
+                     [](const TestEventOther&) {
+                     }),
+        std::runtime_error);
     EXPECT_THROW(events.emit("", TestEventOther{}), std::runtime_error);
     EXPECT_THROW((void)events.get_subscriber_count<TestEventOther>(""), std::runtime_error);
 }
@@ -150,9 +154,10 @@ TEST_F(WBEEventManagerTest, EmitDeliversEventToSubscribersOfItsType) {
     EventManager& events = get_events();
     std::vector<std::string> received;
     int32_t other_count = 0;
-    const EventRegistration value_registration = events.subscribe<TestEventValue>(TEST_EVENT_ID, [&received](const TestEventValue& p_event) {
-        received.push_back(p_event.label + std::to_string(p_event.value));
-    });
+    const EventRegistration value_registration =
+        events.subscribe<TestEventValue>(TEST_EVENT_ID, [&received](const TestEventValue& p_event) {
+            received.push_back(p_event.label + std::to_string(p_event.value));
+        });
     const EventRegistration other_registration = events.subscribe<TestEventOther>(TEST_EVENT_ID, [&other_count](const TestEventOther&) {
         ++other_count;
     });
@@ -187,6 +192,7 @@ TEST_F(WBEEventManagerTest, CallbacksRunInSubscriptionOrder) {
     EventManager& events = get_events();
     std::vector<int32_t> order;
     std::vector<EventRegistration> registrations;
+    registrations.reserve(4);
     for (int32_t i = 0; i < 4; ++i) {
         registrations.push_back(events.subscribe<TestEventOther>(TEST_EVENT_ID, [&order, i](const TestEventOther&) {
             order.push_back(i);
@@ -373,9 +379,10 @@ TEST_F(WBEEventManagerTest, CallbacksCanEmitOtherEvents) {
     const EventRegistration value_registration = events.subscribe<TestEventValue>(TEST_EVENT_ID, [&](const TestEventValue& p_event) {
         events.emit(TEST_EVENT_ID, TestEventOther{.value = p_event.value * 10});
     });
-    const EventRegistration other_registration = events.subscribe<TestEventOther>(TEST_EVENT_ID, [&received](const TestEventOther& p_event) {
-        received.push_back(p_event.value);
-    });
+    const EventRegistration other_registration =
+        events.subscribe<TestEventOther>(TEST_EVENT_ID, [&received](const TestEventOther& p_event) {
+            received.push_back(p_event.value);
+        });
 
     events.emit(TEST_EVENT_ID, TestEventValue{.value = 4});
     EXPECT_EQ(received, (std::vector<int32_t>{40}));

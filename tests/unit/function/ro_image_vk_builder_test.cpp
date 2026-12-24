@@ -14,12 +14,13 @@
 */
 #include "core/core_utils.hh"
 #include "function/function_utils.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/rend_context_vk.hh"
-#include "function/rend_vk/ro_image_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
-#include <stdexcept>
+#include "function/rend_vk/ro_image_vk.hh"
+#include "function/render/rend_defs.hh"
+#include "utils/defs.hh"
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {

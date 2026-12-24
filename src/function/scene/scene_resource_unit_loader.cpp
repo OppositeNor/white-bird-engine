@@ -91,8 +91,7 @@ std::any ResourceUnitLoaderWorld::populate_scheme_ptr(IResourceChunk& p_res_chun
                                  ": static_component.static_mesh_rend must not be empty.");
     }
     RUWorld resource_unit;
-    resource_unit.static_component.static_mesh_rend =
-        p_res_chunk.push_data(static_mesh_rend.size() + 1, static_mesh_rend.c_str());
+    resource_unit.static_component.static_mesh_rend = p_res_chunk.push_data(static_mesh_rend.size() + 1, static_mesh_rend.c_str());
     return p_res_chunk.push_res_unit(typed_scheme->id, resource_unit).force_cast<RUWorld>();
 }
 

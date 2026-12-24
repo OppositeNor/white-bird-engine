@@ -15,6 +15,7 @@
 #include "function/rend_vk/rend_resource_list_vk.hh"
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/render/i_rend_object.hh"
 #include "function/render/rend_defs.hh"
 #include <cstddef>

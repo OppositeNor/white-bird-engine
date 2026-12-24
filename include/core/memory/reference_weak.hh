@@ -54,7 +54,8 @@ public:
     ~RefWeak() {
         deref();
     }
-    RefWeak(const RefWeak<T, AllocType>& p_other) : control_block(p_other.control_block), object_offset(p_other.object_offset) {
+    RefWeak(const RefWeak<T, AllocType>& p_other)
+        : control_block(p_other.control_block), object_offset(p_other.object_offset) {
         ref();
     }
     RefWeak(RefWeak<T, AllocType>&& p_other) noexcept

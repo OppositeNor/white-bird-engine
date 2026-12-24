@@ -19,7 +19,9 @@
 #include "function/rend_vk/mesh_resources_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "i_svo_rend_feature.hh"
+#include "svo_recipe_params.hh"
 #include <atomic>
 #include <cstdint>
 #include <string_view>

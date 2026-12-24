@@ -262,7 +262,8 @@ RefRes<RUShader> populate_shader_resource(IResourceChunk& p_res_chunk, const RUS
     }
     const auto default_count = std::ranges::count_if(p_scheme.variants, &RUSchemaShaderVariant::is_default);
     if (default_count > 1) {
-        throw std::runtime_error(std::format("Failed to populate shader resource {}: {} variants are marked default; at most one may be.", p_scheme.id, default_count));
+        throw std::runtime_error(std::format(
+            "Failed to populate shader resource {}: {} variants are marked default; at most one may be.", p_scheme.id, default_count));
     }
     const RUSchemaShaderVariant* default_scheme = &p_scheme.variants.front();
     auto marked_default = std::ranges::find_if(p_scheme.variants, &RUSchemaShaderVariant::is_default);
@@ -277,7 +278,8 @@ RefRes<RUShader> populate_shader_resource(IResourceChunk& p_res_chunk, const RUS
     std::ranges::sort(sorted_schemes, {}, &RUSchemaShaderVariant::name);
     auto duplicate = std::ranges::adjacent_find(sorted_schemes, {}, &RUSchemaShaderVariant::name);
     if (duplicate != sorted_schemes.end()) {
-        throw std::runtime_error(std::format("Failed to populate shader resource {}: two variants are named '{}'.", p_scheme.id, (*duplicate)->name));
+        throw std::runtime_error(
+            std::format("Failed to populate shader resource {}: two variants are named '{}'.", p_scheme.id, (*duplicate)->name));
     }
     RUShader resource_unit;
     std::vector<RUShaderVariant> variants;
@@ -288,7 +290,8 @@ RefRes<RUShader> populate_shader_resource(IResourceChunk& p_res_chunk, const RUS
         }
         variants.push_back(populate_shader_variant(p_res_chunk, *variant_scheme));
     }
-    resource_unit.variants = p_res_chunk.push_data(variants.size() * sizeof(RUShaderVariant), variants.data()).force_cast<RUShaderVariant>();
+    resource_unit.variants =
+        p_res_chunk.push_data(variants.size() * sizeof(RUShaderVariant), variants.data()).force_cast<RUShaderVariant>();
     resource_unit.variant_count = variants.size();
     return p_res_chunk.push_res_unit(p_scheme.id, resource_unit).force_cast<RUShader>();
 }

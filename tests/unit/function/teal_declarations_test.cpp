@@ -64,17 +64,13 @@ TEST(WBETealDeclarationsTest, GeneratesTheResConstructorsOfTheAnnotatedDescripti
     const std::string installer = read_declarations("rend_graph_utils/rend_graph_res.tl");
     // WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>) declares res.<method>() typed by its description struct.
     EXPECT_NE(declarations.find("    record Resource\n"), std::string::npos);
-    EXPECT_NE(declarations.find("    mesh: function(key: string, description?: wbe.RDParamsMeshVK): Resource\n"),
+    EXPECT_NE(declarations.find("    mesh: function(key: string, description?: wbe.RDParamsMeshVK): Resource\n"), std::string::npos);
+    EXPECT_NE(declarations.find("    compute_pipeline: function(key: string, description?: wbe.RDParamsComputePipelineVK): Resource\n"),
         std::string::npos);
-    EXPECT_NE(
-        declarations.find("    compute_pipeline: function(key: string, description?: wbe.RDParamsComputePipelineVK): Resource\n"),
-        std::string::npos);
-    EXPECT_NE(
-        declarations.find("    graphics_pipeline: function(key: string, description?: wbe.RDParamsGraphicsPipelineVK): Resource\n"),
+    EXPECT_NE(declarations.find("    graphics_pipeline: function(key: string, description?: wbe.RDParamsGraphicsPipelineVK): Resource\n"),
         std::string::npos);
     // The test-only description gets a constructor in test targets.
-    EXPECT_NE(
-        declarations.find("    registration_probe: function(key: string, description?: wbe.RDParamsRegistrationProbeVK): Resource\n"),
+    EXPECT_NE(declarations.find("    registration_probe: function(key: string, description?: wbe.RDParamsRegistrationProbeVK): Resource\n"),
         std::string::npos);
     EXPECT_EQ(declarations.find("registered_resource"), std::string::npos);
     EXPECT_EQ(declarations.find("require(\"rend_graph_utils.res\")"), std::string::npos);
@@ -96,8 +92,7 @@ TEST(WBETealDeclarationsTest, GeneratesTheGraphConstructorsOfTheNamedRendTasks) 
     EXPECT_EQ(declarations.find("    record Resource\n"), std::string::npos);
     EXPECT_EQ(declarations.find("    record BuildDesc\n"), std::string::npos);
     EXPECT_EQ(declarations.find("    record Graph\n"), std::string::npos);
-    EXPECT_NE(declarations.find("    custom: function(type_name: string, params: any, options?: TaskOptions): Task\n"),
-        std::string::npos);
+    EXPECT_NE(declarations.find("    custom: function(type_name: string, params: any, options?: TaskOptions): Task\n"), std::string::npos);
     EXPECT_NE(declarations.find("    import: function(id: string): Task\n"), std::string::npos);
     EXPECT_EQ(declarations.find("require(\"rend_graph_utils.task\")"), std::string::npos);
     EXPECT_NE(constructors.find("local type task_types = require(\"rend_graph_utils.task_types\")"), std::string::npos);

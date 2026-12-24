@@ -19,11 +19,12 @@
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rt_params_graphics_draw_mesh_vk.hh"
 #include "function/rend_vk/rt_run_graphics_pipeline_indirect_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <string_view>
 #include <vulkan/vulkan_core.h>
 
@@ -67,25 +68,27 @@ struct WBE_META(WBE_REND_TASK(draw_mesh), WBE_SERIALIZATION_ALIASES(graphics_dra
      * @param p_params The recipe parameters.
      * @param p_context The graph context the task is created for.
      * @return The task.
-     * @throws std::runtime_error If a pipeline or the mesh is not registered on the render graph, parts is empty or repeats a
-     * part, the mesh has no submeshes in a requested part, the pipeline's vertex input or mesh node layout does not match the
-     * mesh, or the render extent or a clear value is invalid.
+     * @throws std::runtime_error If a pipeline or the mesh is not registered on the render graph, parts is empty or repeats
+     * a part, the mesh has no submeshes in a requested part, the pipeline's vertex input or mesh node layout does not match
+     * the mesh, or the render extent or a clear value is invalid.
      */
     WBE_META(WBE_REFLECT)
-    static Unique<IRendTaskVK> create(
-        const RendContextVK* p_rend_data, IRendGraph* p_rend_graph, const RTParamsGraphicsDrawMeshVK& p_params, const RendGraphContextVK& p_context);
+    static Unique<IRendTaskVK> create(const RendContextVK* p_rend_data,
+        IRendGraph* p_rend_graph,
+        const RTParamsGraphicsDrawMeshVK& p_params,
+        const RendGraphContextVK& p_context);
 
     /**
      * @brief Prepare a graph descriptor for the task: compile and import the mesh, and alias the pipeline's mesh resources.
      *
      * Resolves the mesh and the pipelines registered on the descriptor's render graph (RendGraphDescVK::get_rend_graph());
      * a mesh key nobody registered is registered with RRMeshVK from the mesh resource of the same key and the default
-     * compile options. Imports the mesh under RTParamsGraphicsDrawMeshVK::mesh unless already imported, builds and imports the material table for the pipeline's
-     * material texture contract if the pipeline reads one, and aliases each mesh resource id the pipeline declares
-     * (REND_RES_MESH_SUBMESHES, REND_RES_MESH_NODES, REND_RES_MESH_INSTANCES, REND_RES_MESH_TRANSFORM,
-     * REND_RES_MESH_MATERIAL_PARAMS, REND_RES_MESH_MATERIAL_SAMPLER) on p_task. p_task's factory is wrapped to keep the
-     * pipelines and the mesh alive for as long as the descriptor exists. Call on the rendering thread, after p_task's
-     * factory is set.
+     * compile options. Imports the mesh under RTParamsGraphicsDrawMeshVK::mesh unless already imported, builds and imports
+     * the material table for the pipeline's material texture contract if the pipeline reads one, and aliases each mesh
+     * resource id the pipeline declares (REND_RES_MESH_SUBMESHES, REND_RES_MESH_NODES, REND_RES_MESH_INSTANCES,
+     * REND_RES_MESH_TRANSFORM, REND_RES_MESH_MATERIAL_PARAMS, REND_RES_MESH_MATERIAL_SAMPLER) on p_task. p_task's factory is
+     * wrapped to keep the pipelines and the mesh alive for as long as the descriptor exists. Call on the rendering thread,
+     * after p_task's factory is set.
      *
      * @throws std::runtime_error If the descriptor is not bound to a render graph, p_task has no factory, a pipeline is not
      * registered, the mesh cannot be registered, the
@@ -100,10 +103,8 @@ struct WBE_META(WBE_REND_TASK(draw_mesh), WBE_SERIALIZATION_ALIASES(graphics_dra
      * @return The added task descriptor, for render target aliases; invalidated when another task is added.
      * @throws std::runtime_error Under the conditions of prepare_graph(), or if the graph already has a task with p_task_id.
      */
-    static RendTaskDescVK& add_to_graph(RendGraphDescVK& p_graph,
-        std::string_view p_task_id,
-        const RTParamsGraphicsDrawMeshVK& p_params,
-        const RendContextVK* p_rend_data);
+    static RendTaskDescVK& add_to_graph(
+        RendGraphDescVK& p_graph, std::string_view p_task_id, const RTParamsGraphicsDrawMeshVK& p_params, const RendContextVK* p_rend_data);
 
     virtual QueueFamilyVK queue_family() const override {
         return QueueFamilyVK::GRAPHICS;

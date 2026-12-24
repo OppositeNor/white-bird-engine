@@ -134,8 +134,8 @@ void scale_mouse_position(SDL_Window* p_window, int32_t& p_x, int32_t& p_y) {
 } // namespace
 
 ImGuiOverlayVK::ImGuiOverlayVK(RendererVK* p_renderer)
-    : rend_data(p_renderer->get_rend_context()), color_format(rend_data->swap_chain_format),
-      pending_events(global_alloc()), frame_events(global_alloc()) {
+    : rend_data(p_renderer->get_rend_context()), color_format(rend_data->swap_chain_format), pending_events(global_alloc()),
+      frame_events(global_alloc()) {
     auto* desc_set_plugin = DescSetPluginVK::get_singleton();
     if (desc_set_plugin == nullptr) {
         throw std::runtime_error("ImGuiOverlayVK: the renderer must be created with RendererCapabilities::desc_set.");
@@ -194,8 +194,8 @@ void ImGuiOverlayVK::begin_frame(double p_delta) {
     }
     frame_events.clear();
     ImGuiIO& io = ImGui::GetIO();
-    io.DisplaySize = ImVec2(static_cast<float>(rend_data->swap_chain_extent.width),
-        static_cast<float>(rend_data->swap_chain_extent.height));
+    io.DisplaySize =
+        ImVec2(static_cast<float>(rend_data->swap_chain_extent.width), static_cast<float>(rend_data->swap_chain_extent.height));
     io.DeltaTime = std::max(static_cast<float>(p_delta), IMGUI_MIN_DELTA_TIME);
     ImGui_ImplVulkan_NewFrame();
     ImGui::NewFrame();

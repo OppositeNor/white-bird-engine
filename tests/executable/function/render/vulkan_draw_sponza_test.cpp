@@ -22,20 +22,20 @@
 #include "function/function_utils.hh"
 #include "function/input_manager/i_input_manager.hh"
 #include "function/input_manager/key_codes.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/i_rend_graph_bindings_vk.hh"
-#include "function/render/i_rend_object.hh"
-#include "function/rend_vk/rend_graph_script_vk.hh"
-#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_bindings_function_vk.hh"
+#include "function/rend_vk/rend_graph_script_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
+#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_image_vk.hh"
-#include "function/render/roc_multislots.hh"
 #include "function/rend_vk/vulkan_enums_vk.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
+#include "function/render/roc_multislots.hh"
 #include "global/global.hh"
 #include "input_manager_mocked.hh"
 #include "platform/file_system/path.hh"
@@ -126,13 +126,12 @@ WBE::Ref<WBE::ROCMultislots> create_per_frame_uniform_buffers(
     return WBE::make_ref<WBE::ROCMultislots>(p_alloc,
         p_alloc,
         p_rend_data->frames_in_flight,
-        WBE::ROCMultislots::Factory{
-            [p_rend_data, key = std::string(p_key), p_buffer_size](uint32_t p_frame_slot) -> WBE::Ref<WBE::IRendObject> {
-                WBE::Ref<WBE::ROBufferVK> buffer = p_rend_data->create_buffer(
-                    WBE::ROBufferVK::Builder().set_properties(p_buffer_size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT));
-                p_rend_data->rend_cache->insert(std::format("{}[{}]", key, p_frame_slot), buffer);
-                return buffer;
-            }});
+        WBE::ROCMultislots::Factory{[p_rend_data, key = std::string(p_key), p_buffer_size](uint32_t p_frame_slot) -> WBE::Ref<WBE::IRendObject> {
+            WBE::Ref<WBE::ROBufferVK> buffer = p_rend_data->create_buffer(
+                WBE::ROBufferVK::Builder().set_properties(p_buffer_size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT));
+            p_rend_data->rend_cache->insert(std::format("{}[{}]", key, p_frame_slot), buffer);
+            return buffer;
+        }});
 }
 
 } // namespace
@@ -411,8 +410,7 @@ void ApplicationVulkanDrawSponzaTest::setup_light_billboard_overlay_resources() 
 
 void ApplicationVulkanDrawSponzaTest::write_shadow_dynamic_descs() {
     if (spot_light_info_ubos == WBE::MEM_NULL) {
-        spot_light_info_ubos =
-            create_per_frame_uniform_buffers(rend_alloc, rend_context, "spot_light_info", sizeof(SpotLightInfoGPU));
+        spot_light_info_ubos = create_per_frame_uniform_buffers(rend_alloc, rend_context, "spot_light_info", sizeof(SpotLightInfoGPU));
     }
     SpotLightInfoGPU spot_light_info = make_spot_light_info_gpu(spot_light_component);
     spot_light_info_ubos->publish_buffer_update(&spot_light_info, 0, sizeof(spot_light_info));
@@ -424,12 +422,10 @@ void ApplicationVulkanDrawSponzaTest::write_main_dynamic_descs() {
         camera_info_ubos = create_per_frame_uniform_buffers(rend_alloc, rend_context, "camera_info", sizeof(CameraInfoGPU));
     }
     if (spot_light_count_ubos == WBE::MEM_NULL) {
-        spot_light_count_ubos =
-            create_per_frame_uniform_buffers(rend_alloc, rend_context, "spot_light_count", sizeof(uint32_t));
+        spot_light_count_ubos = create_per_frame_uniform_buffers(rend_alloc, rend_context, "spot_light_count", sizeof(uint32_t));
     }
     if (spot_light_info_ubos == WBE::MEM_NULL) {
-        spot_light_info_ubos =
-            create_per_frame_uniform_buffers(rend_alloc, rend_context, "spot_light_info", sizeof(SpotLightInfoGPU));
+        spot_light_info_ubos = create_per_frame_uniform_buffers(rend_alloc, rend_context, "spot_light_info", sizeof(SpotLightInfoGPU));
     }
     CameraInfoGPU camera_info = make_camera_info_gpu(camera_component);
     SpotLightInfoGPU spot_light_info = make_spot_light_info_gpu(spot_light_component);

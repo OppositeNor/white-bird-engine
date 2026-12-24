@@ -17,13 +17,13 @@
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
 #include "function/function_utils.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
-#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
+#include "function/rend_vk/rend_graph_recipe_builder_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/vulkan_enums_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/serializables_sd.gen.hh"
 #include "i_post_processing.hh"
 #include "pixel_sort_recipe_params.hh"
@@ -87,8 +87,7 @@ void PixelSort::validate_layout(VkExtent2D p_extent, PixelSortDirection p_direct
 
 PixelSort::PixelSort(
     RendAlloc* p_alloc, RendererVK* p_renderer, RendTestExtentFactory p_extent, VkFormat p_color_format, const PixelSortSettings& p_settings)
-    : IPostProcessing(p_alloc, TOGGLE_EVENT_ID), renderer(p_renderer), extent(std::move(p_extent)),
-      color_format(p_color_format) {
+    : IPostProcessing(p_alloc, TOGGLE_EVENT_ID), renderer(p_renderer), extent(std::move(p_extent)), color_format(p_color_format) {
     if (renderer == nullptr) {
         throw std::runtime_error("Failed to create the pixel sort post-processing: renderer is null.");
     }
@@ -99,10 +98,10 @@ PixelSort::PixelSort(
     // Recipes cannot set initial data, so the effect owns the contrast buffer and every graph imports it.
     const PixelSortContrastGPU contrast = make_contrast(settings);
     contrast_buffer = renderer->get_rend_context()->create_buffer(ROBufferVK::Builder()
-                          .init_data(&contrast, sizeof(contrast), DeviceDomain::HOST_DEVICE)
-                          .set_size(sizeof(contrast))
-                          .set_domain(DeviceDomain::HOST_DEVICE)
-                          .add_usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT));
+            .init_data(&contrast, sizeof(contrast), DeviceDomain::HOST_DEVICE)
+            .set_size(sizeof(contrast))
+            .set_domain(DeviceDomain::HOST_DEVICE)
+            .add_usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT));
     renderer->get_global_rend_cache()->insert(REND_RES_PIXEL_SORT_CONTRAST, contrast_buffer);
 }
 

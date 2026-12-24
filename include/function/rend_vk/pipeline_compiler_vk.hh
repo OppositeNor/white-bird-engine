@@ -17,11 +17,11 @@
 
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/ro_shader_vk.hh"
 #include "function/render/global_rend_cache.hh"
 #include "function/render/rend_defs.hh"
 #include "function/render/rend_resource_unit.hh"
-#include "function/rend_vk/rend_context_vk.hh"
-#include "function/rend_vk/ro_shader_vk.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include "utils/utils.hh"
 #include <string_view>

@@ -16,8 +16,8 @@
 #define WBE_FILE_REND_GRAPH_BINDINGS_FUNCTION_VK_HH
 
 #include "function/rend_vk/i_rend_graph_bindings_vk.hh"
-#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include <functional>
 #include <string_view>
 #include <utility>

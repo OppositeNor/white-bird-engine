@@ -23,8 +23,7 @@
 
 namespace WhiteBirdEngine {
 
-RendTaskResourceMap::RendTaskResourceMap(RendAlloc* p_alloc)
-    : entries(p_alloc), used(p_alloc) {
+RendTaskResourceMap::RendTaskResourceMap(RendAlloc* p_alloc) : entries(p_alloc), used(p_alloc) {
     if (p_alloc == nullptr) {
         throw std::runtime_error("RendTaskResourceMap: allocator is null.");
     }
@@ -52,10 +51,8 @@ RendTaskResourceMap& RendTaskResourceMap::merge(const RendTaskResourceMap& p_oth
                 continue;
             }
             if (entry.target != other.target) {
-                throw std::runtime_error(std::format("RendTaskResourceMap: resource '{}' is mapped to both '{}' and '{}'.",
-                    other.source,
-                    entry.target,
-                    other.target));
+                throw std::runtime_error(std::format(
+                    "RendTaskResourceMap: resource '{}' is mapped to both '{}' and '{}'.", other.source, entry.target, other.target));
             }
             present = true;
         }

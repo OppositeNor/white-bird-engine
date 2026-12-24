@@ -13,9 +13,9 @@
    limitations under the License.
 */
 #include "function/render/mesh_node_contract_resolver.hh"
+#include "function/render/mesh_node_contract.hh"
 #include "function/render/shader_metadata.hh"
 #include "function/render/shader_metadata_query.hh"
-#include "function/render/mesh_node_contract.hh"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -46,8 +46,7 @@ size_t resolve_field_extent(const ShaderMetadataTypeField& p_field) {
 
 } // namespace
 
-MeshNodeContract MeshNodeContractResolver::resolve(
-    const ShaderMetadata& p_metadata, std::string_view p_mesh_parameter_name) const {
+MeshNodeContract MeshNodeContractResolver::resolve(const ShaderMetadata& p_metadata, std::string_view p_mesh_parameter_name) const {
     if (p_mesh_parameter_name.empty()) {
         throw std::runtime_error("Failed to resolve mesh node contract: parameter name is empty.");
     }
@@ -55,12 +54,11 @@ MeshNodeContract MeshNodeContractResolver::resolve(
     ShaderMetadataQuery metadata_query;
     const ShaderMetadataParameter* mesh_parameter = metadata_query.find_parameter(p_metadata, p_mesh_parameter_name);
     if (mesh_parameter == nullptr) {
-        throw std::runtime_error(
-            std::format("Failed to resolve mesh node contract: parameter '{}' is missing.", p_mesh_parameter_name));
+        throw std::runtime_error(std::format("Failed to resolve mesh node contract: parameter '{}' is missing.", p_mesh_parameter_name));
     }
     if (mesh_parameter->type.kind != "parameterBlock") {
-        throw std::runtime_error(std::format(
-            "Failed to resolve mesh node contract: parameter '{}' must be a parameterBlock.", p_mesh_parameter_name));
+        throw std::runtime_error(
+            std::format("Failed to resolve mesh node contract: parameter '{}' must be a parameterBlock.", p_mesh_parameter_name));
     }
 
     const ShaderMetadataTypeField& nodes_field = require_field(mesh_parameter->type.fields, "nodes", "mesh parameter");

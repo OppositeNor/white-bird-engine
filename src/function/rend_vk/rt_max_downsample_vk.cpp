@@ -17,18 +17,18 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
-#include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/rend_task_create_utils_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/rend_vk/ro_image_vk.hh"
 #include "function/rend_vk/rt_params_max_downsample_vk.hh"
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include <algorithm>
 #include <cstddef>
@@ -153,8 +153,7 @@ void RTMaxDownsampleVK::append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads,
         p_reads.push_back({.res_id = mip_view_ids[i], .usage = RendResUsageVK::SAMPLED_IMAGE, .shader_stages = source_stages});
     }
     for (size_t i = 1; i < mip_view_ids.size(); ++i) {
-        p_writes.push_back(
-            {.res_id = mip_view_ids[i], .usage = RendResUsageVK::STORAGE_IMAGE, .shader_stages = destination_stages});
+        p_writes.push_back({.res_id = mip_view_ids[i], .usage = RendResUsageVK::STORAGE_IMAGE, .shader_stages = destination_stages});
     }
 }
 
@@ -222,8 +221,7 @@ Vector<Ref<ROImageViewVK>, RendAlloc> RTMaxDownsampleVK::resolve_mip_views() con
     return mip_views;
 }
 
-void RTMaxDownsampleVK::push_level_descs(
-    VkCommandBuffer p_command_buffer, const ROImageViewVK& p_source, const ROImageViewVK& p_destination) {
+void RTMaxDownsampleVK::push_level_descs(VkCommandBuffer p_command_buffer, const ROImageViewVK& p_source, const ROImageViewVK& p_destination) {
     // Push the previous level as the source and the generated level as the destination.
     const uint32_t source_indices[2] = {p_source.get_sampled_view_index(), 0};
     const uint32_t destination_indices[2] = {p_destination.get_storage_view_index(), 0};
@@ -239,8 +237,7 @@ void RTMaxDownsampleVK::push_level_descs(
 Unique<IRendTaskVK> RTMaxDownsampleVK::create(
     const RendContextVK* p_rend_data, IRendGraph* p_rend_graph, const RTParamsMaxDownsampleVK& p_params, const RendGraphContextVK& /*p_context*/) {
     Ref<ROComputePipelineVK> pipeline = acquire_task_compute_pipeline_vk(p_rend_graph, "RTMaxDownsampleVK", p_params.pipeline);
-    return make_unique<RTMaxDownsampleVK>(
-        p_rend_data->alloc, p_rend_data, std::move(pipeline), p_params.mip_views, p_params.queue_family);
+    return make_unique<RTMaxDownsampleVK>(p_rend_data->alloc, p_rend_data, std::move(pipeline), p_params.mip_views, p_params.queue_family);
 }
 
 } // namespace WhiteBirdEngine

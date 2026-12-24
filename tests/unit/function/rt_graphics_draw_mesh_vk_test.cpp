@@ -12,21 +12,26 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 */
+#include "core/alloc/i_alloc.hh"
+#include "core/data/data_value.hh"
 #include "core/parser/parser_json.hh"
-#include "function/render/mesh_node_contract.hh"
 #include "function/rend_vk/mesh_gpu_data_vk.hh"
 #include "function/rend_vk/mesh_resources_vk.hh"
-#include "function/rend_vk/rend_graph_context_vk.hh"
-#include "core/data/data_value.hh"
-#include "function/rend_vk/rend_task_registry_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_context_vk.hh"
+#include "function/rend_vk/rend_task_registry_vk.hh"
 #include "function/rend_vk/rt_graphics_draw_mesh_vk.hh"
 #include "function/rend_vk/rt_params_graphics_draw_mesh_vk.hh"
+#include "function/rend_vk/vulkan_enums_vk.hh"
+#include "function/render/mesh_node_contract.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "generated/enum_reflection.gen.hh"
 #include "generated/serializables_sd.gen.hh"
 #include "utils/defs.hh"
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -46,7 +51,8 @@ RTParamsGraphicsDrawMeshVK parse_draw_mesh_params(std::string_view p_json) {
 
 std::string create_error(const RTParamsGraphicsDrawMeshVK& p_params, const RendContextVK* p_rend_data) {
     try {
-        (void)RTGraphicsDrawMeshVK::create(p_rend_data, nullptr, p_params, RendGraphContextVK{.swap_chain_extent = {.width = 64, .height = 64}});
+        (void)RTGraphicsDrawMeshVK::create(
+            p_rend_data, nullptr, p_params, RendGraphContextVK{.swap_chain_extent = {.width = 64, .height = 64}});
     } catch (const std::runtime_error& p_error) {
         return p_error.what();
     }
@@ -70,7 +76,8 @@ TEST(WBERTGraphicsDrawMeshVKTest, ParametersNamePartsByAlias) {
     EXPECT_EQ(params.color_load_op, AttachmentLoadOpVK::CLEAR);
     EXPECT_THROW((void)parse_draw_mesh_params(R"({"mesh": "m", "pipeline": {"default": "p"}, "parts": ["translucent"]})"), std::runtime_error);
     EXPECT_THROW((void)parse_draw_mesh_params(R"({"mesh": "m", "pipeline": {"default": "p"}})"), std::runtime_error);
-    EXPECT_THROW((void)parse_draw_mesh_params(R"({"mesh": "m", "pipeline": {"default": "p"}, "parts": ["opaque"], "part": "masked"})"), std::runtime_error);
+    EXPECT_THROW((void)parse_draw_mesh_params(R"({"mesh": "m", "pipeline": {"default": "p"}, "parts": ["opaque"], "part": "masked"})"),
+        std::runtime_error);
 }
 
 TEST(WBERTGraphicsDrawMeshVKTest, CreateValidatesPartsBeforeLookingUpResources) {

@@ -48,8 +48,8 @@ public:
      * @brief Create the Dear ImGui context and its Vulkan backend for the swap chain.
      *
      * @param p_renderer The renderer whose swap chain the overlay is drawn into; it must outlive the overlay.
-     * @throws std::runtime_error If the descriptor-set plugin is not enabled, another overlay exists, or the backend fails to
-     * initialize.
+     * @throws std::runtime_error If the descriptor-set plugin is not enabled, another overlay exists, or the backend fails
+     * to initialize.
      */
     explicit ImGuiOverlayVK(RendererVK* p_renderer);
 

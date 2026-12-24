@@ -13,16 +13,17 @@
    limitations under the License.
 */
 #include "function/rend_vk/rend_task_create_utils_vk.hh"
-#include "function/render/i_rend_graph.hh"
 #include "core/alloc/i_alloc.hh"
 #include "core/data/data_value.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/global_rend_cache.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/ro_graphics_pipeline_vk.hh"
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/render/global_rend_cache.hh"
+#include "function/render/i_rend_graph.hh"
+#include "function/render/i_rend_object.hh"
 #include "generated/type_uuid.gen.hh"
 #include <cstdint>
 #include <format>
@@ -49,8 +50,8 @@ Ref<TPipeline> acquire_task_pipeline(
     }
     Ref<TPipeline> pipeline = object.template dynamic_cast_ref<TPipeline>();
     if (pipeline == MEM_NULL) {
-        throw std::runtime_error(
-            std::format("{}: the resource registered on the render graph under '{}' is not a {} pipeline.", p_task_name, p_pipeline_key, p_kind));
+        throw std::runtime_error(std::format(
+            "{}: the resource registered on the render graph under '{}' is not a {} pipeline.", p_task_name, p_pipeline_key, p_kind));
     }
     return pipeline;
 }

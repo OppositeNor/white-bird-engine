@@ -17,9 +17,10 @@
 
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_desc_heap_vk.hh"
+#include "function/render/rend_defs.hh"
 
 #include <cstdint>
 #include <vulkan/vulkan_core.h>
@@ -103,8 +104,7 @@ public:
     /**
      * @brief Release a previously allocated descriptor range.
      */
-    void deallocate_desc(
-        DescHeapIDVK p_heap_id, DescArenaIDVK p_arena_id, uint32_t p_first_index, uint32_t p_count = 1);
+    void deallocate_desc(DescHeapIDVK p_heap_id, DescArenaIDVK p_arena_id, uint32_t p_first_index, uint32_t p_count = 1);
     /**
      * @brief Check whether a range belongs to an arena and is currently allocated.
      */
@@ -118,8 +118,7 @@ public:
     /**
      * @brief Encode a sampler descriptor into an allocated arena slot.
      */
-    void write_sampler_desc(
-        DescHeapIDVK p_heap_id, DescArenaIDVK p_arena_id, uint32_t p_index, const VkSamplerCreateInfo& p_sampler) const;
+    void write_sampler_desc(DescHeapIDVK p_heap_id, DescArenaIDVK p_arena_id, uint32_t p_index, const VkSamplerCreateInfo& p_sampler) const;
 
     /**
      * @brief Bind one resource heap and one sampler heap to a command buffer.

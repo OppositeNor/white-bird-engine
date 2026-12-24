@@ -13,14 +13,18 @@
    limitations under the License.
 */
 #include "function/rend_vk/ro_image_view_vk.hh"
-#include "function/rend_vk/debug_utils_vk.hh"
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/debug_data.hh"
+#include "core/memory/unique.hh"
+#include "function/rend_vk/debug_utils_vk.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_image_vk.hh"
+#include "function/render/debug_data.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/utils.hh"
 #include <cstdint>
@@ -43,11 +47,8 @@ DebugData make_desc_row(std::string_view p_desc_type, uint32_t p_heap_index) {
     return row;
 }
 
-void write_image_desc(const RendContextVK* p_rend_data,
-    DescArenaLocationVK p_arena,
-    uint32_t p_index,
-    VkDescriptorType p_type,
-    const VkImageViewCreateInfo& p_view) {
+void write_image_desc(
+    const RendContextVK* p_rend_data, DescArenaLocationVK p_arena, uint32_t p_index, VkDescriptorType p_type, const VkImageViewCreateInfo& p_view) {
     VkImageDescriptorInfoEXT image_info{};
     image_info.sType = VK_STRUCTURE_TYPE_IMAGE_DESCRIPTOR_INFO_EXT;
     image_info.pView = &p_view;
@@ -74,7 +75,7 @@ TypeID ROImageViewVK::get_type_uuid() const {
 }
 
 ImageViewDescVK& ImageViewDescVK::set_image(Ref<ROImageVK> p_image) {
-    image = p_image;
+    image = std::move(p_image);
     return *this;
 }
 
@@ -169,7 +170,7 @@ ROImageViewVK::ROImageViewVK(const RendContextVK* p_rend_data, const Builder& p_
 ROImageViewVK::~ROImageViewVK() {
     // Deallocate resource after frames in flight.
     rend_data->register_delayed_call(
-        [rend_data = rend_data, image_view = image_view, sampled_view_index = sampled_view_index, storage_view_index = storage_view_index]() {
+        [rend_data = rend_data, image_view = image_view, sampled_view_index = sampled_view_index, storage_view_index = storage_view_index] {
             if (sampled_view_index.has_value()) {
                 const DescArenaLocationVK arena = rend_data->sampled_image_desc_arena;
                 rend_data->desc_heap_alloc->deallocate_desc(arena.heap_id, arena.arena_id, *sampled_view_index);
@@ -197,9 +198,8 @@ void ROImageViewVK::init(const Builder& p_builder) {
             throw std::runtime_error("Failed to adopt sampled-image descriptor index: image does not have sampled usage.");
         }
         if (rend_data->desc_heap_alloc == nullptr ||
-            !rend_data->desc_heap_alloc->owns_desc(rend_data->sampled_image_desc_arena.heap_id,
-                rend_data->sampled_image_desc_arena.arena_id,
-                *p_builder.sampled_view_index)) {
+            !rend_data->desc_heap_alloc->owns_desc(
+                rend_data->sampled_image_desc_arena.heap_id, rend_data->sampled_image_desc_arena.arena_id, *p_builder.sampled_view_index)) {
             throw std::runtime_error("Failed to adopt sampled-image descriptor index: the index is not allocated by the sampled-image arena.");
         }
     }
@@ -208,22 +208,19 @@ void ROImageViewVK::init(const Builder& p_builder) {
             throw std::runtime_error("Failed to adopt storage-image descriptor index: image does not have storage usage.");
         }
         if (rend_data->desc_heap_alloc == nullptr ||
-            !rend_data->desc_heap_alloc->owns_desc(rend_data->storage_image_desc_arena.heap_id,
-                rend_data->storage_image_desc_arena.arena_id,
-                *p_builder.storage_view_index)) {
+            !rend_data->desc_heap_alloc->owns_desc(
+                rend_data->storage_image_desc_arena.heap_id, rend_data->storage_image_desc_arena.arena_id, *p_builder.storage_view_index)) {
             throw std::runtime_error("Failed to adopt storage-image descriptor index: the index is not allocated by the storage-image arena.");
         }
     }
     image_view = p_builder.create_vk_object(rend_data);
     if (p_builder.sampled_view_index.has_value()) {
         sampled_view_index = p_builder.sampled_view_index;
-        write_image_desc(
-            rend_data, rend_data->sampled_image_desc_arena, *sampled_view_index, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, create_info);
+        write_image_desc(rend_data, rend_data->sampled_image_desc_arena, *sampled_view_index, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, create_info);
     }
     if (p_builder.storage_view_index.has_value()) {
         storage_view_index = p_builder.storage_view_index;
-        write_image_desc(
-            rend_data, rend_data->storage_image_desc_arena, *storage_view_index, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, create_info);
+        write_image_desc(rend_data, rend_data->storage_image_desc_arena, *storage_view_index, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, create_info);
     }
 }
 

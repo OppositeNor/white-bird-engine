@@ -111,9 +111,10 @@ public:
     [[nodiscard]] EventRegistration subscribe(std::string_view p_event_id, TCallback&& p_callback) {
         using PayloadType = std::remove_cvref_t<TPayload>;
         return EventRegistration(this,
-            subscribe_erased(get_event_key<PayloadType>(p_event_id), [callback = std::forward<TCallback>(p_callback)](const void* p_payload) mutable {
-                callback(*static_cast<const PayloadType*>(p_payload));
-            }));
+            subscribe_erased(get_event_key<PayloadType>(p_event_id),
+                [callback = std::forward<TCallback>(p_callback)](const void* p_payload) mutable {
+                    callback(*static_cast<const PayloadType*>(p_payload));
+                }));
     }
 
     /**

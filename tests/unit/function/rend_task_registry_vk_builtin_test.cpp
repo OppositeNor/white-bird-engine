@@ -15,17 +15,17 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/data/data_value.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_extent_2d_params_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
 #include "function/rend_vk/rend_task_create_utils_vk.hh"
 #include "function/rend_vk/rend_task_registry_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rt_params_clear_value_vk.hh"
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
 #include "function/rend_vk/vulkan_enums_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/enum_reflection.gen.hh"
 #include "utils/defs.hh"
 #include <array>
@@ -192,7 +192,8 @@ TEST(WBERendTaskRegistryVKBuiltinTest, CreateValidatesCrossFieldParameters) {
     // A rate below 2 never shrinks the levels; rejected before the default mip level count is derived from it.
     for (const char* rate : {"0", "1"}) {
         EXPECT_THROW((void)RendTaskRegistryVK::create_factory("generate_mipmaps",
-                         parse_task_params(std::string(R"({"source_view": "a", "mip_chain_view": "b", "format": "R8G8B8A8_UNORM", "downsample_rate": )") + rate + "}"),
+                         parse_task_params(std::string(R"({"source_view": "a", "mip_chain_view": "b", "format": "R8G8B8A8_UNORM", "downsample_rate": )") +
+                                           rate + "}"),
                          &rend_data)(context),
             std::runtime_error)
             << rate;

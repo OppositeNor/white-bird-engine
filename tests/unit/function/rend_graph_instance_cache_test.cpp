@@ -137,8 +137,7 @@ TEST_F(WBERendGraphInstanceCacheTest, RejectsEmptyDefinitionsAndNullBindings) {
 TEST_F(WBERendGraphInstanceCacheTest, GraphsAreCachedAsRendObjects) {
     Ref<IRendGraphBindings> bindings = make_ref<TestBindings>(&alloc, "main");
     Ref<FakeRendGraph> graph = acquire("deferred", bindings);
-    Ref<IRendObject> object =
-        cache.try_get(RendGraphInstanceCache::make_cache_key("deferred", "main"), TypeUUID<FakeRendGraph>::UUID);
+    Ref<IRendObject> object = cache.try_get(RendGraphInstanceCache::make_cache_key("deferred", "main"), TypeUUID<FakeRendGraph>::UUID);
     EXPECT_TRUE(object == graph);
     EXPECT_EQ(object->get_type_uuid(), TypeUUID<FakeRendGraph>::UUID);
 }

@@ -112,7 +112,7 @@ TEST(WBEInputManagerTest, ConcurrentlyUpdatesKeysSharingOneStorageByte) {
     threads.reserve(THREAD_COUNT);
 
     for (size_t thread_index = 0; thread_index < THREAD_COUNT; ++thread_index) {
-        threads.emplace_back([&input_manager, &sync_point, thread_index]() {
+        threads.emplace_back([&input_manager, &sync_point, thread_index] {
             KeyCode key_code = static_cast<KeyCode>(KEYCODE_0 + thread_index);
             for (size_t iteration = 0; iteration < ITERATION_COUNT; ++iteration) {
                 sync_point.arrive_and_wait();

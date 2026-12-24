@@ -27,4 +27,4 @@ void OS::aligned_free(void* p_memory) {
     std::free(p_memory);
 }
 
-}
+} // namespace WhiteBirdEngine

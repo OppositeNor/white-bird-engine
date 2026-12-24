@@ -15,9 +15,9 @@
 #ifndef WBE_FILE_MESH_DRAW_BATCH_VK_HH
 #define WBE_FILE_MESH_DRAW_BATCH_VK_HH
 
+#include "function/rend_vk/vertex_input_description_vk.hh"
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/vertex_input_requirement.hh"
-#include "function/rend_vk/vertex_input_description_vk.hh"
 #include <cstdint>
 #include <span>
 #include <string>
@@ -68,8 +68,8 @@ struct MeshDrawBatchVK {
      * @param p_vertex_buffers Receives the vertex buffer and offset to bind for each binding of the result, parallel to its
      * bindings; only the vertex bindings the requirement reads are bound.
      * @return The dynamic vertex input of the batch's draws.
-     * @throws std::runtime_error If a required role is missing from the layout, has a different format, or is declared by more
-     * than one binding, or vertex_buffers does not parallel vertex_bindings.
+     * @throws std::runtime_error If a required role is missing from the layout, has a different format, or is declared by
+     * more than one binding, or vertex_buffers does not parallel vertex_bindings.
      */
     VertexInputDescriptionVK resolve_vertex_input(
         const VertexInputRequirement& p_requirement, std::vector<VertexBufferBindingVK>& p_vertex_buffers) const;

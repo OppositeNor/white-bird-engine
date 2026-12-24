@@ -13,22 +13,26 @@
    limitations under the License.
 */
 #include "function/rend_vk/ro_acceleration_structure_vk.hh"
-#include "function/render/global_rend_cache.hh"
-#include "function/rend_vk/debug_utils_vk.hh"
-#include <string_view>
+#include "core/alloc/i_alloc.hh"
 #include "core/core_utils.hh"
 #include "function/function_utils.hh"
-#include "function/render/debug_data.hh"
+#include "function/rend_vk/debug_utils_vk.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/i_ro_ray_tracing_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/debug_data.hh"
+#include "function/render/global_rend_cache.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <cstdint>
 #include <format>
 #include <stdexcept>
+#include <string_view>
 #include <vulkan/vk_enum_string_helper.h>
 #include <vulkan/vulkan_core.h>
 
@@ -81,10 +85,9 @@ ROAccelerationStructureVK::~ROAccelerationStructureVK() {
             acceleration_structure = acceleration_structure,
             destroy_acceleration_structure = destroy_acceleration_structure,
             desc_index = desc_index,
-            desc_arena = ray_tracing_data->acceleration_structure_desc_arena]() {
+            desc_arena = ray_tracing_data->acceleration_structure_desc_arena] {
             if (desc_index.has_value()) {
-                rend_data->desc_heap_alloc->deallocate_desc(
-                    desc_arena.heap_id, desc_arena.arena_id, *desc_index);
+                rend_data->desc_heap_alloc->deallocate_desc(desc_arena.heap_id, desc_arena.arena_id, *desc_index);
             }
             destroy_acceleration_structure(rend_data->logic_device, acceleration_structure, rend_data->allocation_callbacks);
         },

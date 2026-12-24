@@ -14,8 +14,8 @@
 */
 #include "i_post_processing.hh"
 #include "function/event/event_manager.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/rt_toggle_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <stdexcept>
 #include <string_view>
 #include <vulkan/vulkan_core.h>

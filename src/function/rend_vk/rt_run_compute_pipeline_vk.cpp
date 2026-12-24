@@ -17,16 +17,16 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_task_create_utils_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_params_run_compute_pipeline_vk.hh"
 #include "function/rend_vk/shader_metadata_vk_utils.hh"
+#include "function/render/rend_defs.hh"
 #include <array>
 #include <stdexcept>
 #include <string_view>
@@ -43,12 +43,13 @@ RTRunComputePipelineVK::RTRunComputePipelineVK(
     if (pipeline == MEM_NULL) {
         throw std::runtime_error("RTRunComputePipelineVK: compute pipeline is null.");
     }
-    desc_bindings =
-        make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, pipeline->get_desc_layout());
+    desc_bindings = make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, pipeline->get_desc_layout());
 }
 
-Unique<IRendTaskVK> RTRunComputePipelineVK::create(
-    const RendContextVK* p_rend_data, IRendGraph* p_rend_graph, const RTParamsRunComputePipelineVK& p_params, const RendGraphContextVK& /*p_context*/) {
+Unique<IRendTaskVK> RTRunComputePipelineVK::create(const RendContextVK* p_rend_data,
+    IRendGraph* p_rend_graph,
+    const RTParamsRunComputePipelineVK& p_params,
+    const RendGraphContextVK& /*p_context*/) {
     Ref<ROComputePipelineVK> pipeline = acquire_task_compute_pipeline_vk(p_rend_graph, "RTRunComputePipelineVK", p_params.pipeline);
     const std::array<const ShaderDescHeapLayoutVK*, 1> layouts{&pipeline->get_desc_layout()};
     const std::vector<TaskPushConstantVK> push_constants =
@@ -68,8 +69,7 @@ void RTRunComputePipelineVK::bind_resources(const RendResViewVK& p_resources) {
     desc_bindings->bind_resources(p_resources);
 }
 
-void RTRunComputePipelineVK::append_accesses(
-    Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
+void RTRunComputePipelineVK::append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
     desc_bindings->append_accesses(p_reads, p_writes);
 }
 

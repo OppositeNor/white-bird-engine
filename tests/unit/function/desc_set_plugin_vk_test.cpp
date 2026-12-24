@@ -12,10 +12,10 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 */
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/desc_set_plugin_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
 #include <cstdint>
 #include <gtest/gtest.h>

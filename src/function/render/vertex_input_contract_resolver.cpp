@@ -16,6 +16,7 @@
 #include "function/render/rend_resource_unit.hh"
 #include "function/render/shader_metadata.hh"
 #include "function/render/shader_metadata_query.hh"
+#include "function/render/shader_role.hh"
 #include "function/render/shader_role_field_resolver.hh"
 #include "function/render/vertex_attribute_format_info.hh"
 #include "function/render/vertex_input_contract.hh"
@@ -212,7 +213,8 @@ static std::vector<VertexLayoutView> make_validated_vertex_layout_views(std::spa
     return vertex_layouts;
 }
 
-VertexInputRequirement VertexInputContractResolver::resolve_requirement(const ShaderMetadata& p_metadata, std::string_view p_entry_name) const {
+VertexInputRequirement VertexInputContractResolver::resolve_requirement(
+    const ShaderMetadata& p_metadata, std::string_view p_entry_name) const {
     const ShaderMetadataEntryPoint& entry_point = ShaderMetadataQuery().resolve_entry_point(p_metadata, "vertex", p_entry_name);
     ShaderRoleFieldResolver role_resolver;
     VertexInputRequirement result;
@@ -242,7 +244,8 @@ VertexInputRequirement VertexInputContractResolver::resolve_requirement(const Sh
                 }
             }
             const RUVertexAttributeFormat format = reflect_vertex_format(field.metadata->type, field.metadata->name);
-            result.attributes.push_back(VertexInputRequirement::Attribute{.role = std::move(field.role), .format = format, .location = location});
+            result.attributes.push_back(
+                VertexInputRequirement::Attribute{.role = std::move(field.role), .format = format, .location = location});
         }
     }
     return result;

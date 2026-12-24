@@ -46,8 +46,8 @@ public:
      * @throws std::runtime_error When the table has no variant of the name.
      */
     template <typename TVariant, typename TGetName>
-    const TVariant& find(std::span<const TVariant> p_variants, size_t p_default_index, std::string_view p_name,
-        TGetName p_get_name, std::string_view p_context) const {
+    const TVariant& find(
+        std::span<const TVariant> p_variants, size_t p_default_index, std::string_view p_name, TGetName p_get_name, std::string_view p_context) const {
         if (p_name.empty()) {
             return p_variants[p_default_index];
         }

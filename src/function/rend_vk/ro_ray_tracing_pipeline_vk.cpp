@@ -13,20 +13,23 @@
    limitations under the License.
 */
 #include "function/rend_vk/ro_ray_tracing_pipeline_vk.hh"
-#include "function/render/global_rend_cache.hh"
-#include <format>
-#include "function/rend_vk/debug_utils_vk.hh"
+#include "core/alloc/i_alloc.hh"
 #include "function/function_utils.hh"
+#include "function/rend_vk/debug_utils_vk.hh"
 #include "function/rend_vk/i_ro_ray_tracing_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/global_rend_cache.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <cstddef>
+#include <format>
 #include <limits>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 #include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
@@ -116,8 +119,7 @@ void RORayTracingPipelineVK::create_sbt() {
 void RORayTracingPipelineVK::apply_debug_name(std::string_view p_name) {
     set_debug_object_name_vk(rend_data, VK_OBJECT_TYPE_PIPELINE, pipeline, p_name);
     if (shader_binding_table_buffer != MEM_NULL && rend_data->rend_cache != nullptr) {
-        rend_data->rend_cache->insert(
-            std::format("{}.shader_binding_table", p_name), shader_binding_table_buffer);
+        rend_data->rend_cache->insert(std::format("{}.shader_binding_table", p_name), shader_binding_table_buffer);
     }
 }
 

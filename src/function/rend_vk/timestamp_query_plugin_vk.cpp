@@ -15,13 +15,13 @@
 #include "function/rend_vk/timestamp_query_plugin_vk.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/logging/log.hh"
-#include "function/render/i_rend_task.hh"
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
+#include "function/render/i_rend_task.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/enum_reflection.gen.hh"
 #include "platform/file_system/file_system.hh"
 #include "platform/file_system/path.hh"
@@ -91,9 +91,8 @@ double TimestampQueryPluginVK::DurationStatistics::get_standard_deviation() cons
 
 TimestampQueryPluginVK::TimestampQueryPluginVK(const RendContextVK* p_rend_data)
     : rend_data(p_rend_data), report_path(FileSystem::get_executable_dir() / DEFAULT_REPORT_FILE_NAME),
-      frame_queries(p_rend_data->alloc), query_results(p_rend_data->alloc),
-      task_statistics(p_rend_data->alloc), graph_keys(p_rend_data->alloc),
-      queue_frame_statistics(QUEUE_FAMILY_COUNT, p_rend_data->alloc) {
+      frame_queries(p_rend_data->alloc), query_results(p_rend_data->alloc), task_statistics(p_rend_data->alloc),
+      graph_keys(p_rend_data->alloc), queue_frame_statistics(QUEUE_FAMILY_COUNT, p_rend_data->alloc) {
     singleton = this;
 }
 
@@ -173,8 +172,7 @@ void TimestampQueryPluginVK::on_after_device_created(
 void TimestampQueryPluginVK::update_rend_context(RendContextVK* /*p_rend_data*/, VkPhysicalDevice /*p_physical_device*/) {
 }
 
-void TimestampQueryPluginVK::configure_desc_heaps(
-    const RendContextVK* /*p_rend_data*/, std::span<DescHeapConfigVK> /*p_configs*/) {
+void TimestampQueryPluginVK::configure_desc_heaps(const RendContextVK* /*p_rend_data*/, std::span<DescHeapConfigVK> /*p_configs*/) {
 }
 
 void TimestampQueryPluginVK::create_desc_arenas(RendContextVK* /*p_rend_data*/) {
@@ -203,7 +201,10 @@ void TimestampQueryPluginVK::on_before_task_recorded(
             std::format("Failed to record GPU timestamps: a frame records more than {} render-graph tasks.", MAX_TASKS_PER_FRAME));
     }
     const auto first_query = static_cast<uint32_t>(frame.tasks.size() * 2);
-    frame.tasks.push_back({.graph_key = std::string(get_graph_key(p_graph)), .task_id = p_task_id, .name = std::string(p_graph.task_name(p_task_id)), .queue_family = p_queue_family});
+    frame.tasks.push_back({.graph_key = std::string(get_graph_key(p_graph)),
+        .task_id = p_task_id,
+        .name = std::string(p_graph.task_name(p_task_id)),
+        .queue_family = p_queue_family});
     frame.task_open = true;
     // The reset and both writes are query commands on the same queue, so they execute in submission order.
     vkCmdResetQueryPool(p_command_buffer, frame.query_pool, first_query, 2);

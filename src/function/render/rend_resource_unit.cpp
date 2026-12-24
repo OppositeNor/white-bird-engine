@@ -16,9 +16,8 @@
 #include "function/render/shader_variant_resolver.hh"
 #include "function/render/vertex_attribute_format_info.hh"
 #include "glm/common.hpp"
-#include "glm/gtc/packing.hpp"
+#include "glm/ext/matrix_float4x4.hpp"
 #include "glm/ext/vector_float2.hpp"
-#include "glm/gtc/type_ptr.hpp"
 #include "glm/ext/vector_float3.hpp"
 #include "glm/ext/vector_float4.hpp"
 #include "glm/ext/vector_int2.hpp"
@@ -27,14 +26,16 @@
 #include "glm/ext/vector_uint2.hpp"
 #include "glm/ext/vector_uint3.hpp"
 #include "glm/ext/vector_uint4.hpp"
+#include "glm/gtc/packing.hpp"
+#include "glm/gtc/type_ptr.hpp"
 #include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <ktx.h>
 #include <format>
+#include <ktx.h>
 #include <limits>
 #include <optional>
 #include <span>
@@ -65,14 +66,18 @@ void expand_submesh_instance_bounds(const RUSubmeshInstance3D& p_instances, glm:
         if (submesh.first_instance > p_instances.instance_count ||
             submesh.instance_count > p_instances.instance_count - submesh.first_instance) {
             throw std::runtime_error(std::format("Failed to compute mesh bounds: submesh {} draws instances [{}, {}), but the category has {}.",
-                submesh_index, submesh.first_instance, submesh.first_instance + submesh.instance_count, p_instances.instance_count));
+                submesh_index,
+                submesh.first_instance,
+                submesh.first_instance + submesh.instance_count,
+                p_instances.instance_count));
         }
         const glm::vec3 half_extent = glm::vec3(submesh.aabb.width, submesh.aabb.height, submesh.aabb.depth) * 0.5F;
         for (size_t instance_index = submesh.first_instance; instance_index < submesh.first_instance + submesh.instance_count;
             ++instance_index) {
             const glm::mat4& transform = p_instances.instances.get()[instance_index].global_transform;
             for (uint32_t corner = 0; corner < 8; ++corner) {
-                const glm::vec3 sign((corner & 4U) != 0 ? 1.0F : -1.0F, (corner & 2U) != 0 ? 1.0F : -1.0F, (corner & 1U) != 0 ? 1.0F : -1.0F);
+                const glm::vec3 sign(
+                    (corner & 4U) != 0 ? 1.0F : -1.0F, (corner & 2U) != 0 ? 1.0F : -1.0F, (corner & 1U) != 0 ? 1.0F : -1.0F);
                 const glm::vec3 position = glm::vec3(transform * glm::vec4(submesh.aabb.center + sign * half_extent, 1.0F));
                 p_minimum = glm::min(p_minimum, position);
                 p_maximum = glm::max(p_maximum, position);
@@ -186,8 +191,7 @@ const ktxTexture2& get_sdf_texture(const RUSDF& p_sdf) {
         throw std::runtime_error("Failed to access SDF texture: the texture is not loaded.");
     }
     if (texture->numDimensions != 3) {
-        throw std::runtime_error(
-            std::format("Failed to access SDF texture: it has {} dimensions, not 3.", texture->numDimensions));
+        throw std::runtime_error(std::format("Failed to access SDF texture: it has {} dimensions, not 3.", texture->numDimensions));
     }
     if (texture->vkFormat != KTX_VK_FORMAT_R16_SFLOAT) {
         throw std::runtime_error(
@@ -221,7 +225,6 @@ bool RUShaderRole::matches(std::string_view p_name) const {
     const std::string_view retained_name = get_name();
     return hash == dynam_hash(p_name) && retained_name == p_name;
 }
-
 
 void RUVertexView::swap_vertices(size_t p_first, size_t p_second) {
     validate_vertex_storage(*this);
@@ -328,8 +331,8 @@ size_t RUSubmesh3D::get_vertex_binding_index(std::string_view p_role) const {
                 continue;
             }
             if (result.has_value()) {
-                throw std::runtime_error(
-                    std::format("Failed to access vertex attribute: role '{}' is declared by more than one vertex binding.", p_role));
+                throw std::runtime_error(std::format(
+                    "Failed to access vertex attribute: role '{}' is declared by more than one vertex binding.", p_role));
             }
             result = binding_index;
         }
@@ -449,7 +452,10 @@ std::span<const RUShaderVariant> RUShader::get_variants() const {
 }
 
 const RUShaderVariant& RUShader::get_variant(std::string_view p_name) const {
-    return ShaderVariantResolver().find(get_variants(), default_variant_index, p_name,
+    return ShaderVariantResolver().find(
+        get_variants(),
+        default_variant_index,
+        p_name,
         [](const RUShaderVariant& p_variant) {
             return std::string_view(p_variant.name.get());
         },

@@ -21,10 +21,10 @@
 #include "core/reflection/reflection_defs.hh"
 #include "function/rend_vk/device_memory_vk.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
-#include "function/render/ro_image.hh"
 #include "function/rend_vk/ktx_vulkan_adapter.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/ro_image.hh"
 #include "glm/ext/vector_uint2.hpp"
 #include "glm/ext/vector_uint3.hpp"
 #include "utils/utils.hh"
@@ -33,9 +33,9 @@
 #include <future>
 #include <set>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
-#include <string_view>
 #include <vulkan/vulkan_core.h>
 namespace WhiteBirdEngine {
 
@@ -265,10 +265,8 @@ public:
      * @throws std::runtime_error If this image is not owned by a Ref, the format is unavailable,
      * the subresource range is invalid, or view creation fails.
      */
-    Ref<ROImageViewVK> get_image_view_ref(VkImageViewType p_view_type,
-        VkFormat p_format,
-        VkImageSubresourceRange p_subresource_range,
-        VkComponentMapping p_components) const;
+    Ref<ROImageViewVK> get_image_view_ref(
+        VkImageViewType p_view_type, VkFormat p_format, VkImageSubresourceRange p_subresource_range, VkComponentMapping p_components) const;
 
     /**
      * @brief Compatibility name for ImageDescVK.
@@ -447,6 +445,7 @@ public:
      * @throws std::runtime_error If the object was not created with make_ref() or p_resource_id is empty.
      */
     virtual void bind(RendGraphDescVK& p_graph, std::string_view p_resource_id) const override;
+
 protected:
     virtual void apply_debug_name(std::string_view p_name) override;
 

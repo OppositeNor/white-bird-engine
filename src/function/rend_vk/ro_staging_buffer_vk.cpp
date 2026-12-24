@@ -14,10 +14,13 @@
 */
 #include "function/rend_vk/ro_staging_buffer_vk.hh"
 #include "core/core_utils.hh"
-#include "function/render/i_rend_object.hh"
+#include "core/memory/reference_strong.hh"
+#include "core/memory/unique.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/vma_vk.hh"
+#include "function/render/i_rend_object.hh"
 #include "generated/type_uuid.gen.hh"
+#include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <cstddef>
 #include <cstdint>
@@ -82,7 +85,7 @@ ROStagingBufferVK::ROStagingBufferVK(const RendContextVK* p_rend_data, const Bui
 ROStagingBufferVK::~ROStagingBufferVK() {
     // Deallocate resource after frames in flight.
     rend_data->register_delayed_call(
-        [rend_data = rend_data, buffer = buffer, allocation = allocation]() {
+        [rend_data = rend_data, buffer = buffer, allocation = allocation] {
             vmaDestroyBuffer(rend_data->vma_allocator, buffer, allocation);
         },
         rend_data->frames_in_flight);
@@ -117,7 +120,7 @@ ROStagingBufferVK::Allocation ROStagingBufferVK::allocate_region(size_t p_size) 
             header->is_allocated = true;
             // Free after frames_in_flight
             rend_data->register_delayed_call(
-                [header]() {
+                [header] {
                     header->is_allocated = false;
                 },
                 rend_data->frames_in_flight);

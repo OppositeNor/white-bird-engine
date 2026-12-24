@@ -14,16 +14,20 @@
 */
 #include "function/rend_vk/ro_sampler_vk.hh"
 #include "core/core_utils.hh"
+#include "core/memory/reference_strong.hh"
+#include "core/memory/unique.hh"
 #include "function/rend_vk/debug_utils_vk.hh"
-#include <string_view>
-#include "function/render/debug_data.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_desc_vk.hh"
+#include "function/render/debug_data.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/utils.hh"
 #include <cstdint>
 #include <stdexcept>
+#include <string_view>
 #include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
@@ -196,7 +200,8 @@ VkSampler SamplerDescVK::create_vk_object(const RendContextVK* p_rend_data) cons
     return result;
 }
 
-ROSamplerVK::ROSamplerVK(const RendContextVK* p_rend_data, const Builder& p_builder) : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {
+ROSamplerVK::ROSamplerVK(const RendContextVK* p_rend_data, const Builder& p_builder)
+    : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {
     create_info = VkSamplerCreateInfo{.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = p_builder.mag_filter,
         .minFilter = p_builder.min_filter,
@@ -213,13 +218,13 @@ ROSamplerVK::ROSamplerVK(const RendContextVK* p_rend_data, const Builder& p_buil
         .maxLod = p_builder.max_lod,
         .borderColor = p_builder.border_color,
         .unnormalizedCoordinates = p_builder.unnormalized_coordinates};
-    if (p_builder.sampler_index.has_value()) {
-        if (rend_data->desc_heap_alloc == nullptr ||
+    if ((p_builder.sampler_index.has_value()) &&
+        (rend_data->desc_heap_alloc == nullptr ||
             !rend_data->desc_heap_alloc->owns_desc(
-                rend_data->sampler_desc_arena.heap_id, rend_data->sampler_desc_arena.arena_id, *p_builder.sampler_index)) {
-            throw std::runtime_error("Failed to adopt sampler descriptor index: the index is not allocated by the sampler arena.");
-        }
+                rend_data->sampler_desc_arena.heap_id, rend_data->sampler_desc_arena.arena_id, *p_builder.sampler_index))) {
+        throw std::runtime_error("Failed to adopt sampler descriptor index: the index is not allocated by the sampler arena.");
     }
+
     sampler = p_builder.create_vk_object(p_rend_data);
     if (p_builder.sampler_index.has_value()) {
         sampler_index = p_builder.sampler_index;
@@ -230,7 +235,7 @@ ROSamplerVK::ROSamplerVK(const RendContextVK* p_rend_data, const Builder& p_buil
 
 ROSamplerVK::~ROSamplerVK() {
     rend_data->register_delayed_call(
-        [rend_data = rend_data, sampler = sampler, sampler_index = sampler_index]() {
+        [rend_data = rend_data, sampler = sampler, sampler_index = sampler_index] {
             if (sampler_index.has_value()) {
                 const DescArenaLocationVK arena = rend_data->sampler_desc_arena;
                 rend_data->desc_heap_alloc->deallocate_desc(arena.heap_id, arena.arena_id, *sampler_index);

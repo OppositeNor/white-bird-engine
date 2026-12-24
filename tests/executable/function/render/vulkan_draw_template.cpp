@@ -25,7 +25,6 @@ class ApplicationVulkanTemplate final : public WBE::ApplicationGame {
 public:
     ApplicationVulkanTemplate()
         : WBE::ApplicationGame({}, WBE::make_ref<WBE::InputManagerMocked>(WBE::global_alloc(), WBE::global_alloc())) {
-
     }
 
     virtual void rend_update(double p_delta) override {

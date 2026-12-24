@@ -15,6 +15,7 @@
 #include "core/alloc/heap_alloc_atomic_size_classified.hh"
 #include "core/alloc/heap_alloc_atomic_arena_aligned_pool_impl_list.hh"
 #include "core/alloc/i_alloc.hh"
+#include "utils/defs.hh"
 #include <cstddef>
 #include <format>
 #include <limits>
@@ -52,10 +53,8 @@ HeapAllocAtomicSizeClassified::HeapAllocAtomicSizeClassified(std::span<const Siz
                 "Size class {} capacity {} must be divisible by its arena count {}.", i, size_class.capacity, size_class.arena_count));
         }
         if ((size_class.capacity / size_class.arena_count) % HEADER_SIZE != 0) {
-            throw std::runtime_error(std::format("Size class {} arena size {} must be a multiple of {}.",
-                i,
-                size_class.capacity / size_class.arena_count,
-                HEADER_SIZE));
+            throw std::runtime_error(std::format(
+                "Size class {} arena size {} must be a multiple of {}.", i, size_class.capacity / size_class.arena_count, HEADER_SIZE));
         }
         if (size_class.capacity > std::numeric_limits<size_t>::max() - total_size) {
             throw std::runtime_error("Size-classified allocator total capacity exceeds the address space.");
@@ -212,11 +211,9 @@ HeapAllocAtomicSizeClassified::ClassAlloc& HeapAllocAtomicSizeClassified::get_cl
     return *std::launder(reinterpret_cast<ClassAlloc*>(class_alloc_storage + p_size_class_index * sizeof(ClassAlloc)));
 }
 
-const HeapAllocAtomicSizeClassified::ClassAlloc& HeapAllocAtomicSizeClassified::get_class_alloc(
-    size_t p_size_class_index) const {
+const HeapAllocAtomicSizeClassified::ClassAlloc& HeapAllocAtomicSizeClassified::get_class_alloc(size_t p_size_class_index) const {
     WBE_DEBUG_ASSERT(p_size_class_index < size_class_count);
-    return *std::launder(
-        reinterpret_cast<const ClassAlloc*>(class_alloc_storage + p_size_class_index * sizeof(ClassAlloc)));
+    return *std::launder(reinterpret_cast<const ClassAlloc*>(class_alloc_storage + p_size_class_index * sizeof(ClassAlloc)));
 }
 
 size_t HeapAllocAtomicSizeClassified::get_owning_size_class_index(MemID p_mem_id) const {

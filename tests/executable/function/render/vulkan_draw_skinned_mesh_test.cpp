@@ -22,18 +22,18 @@
 #include "function/function_utils.hh"
 #include "function/input_manager/i_input_manager.hh"
 #include "function/input_manager/key_codes.hh"
-#include "function/render/i_renderer.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/i_rend_graph_bindings_vk.hh"
-#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_bindings_function_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_desc_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
+#include "function/rend_vk/rend_recipe_context_vk.hh"
 #include "function/rend_vk/rend_targets_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/i_renderer.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "glm/common.hpp"
 #include "glm/detail/qualifier.hpp"
 #include "glm/ext/matrix_clip_space.hpp"
@@ -301,8 +301,7 @@ public:
                     imgui_task_desc.task_id = RT_DRAW_SKINNED_MESH_IMGUI;
                     imgui_task_desc.debug_name = "imgui_overlay";
                     imgui_task_desc.alias(WBE::RendTargetsVK::color_id(0), WBE::REND_RES_SWAP_CHAIN);
-                    imgui_task_desc.factory = [this, rend_alloc, rend_context = &p_rend_context](
-                                                  const WBE::RendGraphContextVK& /*p_context*/) {
+                    imgui_task_desc.factory = [this, rend_alloc, rend_context = &p_rend_context](const WBE::RendGraphContextVK& /*p_context*/) {
                         return WBE::make_unique<WBE::RTImGuiVK>(rend_alloc, rend_context, imgui_overlay.get());
                     };
                     result.imports.add_task(std::move(imgui_task_desc));

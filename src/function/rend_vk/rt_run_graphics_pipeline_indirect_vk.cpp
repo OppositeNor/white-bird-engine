@@ -17,20 +17,21 @@
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
 #include "function/rend_vk/rend_targets_vk.hh"
 #include "function/rend_vk/rend_task_create_utils_vk.hh"
-#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_graphics_pipeline_vk.hh"
 #include "function/rend_vk/rt_params_clear_value_vk.hh"
 #include "function/rend_vk/rt_params_run_graphics_pipeline_indirect_vk.hh"
 #include "function/rend_vk/vertex_input_description_vk.hh"
 #include "function/rend_vk/vulkan_enums_vk.hh"
+#include "function/render/rend_defs.hh"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -45,8 +46,10 @@
 
 namespace WhiteBirdEngine {
 
-Unique<IRendTaskVK> RTRunGraphicsPipelineIndirectVK::create(
-    const RendContextVK* p_rend_data, IRendGraph* p_rend_graph, const RTParamsRunGraphicsPipelineIndirectVK& p_params, const RendGraphContextVK& p_context) {
+Unique<IRendTaskVK> RTRunGraphicsPipelineIndirectVK::create(const RendContextVK* p_rend_data,
+    IRendGraph* p_rend_graph,
+    const RTParamsRunGraphicsPipelineIndirectVK& p_params,
+    const RendGraphContextVK& p_context) {
     if (p_rend_data == nullptr || p_rend_data->alloc == nullptr) {
         throw std::runtime_error("RTRunGraphicsPipelineIndirectVK: render data is unavailable.");
     }
@@ -69,8 +72,7 @@ Unique<IRendTaskVK> RTRunGraphicsPipelineIndirectVK::create(
 }
 
 RTRunGraphicsPipelineIndirectVK::Builder::Builder(RendAlloc* p_alloc)
-    : alloc(p_alloc), clear_values(p_alloc), vertex_buffer_ids(p_alloc), indirect_buffer_ids(p_alloc),
-      pipeline_batches(p_alloc) {
+    : alloc(p_alloc), clear_values(p_alloc), vertex_buffer_ids(p_alloc), indirect_buffer_ids(p_alloc), pipeline_batches(p_alloc) {
     if (alloc == nullptr) {
         throw std::runtime_error("RTRunGraphicsPipelineIndirectVK::Builder: allocator is null.");
     }
@@ -218,8 +220,8 @@ void RTRunGraphicsPipelineIndirectVK::init_desc_bindings() {
         if (!rend_targets.matches(*batch.graphics_pipeline)) {
             throw std::runtime_error("RTRunGraphicsPipelineIndirectVK: pipeline batches do not share one attachment layout.");
         }
-        desc_bindings.push_back(make_unique<PipelineDescBindingsVK>(
-            rend_data->alloc, rend_data, batch.graphics_pipeline->get_desc_layout()));
+        desc_bindings.push_back(
+            make_unique<PipelineDescBindingsVK>(rend_data->alloc, rend_data, batch.graphics_pipeline->get_desc_layout()));
     }
 }
 

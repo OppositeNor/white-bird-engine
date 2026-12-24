@@ -14,11 +14,11 @@
 */
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_run_compute_pipelines_sequential_vk.hh"
 #include "function/rend_vk/rt_run_graphics_pipeline_indirect_vk.hh"
 #include "function/rend_vk/rt_run_graphics_pipelines_sequential_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
 #include <gtest/gtest.h>
 #include <stdexcept>

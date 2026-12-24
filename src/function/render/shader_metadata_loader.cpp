@@ -19,6 +19,7 @@
 #include "resource/resource_unit/resource_unit.hh"
 #include "resource/resource_utils.hh"
 #include <stdexcept>
+#include <string_view>
 
 namespace WhiteBirdEngine {
 

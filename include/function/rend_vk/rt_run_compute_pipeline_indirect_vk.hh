@@ -19,14 +19,14 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/pipeline_desc_bindings_vk.hh"
-#include "function/rend_vk/rend_graph_context_vk.hh"
-#include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/ro_compute_pipeline_vk.hh"
 #include "function/rend_vk/rt_params_run_compute_pipeline_indirect_vk.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include <string>
 #include <string_view>
 #include <vulkan/vulkan_core.h>
@@ -90,8 +90,10 @@ struct WBE_META(WBE_REND_TASK(compute_indirect), WBE_SERIALIZATION_ALIASES(run_c
      * under p_params.pipeline. The constructor's own validation also applies.
      */
     WBE_META(WBE_REFLECT)
-    static Unique<IRendTaskVK> create(
-        const RendContextVK* p_rend_data, IRendGraph* p_rend_graph, const RTParamsRunComputePipelineIndirectVK& p_params, const RendGraphContextVK& p_context);
+    static Unique<IRendTaskVK> create(const RendContextVK* p_rend_data,
+        IRendGraph* p_rend_graph,
+        const RTParamsRunComputePipelineIndirectVK& p_params,
+        const RendGraphContextVK& p_context);
 
     virtual QueueFamilyVK queue_family() const override {
         return queue_family_id;

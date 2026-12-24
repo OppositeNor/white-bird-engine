@@ -39,8 +39,7 @@
 namespace WhiteBirdEngine {
 
 template <>
-struct AllocTrait<class HeapAllocAtomicSharedMutexAlignedPoolImplicitList> final
-    : public AllocTrait<HeapAllocAligned> {
+struct AllocTrait<class HeapAllocAtomicSharedMutexAlignedPoolImplicitList> final : public AllocTrait<HeapAllocAligned> {
     WBE_TRAIT(AllocTrait<HeapAllocAtomicSharedMutexAlignedPoolImplicitList>);
     static constexpr bool IS_POOL = true;
     static constexpr bool IS_GURANTEED_CONTINUOUS = false;
@@ -62,8 +61,7 @@ private:
     using Header = uint64_t;
 
 public:
-    HeapAllocAtomicSharedMutexAlignedPoolImplicitList()
-        : HeapAllocAtomicSharedMutexAlignedPoolImplicitList(WBE_KI_B(64)) {
+    HeapAllocAtomicSharedMutexAlignedPoolImplicitList() : HeapAllocAtomicSharedMutexAlignedPoolImplicitList(WBE_KI_B(64)) {
     }
     virtual ~HeapAllocAtomicSharedMutexAlignedPoolImplicitList() override;
     HeapAllocAtomicSharedMutexAlignedPoolImplicitList(const HeapAllocAtomicSharedMutexAlignedPoolImplicitList&) = delete;

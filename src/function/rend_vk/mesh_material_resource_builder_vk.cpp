@@ -46,8 +46,7 @@ std::span<const RUMaterial::TextureSlot> get_texture_slots(RefRes<RUMaterial> p_
         throw std::runtime_error(std::format("Failed to build mesh material bindings: '{}' is missing.", p_material_name));
     }
     if (p_material->texture_count > 0 && p_material->textures == nullptr) {
-        throw std::runtime_error(
-            std::format("Failed to build mesh material bindings: '{}' texture slots are missing.", p_material_name));
+        throw std::runtime_error(std::format("Failed to build mesh material bindings: '{}' texture slots are missing.", p_material_name));
     }
     return std::span<const RUMaterial::TextureSlot>(p_material->textures.get(), p_material->texture_count);
 }

@@ -13,6 +13,8 @@
    limitations under the License.
 */
 #include "function/rend_vk/mesh_draw_batch_planner_vk.hh"
+#include "core/alloc/i_alloc.hh"
+#include "core/alloc/stl_alloc.hh"
 #include "function/render/rend_defs.hh"
 #include "function/render/rend_resource_unit.hh"
 #include "resource/resource_unit/resource_unit.hh"
@@ -151,8 +153,7 @@ void validate_mesh_draw(const MeshDrawBatchPlannerVK::Draw& p_draw) {
 
 } // namespace
 
-MeshDrawBatchPlannerVK::BuildResult::BuildResult(RendAlloc* p_alloc)
-    : commands(p_alloc), batches(p_alloc) {
+MeshDrawBatchPlannerVK::BuildResult::BuildResult(RendAlloc* p_alloc) : commands(p_alloc), batches(p_alloc) {
 }
 
 MeshDrawBatchPlannerVK::BuildResult MeshDrawBatchPlannerVK::build(
@@ -208,8 +209,7 @@ MeshDrawBatchPlannerVK::BuildResult MeshDrawBatchPlannerVK::build(
                 for (const MeshDrawBindingPlacementVK& binding : group.bindings) {
                     const auto first_vertex = static_cast<int64_t>(group.minimum_first_vertex) + binding.vertex_delta;
                     batch.vertex_binaries.push_back(binding.binary);
-                    batch.vertex_buffer_offsets.push_back(
-                        binding.residue + static_cast<VkDeviceSize>(first_vertex) * binding.vertex_stride);
+                    batch.vertex_buffer_offsets.push_back(binding.residue + static_cast<VkDeviceSize>(first_vertex) * binding.vertex_stride);
                 }
                 result.batches.push_back(std::move(batch));
                 draws_in_batch = 0;
@@ -230,10 +230,8 @@ MeshDrawBatchPlannerVK::BuildResult MeshDrawBatchPlannerVK::build(
     return result;
 }
 
-MeshDrawBatchPlannerVK::BuildResult MeshDrawBatchPlannerVK::build(RendAlloc* p_alloc,
-    std::span<const RUSubmesh3D> p_submeshes,
-    std::span<const uint32_t> p_first_instances,
-    uint32_t p_max_draw_count) const {
+MeshDrawBatchPlannerVK::BuildResult MeshDrawBatchPlannerVK::build(
+    RendAlloc* p_alloc, std::span<const RUSubmesh3D> p_submeshes, std::span<const uint32_t> p_first_instances, uint32_t p_max_draw_count) const {
     if (p_submeshes.size() != p_first_instances.size()) {
         throw std::runtime_error("Failed to plan mesh draws: first-instance and submesh counts differ.");
     }

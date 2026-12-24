@@ -71,8 +71,7 @@ InputManagerMocked::InputManagerMocked(HeapAllocGlobal* p_alloc)
     : InputManagerMocked(p_alloc, read_input_sequence_environment()) {
 }
 
-InputManagerMocked::InputManagerMocked(HeapAllocGlobal* p_alloc, std::string_view p_input_sequence)
-    : sequence(p_alloc) {
+InputManagerMocked::InputManagerMocked(HeapAllocGlobal* p_alloc, std::string_view p_input_sequence) : sequence(p_alloc) {
     if (p_input_sequence.empty()) {
         return;
     }

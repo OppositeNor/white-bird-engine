@@ -17,10 +17,10 @@
 
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/i_rend_object.hh"
-#include "function/render/rend_defs.hh"
 #include "function/render/debug_data.hh"
+#include "function/render/i_rend_object.hh"
 #include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include <cstddef>
 #include <cstdint>
 

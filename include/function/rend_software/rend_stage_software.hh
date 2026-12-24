@@ -17,10 +17,10 @@
 
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_software/rend_software_defs.hh"
 #include "function/rend_software/ro_framebuffer_software.hh"
 #include "function/rend_software/ro_image_software.hh"
+#include "function/render/rend_defs.hh"
 #include "glm/ext/vector_float3.hpp"
 #include "glm/ext/vector_uint2.hpp"
 #include <cstdint>
@@ -59,8 +59,8 @@ struct RendPerThreadScreenSpaceJobSoftware {};
 
 struct RendContextSoftware {
     RendContextSoftware(BaseRendDataSoftware* p_rend_data)
-        : base_rend_data(p_rend_data), input_buffer(p_rend_data->main_alloc),
-          vertex_in(p_rend_data->main_alloc), vertex_out(p_rend_data->main_alloc) {
+        : base_rend_data(p_rend_data), input_buffer(p_rend_data->main_alloc), vertex_in(p_rend_data->main_alloc),
+          vertex_out(p_rend_data->main_alloc) {
     }
     BaseRendDataSoftware* base_rend_data;
 
@@ -93,8 +93,7 @@ public:
             return *this;
         }
         Ref<RendStagesSoftware> build_ref(BaseRendDataSoftware* p_rend_data) const {
-            return make_ref<RendStagesSoftware>(
-                p_rend_data->main_alloc, vertex_shading_stage, rasterization_stage, fragment_shading_stage);
+            return make_ref<RendStagesSoftware>(p_rend_data->main_alloc, vertex_shading_stage, rasterization_stage, fragment_shading_stage);
         }
         RendStageType vertex_shading_stage = default_vertex_shading_stage;
         RendStageType rasterization_stage = default_rasterization_stage;

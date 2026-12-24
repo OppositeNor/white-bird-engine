@@ -20,15 +20,15 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "function/event/event_manager.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/rend_graph_context_vk.hh"
 #include "function/rend_vk/rend_graph_vk.hh"
-#include "function/render/i_rend_object_container.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/rend_vk/ro_image_vk.hh"
 #include "function/rend_vk/rt_params_cpu_in_flight_acquire_vk.hh"
+#include "function/render/i_rend_object_container.hh"
+#include "function/render/rend_defs.hh"
 #include "generated/type_uuid.gen.hh"
 #include "utils/defs.hh"
 #include <chrono>
@@ -77,8 +77,7 @@ Unique<IRendTaskVK> RTCPUInFlightAcquireVK::create(
     return make_unique<RTCPUInFlightAcquireVK>(p_rend_data->alloc, p_rend_data, p_params.image_view, p_params.event);
 }
 
-void RTCPUInFlightAcquireVK::append_accesses(
-    Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
+void RTCPUInFlightAcquireVK::append_accesses(Vector<ResAccessVK, RendAlloc>& p_reads, Vector<ResAccessVK, RendAlloc>& p_writes) const {
     static_cast<void>(p_writes);
     p_reads.push_back({.res_id = image_view_id, .usage = RendResUsageVK::TRANSFER_SRC});
 }
@@ -123,7 +122,7 @@ void RTCPUInFlightAcquireVK::record(VkCommandBuffer /*p_command_buffer*/, double
     Worker* worker = Worker::get_singleton();
     WBE_DEBUG_ASSERT(worker != nullptr);
     pending_acquisitions.push_back(worker->submit_task(
-        [acquire_future = std::move(acquire_future), acquired_image = std::move(acquired_image), event_manager = event_manager, event_id = event_id]() mutable {
+        [acquire_future = std::move(acquire_future), acquired_image = std::move(acquired_image), event_manager = event_manager, event_id = event_id] mutable {
             acquire_future.get();
             event_manager->emit(event_id, acquired_image);
         }));

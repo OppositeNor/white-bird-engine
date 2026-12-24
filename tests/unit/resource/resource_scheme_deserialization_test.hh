@@ -21,11 +21,13 @@
 #include "global/global.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include "test_global.hh"
+#include "utils/utils.hh"
 #include <exception>
 #include <gtest/gtest.h>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace WBE = WhiteBirdEngine;
 

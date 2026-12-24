@@ -12,9 +12,9 @@
    See the License for the specific language governing permissions and
    limitations under the License.
 */
-#include "function/render/shader_metadata.hh"
 #include "function/render/mesh_node_contract.hh"
 #include "function/render/mesh_node_contract_resolver.hh"
+#include "function/render/shader_metadata.hh"
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <stdexcept>
