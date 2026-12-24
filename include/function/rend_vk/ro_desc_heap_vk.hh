@@ -17,10 +17,9 @@
 
 #include "core/memory/reference_strong.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/i_rend_object.hh"
-#include "core/core_utils.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/vma_vk.hh"
+#include "function/render/i_rend_object.hh"
 #include "utils/utils.hh"
 
 #include <cstdint>
@@ -94,12 +93,8 @@ public:
     /**
      * @brief Construct a logical arena over descriptor-heap backing storage.
      */
-    RODescHeapVK(const RendContextVK* p_rend_data,
-        Ref<Backing> p_backing,
-        DescHeapTypeVK p_type,
-        uint32_t p_first_index,
-        uint32_t p_capacity,
-        VkDeviceSize p_stride);
+    RODescHeapVK(
+        const RendContextVK* p_rend_data, Ref<Backing> p_backing, DescHeapTypeVK p_type, uint32_t p_first_index, uint32_t p_capacity, VkDeviceSize p_stride);
 
     virtual TypeID get_type_uuid() const override;
 

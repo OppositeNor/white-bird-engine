@@ -17,26 +17,28 @@
 
 #include "core/alloc/i_alloc.hh"
 #include "core/alloc/stl_alloc.hh"
+#include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/rend_defs.hh"
-#include "function/rend_vk/rend_resource_list_vk.hh"
-#include "function/render/rend_resource_unit.hh"
+#include "core/reflection/reflection_defs.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/rend_vk/mesh_draw_batch_vk.hh"
+#include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_resource_list_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/rend_vk/ro_sampler_vk.hh"
-#include "core/reflection/reflection_defs.hh"
+#include "function/render/i_rend_object.hh"
 #include "function/render/material_texture_contract.hh"
 #include "function/render/mesh_node_contract.hh"
-#include "function/render/i_rend_object.hh"
-#include "core/core_utils.hh"
-#include "function/rend_vk/rend_context_vk.hh"
-#include <utility>
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
 #include "resource/resource_unit/resource_unit.hh"
+#include "utils/utils.hh"
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace WhiteBirdEngine {
@@ -82,10 +84,10 @@ enum class WBE_META(WBE_REFLECT_ENUM, WBE_REFLECT_SCRIPT) MeshPartVK : uint8_t {
  * ordered material rows and a sampled view of every material texture; the material parameter table a pipeline reads depends
  * on its material texture contract, so acquire_material_table() builds one table per distinct contract on first request.
  *
- * MeshCompilerVK::acquire() caches compiled meshes in the GlobalRendCache by mesh resource key and configuration. The object owns no pipeline or
- * render-task state. It is neither copyable nor movable and is shared through Ref. It and every contained render object are
- * rendering-thread-confined. bind() imports each present member under `<key>.<member>`, using the member names below, with
- * every material table built so far; absent optional categories are not declared.
+ * MeshCompilerVK::acquire() caches compiled meshes in the GlobalRendCache by mesh resource key and configuration. The object
+ * owns no pipeline or render-task state. It is neither copyable nor movable and is shared through Ref. It and every
+ * contained render object are rendering-thread-confined. bind() imports each present member under `<key>.<member>`, using
+ * the member names below, with every material table built so far; absent optional categories are not declared.
  */
 class WBE_META(WBE_REND_OBJECT) MeshResourcesVK final : public IRendObject, public IBindableRendResourceVK {
 public:
@@ -126,14 +128,6 @@ public:
     explicit MeshResourcesVK(const RendContextVK* p_rend_data);
 
     virtual TypeID get_type_uuid() const override;
-
-    /**
-     * @brief Register the members only these resources own as `<p_name>.<member>`, using the member names below.
-     *
-     * Vertex and index buffers are shared through the GlobalRendCache and keep the keys of their binaries. Material tables
-     * built later by acquire_material_table() are registered too.
-     */
-    virtual void apply_debug_name(std::string_view p_name) override;
 
     /**
      * @brief Return the member name of one material parameter table, `material_params.<p_index>`.
@@ -292,6 +286,15 @@ public:
      * @throws std::runtime_error If p_resource_id is empty or a required member is missing.
      */
     virtual void bind(RendGraphDescVK& p_graph, std::string_view p_resource_id) const override;
+
+protected:
+    /**
+     * @brief Register the members only these resources own as `<p_name>.<member>`, using the member names below.
+     *
+     * Vertex and index buffers are shared through the GlobalRendCache and keep the keys of their binaries. Material tables
+     * built later by acquire_material_table() are registered too.
+     */
+    virtual void apply_debug_name(std::string_view p_name) override;
 
 private:
     friend class MeshCompilerVK;

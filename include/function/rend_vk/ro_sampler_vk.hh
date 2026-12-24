@@ -15,14 +15,15 @@
 #ifndef WBE_FILE_RO_SAMPLER_VK_HH
 #define WBE_FILE_RO_SAMPLER_VK_HH
 
+#include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/debug_data.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
-#include "function/render/i_rend_object.hh"
-#include "core/core_utils.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/render/debug_data.hh"
+#include "function/render/i_rend_object.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/utils.hh"
 #include <cstdint>
 #include <optional>
@@ -235,8 +236,6 @@ public:
 
     virtual TypeID get_type_uuid() const override;
 
-    virtual void apply_debug_name(std::string_view p_name) override;
-
     /**
      * @brief Constructor.
      *
@@ -259,12 +258,14 @@ public:
      */
     uint32_t get_sampler_index() const;
 
-
     /**
      * @brief Import this object under p_resource_id.
      * @throws std::runtime_error If the object was not created with make_ref() or p_resource_id is empty.
      */
     virtual void bind(RendGraphDescVK& p_graph, std::string_view p_resource_id) const override;
+
+protected:
+    virtual void apply_debug_name(std::string_view p_name) override;
 
 private:
     const RendContextVK* rend_data = nullptr;

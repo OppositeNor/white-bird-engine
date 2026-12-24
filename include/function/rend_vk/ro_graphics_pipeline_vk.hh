@@ -19,12 +19,12 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/material_texture_contract.hh"
-#include "function/render/mesh_node_contract.hh"
-#include "function/render/vertex_input_requirement.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_pipeline_vk.hh"
 #include "function/rend_vk/ro_shader_vk.hh"
+#include "function/render/material_texture_contract.hh"
+#include "function/render/mesh_node_contract.hh"
+#include "function/render/vertex_input_requirement.hh"
 #include "utils/utils.hh"
 #include <cstdint>
 #include <optional>
@@ -81,9 +81,8 @@ public:
              * @param p_variant Name of the shader's variant; empty selects the default variant.
              * @return *this
              */
-            ShaderConfig& set_vertex_shader(Ref<ROShaderVK> p_shader,
-                std::string_view p_entry_function = "main",
-                std::string_view p_variant = {}) {
+            ShaderConfig& set_vertex_shader(
+                Ref<ROShaderVK> p_shader, std::string_view p_entry_function = "main", std::string_view p_variant = {}) {
                 vertex_shader = {.entry_function = std::string(p_entry_function), .shader = p_shader, .variant = std::string(p_variant)};
                 return *this;
             }
@@ -96,9 +95,8 @@ public:
              * @param p_variant Name of the shader's variant; empty selects the default variant.
              * @return *this
              */
-            ShaderConfig& set_fragment_shader(Ref<ROShaderVK> p_shader,
-                std::string_view p_entry_function = "main",
-                std::string_view p_variant = {}) {
+            ShaderConfig& set_fragment_shader(
+                Ref<ROShaderVK> p_shader, std::string_view p_entry_function = "main", std::string_view p_variant = {}) {
                 fragment_shader = {.entry_function = std::string(p_entry_function), .shader = p_shader, .variant = std::string(p_variant)};
                 return *this;
             }
@@ -111,9 +109,8 @@ public:
              * @param p_variant Name of the shader's variant; empty selects the default variant.
              * @return *this
              */
-            ShaderConfig& set_geometry_shader(Ref<ROShaderVK> p_shader,
-                std::string_view p_entry_function = "main",
-                std::string_view p_variant = {}) {
+            ShaderConfig& set_geometry_shader(
+                Ref<ROShaderVK> p_shader, std::string_view p_entry_function = "main", std::string_view p_variant = {}) {
                 geometry_shader = {.entry_function = std::string(p_entry_function), .shader = p_shader, .variant = std::string(p_variant)};
                 return *this;
             }
@@ -700,6 +697,12 @@ public:
         AttachmentConfig attachment_config{};
         // Indicate which subpass this graphics pipeline uses.
         uint32_t subpass_index = 0;
+        // Vertex input the shader entry consumes, resolved from shader reflection.
+        VertexInputRequirement vertex_input_requirement;
+        // Material texture contract the shaders declare, resolved from shader reflection.
+        std::optional<MaterialTextureContract> material_texture_contract;
+        // Mesh node byte layout declared by the vertex shader's `mesh` parameter block, resolved from shader reflection.
+        std::optional<MeshNodeContract> mesh_node_contract;
     };
 
     /**
@@ -745,45 +748,42 @@ public:
     /**
      * @brief Get the vertex input the pipeline's vertex entry consumes.
      *
-     * Set by GraphicsPipelineCompilerVK from the vertex shader's reflection; empty for a vertex-less entry and for a pipeline
-     * built without the compiler. Match it against a submesh's vertex bindings with build_vertex_input_description_vk() to draw
-     * the submesh; the pipeline uses dynamic vertex input state, so one pipeline draws any matching layout.
+     * Populated from the vertex shader's reflection by GraphicsPipelineCompilerVK; empty for a vertex-less entry and for a
+     * pipeline built without the compiler. Match it against a submesh's vertex bindings with
+     * build_vertex_input_description_vk() to draw the submesh; the pipeline uses dynamic vertex input state, so one pipeline
+     * draws any matching layout.
      */
     const VertexInputRequirement& get_vertex_input_requirement() const {
-        return vertex_input_requirement;
+        return config.vertex_input_requirement;
     }
 
     /**
      * @brief Get the material texture contract the pipeline's shaders declare.
      *
-     * Set by GraphicsPipelineCompilerVK; std::nullopt when the shaders declare no material tables, and for a pipeline built
-     * without the compiler. A mesh drawn with the pipeline builds its material parameter table for this contract; see
+     * Populated by GraphicsPipelineCompilerVK; std::nullopt when the shaders declare no material tables, and for a pipeline
+     * built without the compiler. A mesh drawn with the pipeline builds its material parameter table for this contract; see
      * MeshResourcesVK::acquire_material_table().
      */
     const std::optional<MaterialTextureContract>& get_material_texture_contract() const {
-        return material_texture_contract;
+        return config.material_texture_contract;
     }
 
     /**
      * @brief Get the mesh node layout the pipeline's vertex shader declares in its `mesh` parameter block.
      *
-     * Set by GraphicsPipelineCompilerVK; std::nullopt when the vertex shader declares no `mesh` parameter block, and for a
-     * pipeline built without the compiler. See MeshResourcesVK::validate_node_contract().
+     * Populated by GraphicsPipelineCompilerVK; std::nullopt when the vertex shader declares no `mesh` parameter block, and
+     * for a pipeline built without the compiler. See MeshResourcesVK::validate_node_contract().
      */
     const std::optional<MeshNodeContract>& get_mesh_node_contract() const {
-        return mesh_node_contract;
+        return config.mesh_node_contract;
     }
+
 protected:
     virtual void apply_debug_name(std::string_view p_name) override;
 
 private:
-    friend class GraphicsPipelineCompilerVK;
-
     Config config;
     ExposedFields exposed_fields;
-    VertexInputRequirement vertex_input_requirement;
-    std::optional<MaterialTextureContract> material_texture_contract;
-    std::optional<MeshNodeContract> mesh_node_contract;
 
     struct PipelineStateCreateInfo {
         VkPipelineViewportStateCreateInfo viewport_state{};
@@ -834,8 +834,6 @@ struct GraphicsPipelineDescVK {
      * @brief Graphics pipeline configuration type.
      */
     using Config = ROGraphicsPipelineVK::Config;
-    friend ROGraphicsPipelineVK;
-    friend GraphicsPipelineCompilerVK;
 
     // Graphics pipeline configuration payload.
     Config config{};

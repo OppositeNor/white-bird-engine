@@ -24,7 +24,6 @@
 #include "utils/utils.hh"
 #include <string>
 #include <string_view>
-#include <vector>
 #include <vulkan/vulkan_core.h>
 namespace WhiteBirdEngine {
 
@@ -62,10 +61,10 @@ struct ComputePipelineDescVK {
      * @param p_variant Name of the shader's variant; empty selects the default variant.
      * @return *this.
      */
-    ComputePipelineDescVK& set_shader_stage(Ref<ROShaderVK> p_shader,
-        std::string_view p_entry_function = "main",
-        std::string_view p_variant = {}) {
-        shader_stage = ShaderStage{.entry_function = std::string(p_entry_function), .shader = p_shader, .variant = std::string(p_variant)};
+    ComputePipelineDescVK& set_shader_stage(
+        Ref<ROShaderVK> p_shader, std::string_view p_entry_function = "main", std::string_view p_variant = {}) {
+        shader_stage =
+            ShaderStage{.entry_function = std::string(p_entry_function), .shader = p_shader, .variant = std::string(p_variant)};
         return *this;
     }
 
@@ -113,8 +112,6 @@ public:
 
     virtual TypeID get_type_uuid() const override;
 
-    virtual void apply_debug_name(std::string_view p_name) override;
-
     /**
      * @class ExposedFields
      * @brief Exposed fields of ROComputePipelineVK.
@@ -129,6 +126,9 @@ public:
     const ExposedFields& fields() const {
         return exposed_fields;
     }
+
+protected:
+    virtual void apply_debug_name(std::string_view p_name) override;
 
 private:
     ExposedFields exposed_fields;

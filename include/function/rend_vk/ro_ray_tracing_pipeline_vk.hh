@@ -19,18 +19,19 @@
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/rend_defs.hh"
 #include "function/rend_vk/i_ro_ray_tracing_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "function/rend_vk/ro_shader_vk.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/utils.hh"
 #include <cstddef>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
-#include <string_view>
 #include <vulkan/vulkan_core.h>
 namespace WhiteBirdEngine {
 
@@ -207,6 +208,7 @@ public:
 
     virtual TypeID get_type_uuid() const override;
 
+protected:
     /**
      * @brief Name the pipeline, and register its shader binding table buffer as `<p_name>.shader_binding_table`.
      */

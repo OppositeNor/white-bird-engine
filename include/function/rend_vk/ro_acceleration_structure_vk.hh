@@ -19,11 +19,13 @@
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
 #include "core/reflection/reflection_defs.hh"
-#include "function/render/debug_data.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/rend_vk/i_ro_ray_tracing_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
+#include "function/rend_vk/rend_vk_defs.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/render/debug_data.hh"
+#include "function/render/rend_defs.hh"
 #include "utils/utils.hh"
 #include <cstdint>
 #include <optional>
@@ -85,8 +87,7 @@ public:
          * @param p_ray_tracing_data Ray-tracing procedure table owned by the active plugin.
          * @return Reference-counted acceleration-structure object.
          */
-        Ref<ROAccelerationStructureVK> create_ref(
-            const RendContextVK* p_rend_data, const BaseRayTracingDataVK* p_ray_tracing_data) const {
+        Ref<ROAccelerationStructureVK> create_ref(const RendContextVK* p_rend_data, const BaseRayTracingDataVK* p_ray_tracing_data) const {
             return make_ref<ROAccelerationStructureVK>(p_rend_data->alloc, p_rend_data, p_ray_tracing_data, *this);
         }
 
@@ -111,8 +112,7 @@ public:
      * @param p_ray_tracing_data Ray-tracing procedure table owned by the active plugin.
      * @param p_builder Builder containing the acceleration-structure configuration.
      */
-    ROAccelerationStructureVK(
-        const RendContextVK* p_rend_data, const BaseRayTracingDataVK* p_ray_tracing_data, const Builder& p_builder);
+    ROAccelerationStructureVK(const RendContextVK* p_rend_data, const BaseRayTracingDataVK* p_ray_tracing_data, const Builder& p_builder);
     virtual ~ROAccelerationStructureVK() override;
     ROAccelerationStructureVK(const ROAccelerationStructureVK&) = delete;
     ROAccelerationStructureVK(ROAccelerationStructureVK&&) noexcept = delete;
@@ -120,11 +120,6 @@ public:
     ROAccelerationStructureVK& operator=(ROAccelerationStructureVK&&) noexcept = delete;
 
     virtual TypeID get_type_uuid() const override;
-
-    /**
-     * @brief Name the acceleration structure, and register its storage buffer as `<p_name>.storage`.
-     */
-    virtual void apply_debug_name(std::string_view p_name) override;
 
     /**
      * @brief Get the owned Vulkan acceleration-structure handle.
@@ -149,12 +144,17 @@ public:
 
     virtual DebugDataRows desc_debug_data(RendAlloc* p_alloc) const override;
 
-
     /**
      * @brief Import this object under p_resource_id.
      * @throws std::runtime_error If the object was not created with make_ref() or p_resource_id is empty.
      */
     virtual void bind(RendGraphDescVK& p_graph, std::string_view p_resource_id) const override;
+
+protected:
+    /**
+     * @brief Name the acceleration structure, and register its storage buffer as `<p_name>.storage`.
+     */
+    virtual void apply_debug_name(std::string_view p_name) override;
 
 private:
     Ref<ROBufferVK> storage_buffer;

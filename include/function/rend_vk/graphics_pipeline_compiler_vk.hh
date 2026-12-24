@@ -17,15 +17,18 @@
 
 #include "core/alloc/i_alloc.hh"
 #include "core/memory/reference_strong.hh"
-#include "function/render/global_rend_cache.hh"
-#include "function/render/rend_defs.hh"
-#include "function/render/rend_resource_unit.hh"
 #include "function/rend_vk/pipeline_compiler_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_graphics_pipeline_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
 #include "function/rend_vk/ro_image_vk.hh"
 #include "function/rend_vk/ro_shader_vk.hh"
+#include "function/render/global_rend_cache.hh"
+#include "function/render/material_texture_contract.hh"
+#include "function/render/mesh_node_contract.hh"
+#include "function/render/rend_defs.hh"
+#include "function/render/rend_resource_unit.hh"
+#include "function/render/vertex_input_requirement.hh"
 #include "resource/resource_unit/resource_unit.hh"
 #include <glm/ext/matrix_float3x3.hpp>
 #include <glm/ext/matrix_float4x4.hpp>
@@ -33,8 +36,9 @@
 #include <glm/ext/vector_float3.hpp>
 #include <glm/ext/vector_float4.hpp>
 #include <glm/glm.hpp>
-#include <string_view>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <vulkan/vulkan_core.h>
 
@@ -123,16 +127,23 @@ public:
     CompileResult compile(std::string_view p_resource_key, RefRes<RUGraphicsPipeline> p_pipeline_resource);
 
 private:
-    GraphicsPipelineCompilerVKContext context;
+    struct CompileInput {
+        std::string_view resource_key;
+        const RUGraphicsPipeline& pipeline_resource;
+        Ref<ROShaderVK> vertex_shader;
+        Ref<ROShaderVK> geometry_shader;
+        Ref<ROShaderVK> fragment_shader;
+        std::string_view vertex_entry;
+        std::string_view geometry_entry;
+        std::string_view fragment_entry;
+        VertexInputRequirement vertex_input_requirement;
+        std::optional<MaterialTextureContract> material_texture_contract;
+        std::optional<MeshNodeContract> mesh_node_contract;
+    };
 
-    Ref<ROGraphicsPipelineVK> compile_graphics_pipeline(std::string_view p_resource_key,
-        const RUGraphicsPipeline& p_pipeline_resource,
-        Ref<ROShaderVK> p_vertex_shader,
-        Ref<ROShaderVK> p_geometry_shader,
-        Ref<ROShaderVK> p_fragment_shader,
-        std::string_view p_vertex_stage_entry,
-        std::string_view p_geometry_stage_entry,
-        std::string_view p_fragment_stage_entry);
+    Ref<ROGraphicsPipelineVK> compile_graphics_pipeline(const CompileInput& p_input);
+
+    GraphicsPipelineCompilerVKContext context;
 };
 
 } // namespace WhiteBirdEngine
