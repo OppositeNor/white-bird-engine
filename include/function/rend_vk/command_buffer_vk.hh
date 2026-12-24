@@ -110,10 +110,11 @@ public:
 
     /**
      * @brief Record the batch immediately at the current position in the command stream.
-     * @param p_barrier Batch borrowed for this call. The referenced GPU resources must survive execution.
+     * @param p_barrier Batch borrowed for this call. The referenced GPU resources must survive execution and its image
+     * transitions become the images' tracked layouts.
      * @throws std::logic_error if the buffer is not recording.
      */
-    void add_barrier(const BarrierVK& p_barrier);
+    void add_barrier(BarrierVK& p_barrier);
 
     /**
      * @brief Finish the recording for one queue submission.
@@ -122,8 +123,16 @@ public:
      */
     void end_record();
 
+    /**
+     * @brief Submit this finished recording with all accumulated waits and signals.
+     * @param p_queue Queue borrowed from the renderer. It must belong to the pool's queue family.
+     * @param p_fence Optional unsignaled fence that signals when the submission completes.
+     * @throws std::logic_error if the buffer is not finished recording or has been moved.
+     * @throws std::runtime_error if Vulkan rejects the submission.
+     */
+    void submit(VkQueue p_queue, VkFence p_fence = VK_NULL_HANDLE);
+
 private:
-    friend class QueueVK;
     enum class State {
         INITIAL,
         RECORDING,

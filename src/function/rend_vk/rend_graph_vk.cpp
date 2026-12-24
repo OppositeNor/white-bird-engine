@@ -1328,57 +1328,45 @@ void RendGraphVK::record_general_transition(VkCommandBuffer p_command_buffer, st
             continue;
         }
         // The source stage chains the transition after semaphore waits at the access stages, such as swap-chain acquisition.
-        ROImageVK::MemoryBarrierBuilder()
-            .set_src_access(VK_ACCESS_2_NONE, access.scope.stage)
-            .set_dst_access(access.scope.writes, access.scope.stage)
-            .set_subresource_range(image_view->fields().subresource_range)
-            .set_new_layout(VK_IMAGE_LAYOUT_GENERAL)
-            .set_image(image)
-            .apply_barrier(p_command_buffer);
+        BarrierVK barrier(rend_data->alloc);
+        barrier.add_image(image,
+            access.scope.stage,
+            VK_ACCESS_2_NONE,
+            access.scope.stage,
+            access.scope.writes,
+            VK_IMAGE_LAYOUT_GENERAL,
+            image_view->fields().subresource_range);
+        barrier.record(p_command_buffer);
     }
 }
 
 void RendGraphVK::add_resource_barrier(BarrierVK& p_batch, size_t p_index, const VkMemoryBarrier2& p_barrier) const {
     Ref<IRendObject> resource = resolve_rend_object(*sync_resources[p_index], rend_data->current_frame_slot);
     if (auto buffer = resource.dynamic_cast_ref<ROBufferVK>(); buffer != MEM_NULL) {
-        p_batch.add_buffer(VkBufferMemoryBarrier2{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
-            .srcStageMask = p_barrier.srcStageMask,
-            .srcAccessMask = p_barrier.srcAccessMask,
-            .dstStageMask = p_barrier.dstStageMask,
-            .dstAccessMask = p_barrier.dstAccessMask,
-            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .buffer = buffer->get_buffer(),
-            .offset = 0,
-            .size = VK_WHOLE_SIZE,
-        });
+        p_batch.add_buffer(buffer,
+            p_barrier.srcStageMask,
+            p_barrier.srcAccessMask,
+            p_barrier.dstStageMask,
+            p_barrier.dstAccessMask);
         return;
     }
     auto image_view = resource.dynamic_cast_ref<ROImageViewVK>();
     if (image_view != MEM_NULL && image_view->fields().image != MEM_NULL &&
         image_view->fields().image->fields().image_layout == VK_IMAGE_LAYOUT_GENERAL) {
         // Different views may alias the same image, so the barrier covers every mip level and layer.
-        p_batch.add_image(VkImageMemoryBarrier2{
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            .srcStageMask = p_barrier.srcStageMask,
-            .srcAccessMask = p_barrier.srcAccessMask,
-            .dstStageMask = p_barrier.dstStageMask,
-            .dstAccessMask = p_barrier.dstAccessMask,
-            .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-            .image = image_view->fields().image->get_image(),
-            .subresourceRange =
-                VkImageSubresourceRange{
-                    .aspectMask = image_view->fields().subresource_range.aspectMask,
-                    .baseMipLevel = 0,
-                    .levelCount = VK_REMAINING_MIP_LEVELS,
-                    .baseArrayLayer = 0,
-                    .layerCount = VK_REMAINING_ARRAY_LAYERS,
-                },
-        });
+        p_batch.add_image(image_view->fields().image,
+            p_barrier.srcStageMask,
+            p_barrier.srcAccessMask,
+            p_barrier.dstStageMask,
+            p_barrier.dstAccessMask,
+            VK_IMAGE_LAYOUT_GENERAL,
+            VkImageSubresourceRange{
+                .aspectMask = image_view->fields().subresource_range.aspectMask,
+                .baseMipLevel = 0,
+                .levelCount = VK_REMAINING_MIP_LEVELS,
+                .baseArrayLayer = 0,
+                .layerCount = VK_REMAINING_ARRAY_LAYERS,
+            });
         return;
     }
     // Other resources, and images outside the unified layout, are covered by a global memory barrier.
@@ -1403,13 +1391,15 @@ void RendGraphVK::record_present_transition(VkCommandBuffer p_command_buffer) {
     }
 
     // For the swapchain image, apply a barrier that transfers it into VK_IMAGE_LAYOUT_PRESENT_SRC_KHR.
-    ROImageVK::MemoryBarrierBuilder()
-        .set_src_access(VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT)
-        .set_dst_access(VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_NONE)
-        .set_subresource_range(image_view->fields().subresource_range)
-        .set_new_layout(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR)
-        .set_image(image)
-        .apply_barrier(p_command_buffer);
+    BarrierVK barrier(rend_data->alloc);
+    barrier.add_image(image,
+        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_NONE,
+        VK_ACCESS_2_NONE,
+        VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+        image_view->fields().subresource_range);
+    barrier.record(p_command_buffer);
 }
 
 } // namespace WhiteBirdEngine

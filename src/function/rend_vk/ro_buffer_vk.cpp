@@ -13,6 +13,7 @@
    limitations under the License.
 */
 #include "function/rend_vk/ro_buffer_vk.hh"
+#include "function/rend_vk/barrier_vk.hh"
 #include "function/rend_vk/debug_utils_vk.hh"
 #include "core/alloc/i_alloc.hh"
 #include "core/async/worker.hh"
@@ -22,7 +23,6 @@
 #include "function/render/debug_data.hh"
 #include "function/rend_vk/desc_heap_alloc_vk.hh"
 #include "function/rend_vk/device_memory_vk.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/renderer_vk.hh"
 #include "function/rend_vk/ro_fense_vk.hh"
@@ -71,23 +71,22 @@ void validate_buffer_readback_range(size_t p_buffer_size, size_t p_source_offset
 }
 
 void record_buffer_readback(VkCommandBuffer p_command_buffer,
+    RendAlloc* p_alloc,
     VkBuffer p_source_buffer,
     size_t p_source_offset,
     Ref<ROStagingBufferVK> p_staging_buffer,
     VkDeviceSize p_staging_offset,
     size_t p_size) {
-    const VkBufferMemoryBarrier2 source_barrier =
-        ROBufferVK::MemoryBarrierBuilder()
-            .set_buffer(p_source_buffer, p_source_offset + p_size)
-            .set_src_access(VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT)
-            .set_dst_access(VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT)
-            .set_data_region(p_source_offset, p_size)
-            .build();
-    VkDependencyInfo source_dependency{};
-    source_dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    source_dependency.bufferMemoryBarrierCount = 1;
-    source_dependency.pBufferMemoryBarriers = &source_barrier;
-    vkCmdPipelineBarrier2(p_command_buffer, &source_dependency);
+    BarrierVK source_barrier(p_alloc);
+    source_barrier.add_buffer(p_source_buffer,
+        p_source_offset + p_size,
+        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        VK_ACCESS_2_MEMORY_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        VK_ACCESS_2_TRANSFER_READ_BIT,
+        p_source_offset,
+        p_size);
+    source_barrier.record(p_command_buffer);
 
     const VkBufferCopy copy_region{
         .srcOffset = p_source_offset,
@@ -96,18 +95,16 @@ void record_buffer_readback(VkCommandBuffer p_command_buffer,
     };
     vkCmdCopyBuffer(p_command_buffer, p_source_buffer, p_staging_buffer->get_buffer(), 1, &copy_region);
 
-    const VkBufferMemoryBarrier2 destination_barrier =
-        ROBufferVK::MemoryBarrierBuilder()
-            .set_buffer(p_staging_buffer->get_buffer(), p_staging_buffer->fields().buffer_size)
-            .set_src_access(VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT)
-            .set_dst_access(VK_ACCESS_2_HOST_READ_BIT, VK_PIPELINE_STAGE_2_HOST_BIT)
-            .set_data_region(p_staging_offset, p_size)
-            .build();
-    VkDependencyInfo destination_dependency{};
-    destination_dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    destination_dependency.bufferMemoryBarrierCount = 1;
-    destination_dependency.pBufferMemoryBarriers = &destination_barrier;
-    vkCmdPipelineBarrier2(p_command_buffer, &destination_dependency);
+    BarrierVK destination_barrier(p_alloc);
+    destination_barrier.add_buffer(p_staging_buffer->get_buffer(),
+        p_staging_buffer->fields().buffer_size,
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_HOST_BIT,
+        VK_ACCESS_2_HOST_READ_BIT,
+        p_staging_offset,
+        p_size);
+    destination_barrier.record(p_command_buffer);
 }
 
 BufferReadbackOperation begin_device_buffer_readback(
@@ -120,12 +117,13 @@ BufferReadbackOperation begin_device_buffer_readback(
     Ref<ROStagingBufferVK> staging_buffer =
         p_rend_data->create_staging_buffer(ROStagingBufferVK::Builder().set_size(staging_buffer_size).set_usage(VK_BUFFER_USAGE_TRANSFER_DST_BIT));
     const ROStagingBufferVK::Allocation staging_allocation = staging_buffer->allocate_region(p_size);
-    std::future<Ref<ROFenseVK>> submission_future = renderer->register_gpu_job([source_buffer = p_source_buffer,
+    std::future<Ref<ROFenseVK>> submission_future = renderer->register_gpu_job([alloc = p_rend_data->alloc,
+                                                                                   source_buffer = p_source_buffer,
                                                                                    source_offset = p_source_offset,
                                                                                    staging_buffer,
                                                                                    staging_offset = staging_allocation.offset,
                                                                                    size = p_size](VkCommandBuffer p_command_buffer) {
-        record_buffer_readback(p_command_buffer, source_buffer, source_offset, staging_buffer, staging_offset, size);
+        record_buffer_readback(p_command_buffer, alloc, source_buffer, source_offset, staging_buffer, staging_offset, size);
     });
     return BufferReadbackOperation{.submission_future = std::move(submission_future),
         .staging_buffer = std::move(staging_buffer),
@@ -596,24 +594,6 @@ void ROBufferVK::update_buffer(Ref<ROStagingBufferVK> p_buffer, void* p_data, si
         [src_buffer = p_buffer, dst_buffer = this->get_buffer(), copy_region](VkCommandBuffer p_command_buffer) {
             vkCmdCopyBuffer(p_command_buffer, src_buffer->get_buffer(), dst_buffer, 1, &copy_region);
         });
-}
-
-VkBufferMemoryBarrier2 ROBufferVK::MemoryBarrierBuilder::build() const {
-    if (buffer_handle == VK_NULL_HANDLE || buffer_size == 0) {
-        throw std::runtime_error("Failed to build buffer memory barrier: buffer and buffer size are required.");
-    }
-    VkBufferMemoryBarrier2 result{};
-    result.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2;
-    result.srcAccessMask = src_access_mask;
-    result.srcStageMask = src_stage_mask;
-    result.dstAccessMask = dst_access_mask;
-    result.dstStageMask = dst_stage_mask;
-    result.srcQueueFamilyIndex = src_queue_family_index;
-    result.dstQueueFamilyIndex = dst_queue_family_index;
-    result.buffer = buffer_handle;
-    result.offset = offset;
-    result.size = size == 0 ? buffer_size : size;
-    return result;
 }
 
 void ROBufferVK::bind(RendGraphDescVK& p_graph, std::string_view p_resource_id) const {

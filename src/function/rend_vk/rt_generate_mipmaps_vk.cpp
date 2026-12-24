@@ -14,6 +14,7 @@
 */
 #include "function/rend_vk/rt_generate_mipmaps_vk.hh"
 #include "core/alloc/i_alloc.hh"
+#include "function/rend_vk/barrier_vk.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
@@ -132,34 +133,39 @@ void RTGenerateMipmapsVK::record(VkCommandBuffer p_command_buffer, double /*p_de
     for (uint32_t mip_level = 1; mip_level < mipmap_level_count; ++mip_level) {
         if (mip_level > 1) {
             // Make a previously generated source mip visible before reading it in the next blit.
-            ROImageVK::MemoryBarrierBuilder()
-                .set_src_access(VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT)
-                .set_dst_access(VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT)
-                .set_subresource_range(VkImageSubresourceRange{
+            BarrierVK source_mip_barrier(rend_data->alloc);
+            source_mip_barrier.add_image(image,
+                VK_PIPELINE_STAGE_2_BLIT_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_BLIT_BIT,
+                VK_ACCESS_2_TRANSFER_READ_BIT,
+                VK_IMAGE_LAYOUT_GENERAL,
+                VkImageSubresourceRange{
                     .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
                     .baseMipLevel = mip_level - 1,
                     .levelCount = 1,
                     .baseArrayLayer = 0,
                     .layerCount = 1,
-                })
-                .set_new_layout(VK_IMAGE_LAYOUT_GENERAL)
-                .set_image(image)
-                .apply_barrier(p_command_buffer);
+                });
+            source_mip_barrier.record(p_command_buffer);
         }
         // Discard and transition the destination mip before completely overwriting it.
-        ROImageVK::MemoryBarrierBuilder()
-            .set_src_access(VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_NONE)
-            .set_dst_access(VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT)
-            .set_subresource_range(VkImageSubresourceRange{
+        BarrierVK destination_mip_barrier(rend_data->alloc);
+        destination_mip_barrier.add_image(image,
+            VK_PIPELINE_STAGE_2_NONE,
+            VK_ACCESS_2_NONE,
+            VK_PIPELINE_STAGE_2_BLIT_BIT,
+            VK_ACCESS_2_TRANSFER_WRITE_BIT,
+            VK_IMAGE_LAYOUT_GENERAL,
+            VkImageSubresourceRange{
                 .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
                 .baseMipLevel = mip_level,
                 .levelCount = 1,
                 .baseArrayLayer = 0,
                 .layerCount = 1,
-            })
-            .set_new_layout(VK_IMAGE_LAYOUT_GENERAL)
-            .set_image(image, true)
-            .apply_barrier(p_command_buffer);
+            },
+            true);
+        destination_mip_barrier.record(p_command_buffer);
 
         // Describe the linear blit from the source mip into the next smaller level.
         const int32_t destination_width = std::max(source_width / rate, 1);

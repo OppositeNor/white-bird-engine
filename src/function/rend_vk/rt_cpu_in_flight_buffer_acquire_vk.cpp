@@ -14,6 +14,7 @@
 */
 #include "function/rend_vk/rt_cpu_in_flight_buffer_acquire_vk.hh"
 #include "core/alloc/i_alloc.hh"
+#include "function/rend_vk/barrier_vk.hh"
 #include "core/alloc/stl_alloc.hh"
 #include "core/engine_core.hh"
 #include "core/memory/reference_strong.hh"
@@ -100,18 +101,16 @@ void RTCPUInFlightBufferAcquireVK::record(VkCommandBuffer p_command_buffer, doub
     };
     vkCmdCopyBuffer(p_command_buffer, buffer->get_buffer(), staging_buffer->get_buffer(), 1, &copy_region);
 
-    const VkBufferMemoryBarrier2 destination_barrier =
-        ROBufferVK::MemoryBarrierBuilder()
-            .set_buffer(staging_buffer->get_buffer(), staging_buffer->fields().buffer_size)
-            .set_src_access(VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT)
-            .set_dst_access(VK_ACCESS_2_HOST_READ_BIT, VK_PIPELINE_STAGE_2_HOST_BIT)
-            .set_data_region(staging_allocation.offset, buffer_size)
-            .build();
-    VkDependencyInfo destination_dependency{};
-    destination_dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    destination_dependency.bufferMemoryBarrierCount = 1;
-    destination_dependency.pBufferMemoryBarriers = &destination_barrier;
-    vkCmdPipelineBarrier2(p_command_buffer, &destination_dependency);
+    BarrierVK destination_barrier(rend_data->alloc);
+    destination_barrier.add_buffer(staging_buffer->get_buffer(),
+        staging_buffer->fields().buffer_size,
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_HOST_BIT,
+        VK_ACCESS_2_HOST_READ_BIT,
+        staging_allocation.offset,
+        buffer_size);
+    destination_barrier.record(p_command_buffer);
 
     // Each acquisition owns its memory, which its event carries, so it never waits for the ones still in flight.
     AcquiredBuffer acquired_buffer{

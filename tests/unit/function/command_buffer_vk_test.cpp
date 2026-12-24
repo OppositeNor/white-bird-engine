@@ -22,6 +22,7 @@
 #include "function/rend_vk/queue_vk.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_fense_vk.hh"
+#include "function/rend_vk/ro_image_vk.hh"
 #include "function/rend_vk/timeline_semaphore_vk.hh"
 #include "function/render/rend_defs.hh"
 #include "utils/defs.hh"
@@ -201,6 +202,40 @@ TEST_F(WBECommandBufferVKTest, AccumulatesDependenciesAndResetsForReuse) {
         }
         fence.reset();
     }
+}
+
+TEST_F(WBECommandBufferVKTest, CommitsResourceImageLayoutWhenBarrierIsRecorded) {
+    CommandBufferVK command(&alloc, pool);
+    VkImageCreateInfo create_info{
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = VK_FORMAT_R8G8B8A8_UNORM,
+        .extent = VkExtent3D{.width = 1, .height = 1, .depth = 1},
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+    };
+    VkImage handle = VK_NULL_HANDLE;
+    ASSERT_EQ(vkCreateImage(context.logic_device, &create_info, nullptr, &handle), VK_SUCCESS);
+    Ref<ROImageVK> image = make_ref<ROImageVK>(&alloc, &context, handle, VK_IMAGE_LAYOUT_UNDEFINED);
+    BarrierVK barrier(&alloc);
+    barrier.add_image(image,
+        VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+        VK_ACCESS_2_NONE,
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        VK_ACCESS_2_TRANSFER_READ_BIT,
+        VK_IMAGE_LAYOUT_GENERAL,
+        VkImageSubresourceRange{
+            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1});
+    EXPECT_EQ(image->fields().image_layout, VK_IMAGE_LAYOUT_UNDEFINED);
+    command.begin_record();
+    command.add_barrier(barrier);
+    EXPECT_EQ(image->fields().image_layout, VK_IMAGE_LAYOUT_GENERAL);
+    command.end_record();
+    image = MEM_NULL;
+    vkDestroyImage(context.logic_device, handle, nullptr);
 }
 
 } // namespace

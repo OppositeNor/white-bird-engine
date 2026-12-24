@@ -15,7 +15,6 @@
 #ifndef WBE_FILE_RO_IMAGE_VK_HH
 #define WBE_FILE_RO_IMAGE_VK_HH
 
-#include "core/alloc/i_alloc.hh"
 #include "core/core_utils.hh"
 #include "core/memory/reference_strong.hh"
 #include "core/memory/unique.hh"
@@ -23,13 +22,11 @@
 #include "function/rend_vk/device_memory_vk.hh"
 #include "function/rend_vk/i_bindable_rend_resource_vk.hh"
 #include "function/render/ro_image.hh"
-#include "function/render/i_rend_object.hh"
 #include "function/rend_vk/ktx_vulkan_adapter.hh"
 #include "function/rend_vk/rend_context_vk.hh"
 #include "function/rend_vk/ro_buffer_vk.hh"
 #include "glm/ext/vector_uint2.hpp"
 #include "glm/ext/vector_uint3.hpp"
-#include "utils/defs.hh"
 #include "utils/utils.hh"
 #include <cstddef>
 #include <cstdint>
@@ -242,7 +239,6 @@ struct ImageAliasDescVK {
  *
  */
 class WBE_META(WBE_REND_OBJECT) ROImageVK final : public ROImage, public IBindableRendResourceVK {
-    friend struct MemoryBarrierBuilder;
     friend class RendererVK;
 
 public:
@@ -350,6 +346,15 @@ public:
     }
 
     /**
+     * @brief Update the tracked layout after a barrier transition is recorded.
+     *
+     * @param p_layout Layout the image is in after the recorded transition.
+     */
+    void update_tracked_layout(VkImageLayout p_layout) {
+        exposed_fields.image_layout = p_layout;
+    }
+
+    /**
      * @brief Set the data of the image immediately. This function has to be
      * called within a scope of recording command buffer.
      *
@@ -436,185 +441,6 @@ public:
     const ExposedFields& fields() const {
         return exposed_fields;
     }
-
-    /**
-     * @class BufferMemoryBarrierBuilder
-     * @brief Builder for buffer memory barriers.
-     *
-     */
-    struct MemoryBarrierBuilder {
-        friend ROImageVK;
-        // The source access.
-        VkAccessFlags2 src_access_mask = VK_ACCESS_2_MEMORY_WRITE_BIT;
-        // The source stage.
-        VkPipelineStageFlags2 src_stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-        // The destination access.
-        VkAccessFlags2 dst_access_mask = VK_ACCESS_2_MEMORY_READ_BIT;
-        // The destination stage.
-        VkPipelineStageFlags2 dst_stage_mask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-        // The old layout of the image. You can set this to
-        // VK_IMAGE_LAYOUT_UNDEFINED if you don't care about the existing image
-        // data.
-        VkImageLayout old_layout = VK_IMAGE_LAYOUT_GENERAL;
-        // The layout this barrier transitions the image into.
-        VkImageLayout new_layout = VK_IMAGE_LAYOUT_GENERAL;
-        // The destination queue family to tranfer ownership.
-        uint32_t dst_queue_family_index = VK_QUEUE_FAMILY_IGNORED;
-        // The image to set barrier on.
-        Ref<ROImageVK> image;
-        // Raw image handle used when the render object cannot safely be retained by deferred work.
-        VkImage image_handle = VK_NULL_HANDLE;
-        VkImageSubresourceRange subresource_range{
-            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1,};
-
-        /**
-         * @brief Set the source access.
-         *
-         * @param p_src_access_mask The access bit mask.
-         * @return *this.
-         */
-        MemoryBarrierBuilder& set_src_access(VkAccessFlags2 p_src_access_mask) {
-            src_access_mask = p_src_access_mask;
-            return *this;
-        }
-
-        /**
-         * @brief Set the source access.
-         *
-         * @param p_src_access_mask The access bit mask.
-         * @param p_src_stage The source pipeline stage.
-         * @return *this.
-         */
-        MemoryBarrierBuilder& set_src_access(VkAccessFlags2 p_src_access_mask, VkPipelineStageFlags2 p_src_stage_mask) {
-            src_access_mask = p_src_access_mask;
-            src_stage_mask = p_src_stage_mask;
-            return *this;
-        }
-
-        /**
-         * @brief Set the destination access.
-         *
-         * @param p_dst_access_mask The access bit mask.
-         * @return *this.
-         */
-        MemoryBarrierBuilder& set_dst_access(VkAccessFlags2 p_dst_access_mask) {
-            dst_access_mask = p_dst_access_mask;
-            return *this;
-        }
-
-        /**
-         * @brief Set the destination access.
-         *
-         * @param p_dst_access_mask The access bit mask.
-         * @param p_dst_stage_mask The destination pipeline stage.
-         * @return *this.
-         */
-        MemoryBarrierBuilder& set_dst_access(VkAccessFlags2 p_dst_access_mask, VkPipelineStageFlags2 p_dst_stage_mask) {
-            dst_access_mask = p_dst_access_mask;
-            dst_stage_mask = p_dst_stage_mask;
-            return *this;
-        }
-
-        /**
-         * @brief Set access.
-         *
-         * @param p_src_access_mask The source access bit mask.
-         * @param p_dst_access_mask The destination access bit mask.
-         * @return
-         */
-        MemoryBarrierBuilder& set_access(VkAccessFlags2 p_src_access_mask, VkAccessFlags2 p_dst_access_mask) {
-            src_access_mask = p_src_access_mask;
-            dst_access_mask = p_dst_access_mask;
-            return *this;
-        }
-
-        /**
-         * @brief Set the image subresource range covered by this barrier.
-         *
-         * @param p_subresource_range The image subresource range.
-         * @return *this.
-         */
-        MemoryBarrierBuilder& set_subresource_range(VkImageSubresourceRange p_subresource_range) {
-            subresource_range = p_subresource_range;
-            return *this;
-        }
-
-        /**
-         * @brief Set the image subresource range from image copy layers.
-         *
-         * @param p_subresource_layers The image subresource layers.
-         * @return *this.
-         */
-        MemoryBarrierBuilder& set_subresource_range(VkImageSubresourceLayers p_subresource_layers) {
-            subresource_range = VkImageSubresourceRange{.aspectMask = p_subresource_layers.aspectMask,
-                .baseMipLevel = p_subresource_layers.mipLevel,
-                .levelCount = 1,
-                .baseArrayLayer = p_subresource_layers.baseArrayLayer,
-                .layerCount = p_subresource_layers.layerCount,};
-            return *this;
-        }
-
-        /**
-         * @brief Set the layout that the image should have after this barrier.
-         *
-         * This updates the tracked image layout when apply_barrier() records the transition.
-         *
-         * @param p_new_layout The target image layout.
-         * @return *this.
-         */
-        MemoryBarrierBuilder& set_new_layout(VkImageLayout p_new_layout) {
-            new_layout = p_new_layout;
-            return *this;
-        }
-
-        /**
-         * @brief Set the buffer to apply the barrier on.
-         *
-         * @param p_buffer The buffer to apply the barrier on.
-         * @param p_drop_old Should drop the old data. The old data of the image
-         * won't be kept if true. If false, old_layout information would be
-         * retrieved from the image.
-         * @return *this.
-         */
-        MemoryBarrierBuilder& set_image(Ref<ROImageVK> p_image, bool p_drop_old = false) {
-            image = p_image;
-            image_handle = p_image->get_image();
-            if (p_drop_old) {
-                // If the old data will be dropped, set the old layout to
-                // VK_IMAGE_LAYOUT_UNDEFINED
-                old_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-            } else {
-                old_layout = p_image->fields().image_layout;
-            }
-            return *this;
-        }
-
-        /**
-         * @brief Set a raw image handle and its current layout.
-         *
-         * This overload does not retain a render object or update its tracked layout. It is intended for deferred commands
-         * that separately guarantee the Vulkan image lifetime.
-         *
-         * @param p_image The Vulkan image handle.
-         * @param p_old_layout The image layout before this barrier.
-         * @return *this.
-         */
-        MemoryBarrierBuilder& set_image(VkImage p_image, VkImageLayout p_old_layout) {
-            WBE_DEBUG_ASSERT(p_image != VK_NULL_HANDLE);
-            image = MEM_NULL;
-            image_handle = p_image;
-            old_layout = p_old_layout;
-            return *this;
-        }
-
-        /**
-         * @brief Apply this barrier to the command buffer.
-         *
-         * @param p_command_buffer The command buffer to push to.
-         */
-        void apply_barrier(VkCommandBuffer p_command_buffer);
-    };
-
 
     /**
      * @brief Import this object under p_resource_id.

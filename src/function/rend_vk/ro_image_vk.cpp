@@ -14,6 +14,7 @@
    */
 #include "function/rend_vk/ro_image_vk.hh"
 #include "function/rend_vk/ro_image_view_vk.hh"
+#include "function/rend_vk/barrier_vk.hh"
 #include "function/rend_vk/debug_utils_vk.hh"
 #include <string_view>
 #include "core/alloc/i_alloc.hh"
@@ -190,6 +191,7 @@ ImageReadbackPlan build_image_readback_plan(const ROImageVK::ExposedFields& p_fi
 }
 
 void record_image_readback(VkCommandBuffer p_command_buffer,
+    RendAlloc* p_alloc,
     VkImage p_image,
     VkImageLayout p_original_layout,
     VkImageSubresourceRange p_subresource_range,
@@ -198,13 +200,16 @@ void record_image_readback(VkCommandBuffer p_command_buffer,
     VkDeviceSize p_buffer_size,
     const std::vector<VkBufferImageCopy>& p_copy_regions) {
     // Move the image from its tracked layout into the engine's unified general layout for transfer.
-    ROImageVK::MemoryBarrierBuilder()
-        .set_image(p_image, p_original_layout)
-        .set_src_access(VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT)
-        .set_dst_access(VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT)
-        .set_new_layout(VK_IMAGE_LAYOUT_GENERAL)
-        .set_subresource_range(p_subresource_range)
-        .apply_barrier(p_command_buffer);
+    BarrierVK move_to_general(p_alloc);
+    move_to_general.add_image(p_image,
+        p_original_layout,
+        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        VK_ACCESS_2_TRANSFER_READ_BIT,
+        VK_IMAGE_LAYOUT_GENERAL,
+        p_subresource_range);
+    move_to_general.record(p_command_buffer);
 
     // Copy every mip and array layer into its planned staging-buffer region.
     vkCmdCopyImageToBuffer(p_command_buffer,
@@ -215,27 +220,28 @@ void record_image_readback(VkCommandBuffer p_command_buffer,
         p_copy_regions.data());
 
     // Restore swapchain and other special images to the layout they had before acquisition.
-    ROImageVK::MemoryBarrierBuilder()
-        .set_image(p_image, VK_IMAGE_LAYOUT_GENERAL)
-        .set_src_access(VK_ACCESS_2_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT)
-        .set_dst_access(VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT)
-        .set_new_layout(p_original_layout)
-        .set_subresource_range(p_subresource_range)
-        .apply_barrier(p_command_buffer);
+    BarrierVK restore_layout(p_alloc);
+    restore_layout.add_image(p_image,
+        VK_IMAGE_LAYOUT_GENERAL,
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        VK_ACCESS_2_TRANSFER_READ_BIT,
+        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+        p_original_layout,
+        p_subresource_range);
+    restore_layout.record(p_command_buffer);
 
     // Make transfer writes visible to the worker's coherent host-memory read.
-    const VkBufferMemoryBarrier2 buffer_barrier =
-        ROBufferVK::MemoryBarrierBuilder()
-            .set_buffer(p_staging_buffer->get_buffer(), p_staging_buffer->fields().buffer_size)
-            .set_src_access(VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT)
-            .set_dst_access(VK_ACCESS_2_HOST_READ_BIT, VK_PIPELINE_STAGE_2_HOST_BIT)
-            .set_data_region(p_staging_offset, p_buffer_size)
-            .build();
-    VkDependencyInfo dependency_info{};
-    dependency_info.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    dependency_info.bufferMemoryBarrierCount = 1;
-    dependency_info.pBufferMemoryBarriers = &buffer_barrier;
-    vkCmdPipelineBarrier2(p_command_buffer, &dependency_info);
+    BarrierVK staging_barrier(p_alloc);
+    staging_barrier.add_buffer(p_staging_buffer->get_buffer(),
+        p_staging_buffer->fields().buffer_size,
+        VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_HOST_BIT,
+        VK_ACCESS_2_HOST_READ_BIT,
+        p_staging_offset,
+        p_buffer_size);
+    staging_barrier.record(p_command_buffer);
 }
 
 ImageReadbackOperation begin_image_readback(
@@ -264,15 +270,23 @@ ImageReadbackOperation begin_image_readback(
 
     // Register the GPU copy and receive its completion fence only after queue submission succeeds.
     std::future<Ref<ROFenseVK>> submission_future =
-        renderer->register_gpu_job([image = p_fields.image,
+        renderer->register_gpu_job([alloc = p_rend_data->alloc,
+                                       image = p_fields.image,
                                        image_layout = p_fields.image_layout,
                                        subresource_range,
                                        staging_buffer,
                                        staging_offset = staging_allocation.offset,
                                        buffer_size = p_plan.buffer_size,
                                        copy_regions = std::move(p_plan.copy_regions)](VkCommandBuffer p_command_buffer) {
-            record_image_readback(
-                p_command_buffer, image, image_layout, subresource_range, staging_buffer, staging_offset, buffer_size, copy_regions);
+            record_image_readback(p_command_buffer,
+                alloc,
+                image,
+                image_layout,
+                subresource_range,
+                staging_buffer,
+                staging_offset,
+                buffer_size,
+                copy_regions);
         });
 
     return ImageReadbackOperation{.submission_future = std::move(submission_future),
@@ -458,33 +472,6 @@ ImageDescVK& ImageDescVK::rgb_hdr() {
 ImageDescVK& ImageDescVK::rgba_hdr() {
     format = VK_FORMAT_R32G32B32A32_SFLOAT;
     return *this;
-}
-
-void ROImageVK::MemoryBarrierBuilder::apply_barrier(VkCommandBuffer p_command_buffer) {
-    VkImageMemoryBarrier2 barrier{};
-    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-    barrier.srcStageMask = src_stage_mask;
-    barrier.srcAccessMask = src_access_mask;
-    barrier.dstStageMask = dst_stage_mask;
-    barrier.dstAccessMask = dst_access_mask;
-    barrier.oldLayout = old_layout;
-    barrier.newLayout = new_layout;
-
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-
-    WBE_DEBUG_ASSERT(image_handle != VK_NULL_HANDLE);
-    barrier.image = image_handle;
-    barrier.subresourceRange = subresource_range;
-    VkDependencyInfo info{};
-    info.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-    info.imageMemoryBarrierCount = 1;
-    info.pImageMemoryBarriers = &barrier;
-    vkCmdPipelineBarrier2(p_command_buffer, &info);
-    // Keep later graph barriers aligned with the layout this command buffer will establish.
-    if (image != MEM_NULL) {
-        image->exposed_fields.image_layout = new_layout;
-    }
 }
 
 ROImageVK::ROImageVK(const RendContextVK* p_rend_data, const Builder& p_builder) : rend_data(WBE_REQUIRES_VALID(p_rend_data)) {

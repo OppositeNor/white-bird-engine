@@ -20,8 +20,10 @@
 #include "function/rend_vk/semaphore_vk.hh"
 #include "function/render/rend_defs.hh"
 #include <cstdint>
+#include <format>
 #include <stdexcept>
 #include <utility>
+#include <vulkan/vk_enum_string_helper.h>
 #include <vulkan/vulkan_core.h>
 
 namespace WhiteBirdEngine {
@@ -89,19 +91,9 @@ void CommandBufferVK::signal_semaphore(const SemaphoreVK& p_semaphore, VkPipelin
     signal_semaphore(p_semaphore.get_submit_info(p_stage, p_value));
 }
 
-void CommandBufferVK::add_barrier(const BarrierVK& p_barrier) {
+void CommandBufferVK::add_barrier(BarrierVK& p_barrier) {
     require_recording();
-    const bool has_memory = p_barrier.memory.srcStageMask != 0 || p_barrier.memory.dstStageMask != 0;
-    VkDependencyInfo dependency{
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .memoryBarrierCount = has_memory ? 1U : 0U,
-        .pMemoryBarriers = has_memory ? &p_barrier.memory : nullptr,
-        .bufferMemoryBarrierCount = static_cast<uint32_t>(p_barrier.buffers.size()),
-        .pBufferMemoryBarriers = p_barrier.buffers.data(),
-        .imageMemoryBarrierCount = static_cast<uint32_t>(p_barrier.images.size()),
-        .pImageMemoryBarriers = p_barrier.images.data(),
-    };
-    vkCmdPipelineBarrier2(command, &dependency);
+    p_barrier.record(command);
 }
 
 void CommandBufferVK::end_record() {
@@ -110,6 +102,30 @@ void CommandBufferVK::end_record() {
         throw std::runtime_error("Failed to end command buffer.");
     }
     state = State::EXECUTABLE;
+}
+
+void CommandBufferVK::submit(VkQueue p_queue, VkFence p_fence) {
+    if (command == VK_NULL_HANDLE || state != State::EXECUTABLE) {
+        throw std::logic_error("Submission requires a finished command buffer.");
+    }
+    VkCommandBufferSubmitInfo command_info{
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+        .commandBuffer = command,
+    };
+    VkSubmitInfo2 submission{
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+        .waitSemaphoreInfoCount = static_cast<uint32_t>(waits.size()),
+        .pWaitSemaphoreInfos = waits.data(),
+        .commandBufferInfoCount = 1,
+        .pCommandBufferInfos = &command_info,
+        .signalSemaphoreInfoCount = static_cast<uint32_t>(signals.size()),
+        .pSignalSemaphoreInfos = signals.data(),
+    };
+    const auto result = vkQueueSubmit2(p_queue, 1, &submission, p_fence);
+    if (result != VK_SUCCESS) {
+        throw std::runtime_error(std::format("CommandBufferVK: vkQueueSubmit2 failed: {}", string_VkResult(result)));
+    }
+    state = State::SUBMITTED;
 }
 
 } // namespace WhiteBirdEngine
