@@ -571,8 +571,7 @@ Document contracts, ownership, threading, and errors; do not restate signatures.
   declares each template's input type and `Static` native contract; `LamletRenderer` registers the Python native
   implementations and passes the prepared input as a compile input with `compile_inputs`. The template binds it with
   `[% ...]`, then uses it in prose regions. `template_data.py` supplies the shared input projections, and
-  `templates/common/reflection.lam` holds shared emitters. The generator still maps known legacy `.jinja` template
-  names to their `.lam` replacements for external projects.
+  `templates/common/reflection.lam` holds shared emitters.
 - Codegen helper functions carry a one-line Lamlet doc comment immediately above the declaration. Mirror `std` and write the
   signature as `Fn([ArgTypes], ReturnType). Description.`: use `$;{...}` before the declaration in rendered templates so the
   doc stays out of generated output, and use prose in package documents. The signatures are documentation; Lamlet still
