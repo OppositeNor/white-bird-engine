@@ -1,29 +1,37 @@
-{# Copyright 2025 OppositeNor
+$;{
+Copyright 2026 OppositeNor
 
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
 
-       http://www.apache.org/licenses/LICENSE-2.0
+    http://www.apache.org/licenses/LICENSE-2.0
 
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-#}
-// {{ _prefix }}
-{% set registry = namespace(names=[], entries=[]) %}
-{% for task in metadata.classes %}
-{% if task.attribute | select("in", rend_tasks) | list | length > 0 %}
-{% set registry.entries = registry.entries + [task] %}
-{% endif %}
-{% endfor %}
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+}
+$[Import* std]
+$[Import* reflection]
+$[Import codegen_inputs]
+$[# data [% {codegen_inputs::input_rend_task_registry}]]
+$;{Fn([String], String). Renders one generated #error directive.}
+$[# {error_line message} f"{#error "$message"
+}"]
+$;{Fn([RendTaskRegistryInput], String). Renders the generated validation errors.}
+$[# {error_block data} {++ "\n" {concat {map {.errors data} error_line}}}]
+$;{Fn([String], String). Renders one REND_TASK_TYPE_NAMES entry.}
+$[# {type_name_line name} f"{    "$name",}"]
+$;{Fn([TaskInput, String], String). Renders one REND_TASK_TYPES entry for a task type name.}
+$[# {dispatch_entry task name} f"{    {.name = "$name",
+        .make_factory = &make_rend_task_factory<${.name task}>,
+        .add_task = &add_rend_task<${.name task}>,
+        .prepare_task = &prepare_rend_task<${.name task}>},}"]
+// ${.prefix data}
 #include "function/rend_vk/rend_task_registry_vk.hh"
-{% for task in registry.entries %}
-#include "{{ task.in_header }}"
-{% endfor %}
-#include "core/memory/unique.hh"
+${includes {map {.tasks data} .in_header}}#include "core/memory/unique.hh"
 #include "core/data/data_value.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
@@ -39,25 +47,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
-
-{% for task in registry.entries %}
-{% set create = namespace(found=false) %}
-{% for method in task.methods %}
-{% if method.method_name == "create" and method.is_static %}
-{% set create.found = true %}
-{% endif %}
-{% endfor %}
-{% if not create.found %}
-#error "{{ task.name }} is a WBE_REND_TASK but declares no static create() annotated with WBE_META(WBE_REFLECT)."
-{% endif %}
-{% for name in [task.name] + task.aliases %}
-{% if name in registry.names %}
-#error "Render task type name '{{ name }}' is registered by more than one WBE_REND_TASK."
-{% endif %}
-{% set registry.names = registry.names + [name] %}
-{% endfor %}
-{% endfor %}
-namespace WhiteBirdEngine {
+${error_block data}namespace WhiteBirdEngine {
 
 namespace {
 
@@ -141,21 +131,12 @@ struct RendTaskTypeEntry {
 };
 
 // The dispatch table, in the same order as REND_TASK_TYPE_NAMES.
-constexpr std::array<RendTaskTypeEntry, {{ registry.names | length }}> REND_TASK_TYPES = { {
-{% for task in registry.entries %}
-{% for name in [task.name] + task.aliases %}
-    {.name = "{{ name }}",
-        .make_factory = &make_rend_task_factory<{{ task.name }}>,
-        .add_task = &add_rend_task<{{ task.name }}>,
-        .prepare_task = &prepare_rend_task<{{ task.name }}>},
-{% endfor %}
-{% endfor %}
+constexpr std::array<RendTaskTypeEntry, ${length {.names data}}> REND_TASK_TYPES = { {
+${join "\n" {map {.tasks data} {^ {task} {join "\n" {map {.all_names task} {^ {name} {dispatch_entry task name}}}}}}}
 } };
 
-constexpr std::array<std::string_view, {{ registry.names | length }}> REND_TASK_TYPE_NAMES = { {
-{% for name in registry.names %}
-    "{{ name }}",
-{% endfor %}
+constexpr std::array<std::string_view, ${length {.names data}}> REND_TASK_TYPE_NAMES = { {
+${join "\n" {map {.names data} type_name_line}}
 } };
 
 const RendTaskTypeEntry* find_rend_task_type(std::string_view p_task_type) {

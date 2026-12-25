@@ -47,8 +47,8 @@ return {
         source_file = "assets/scripts/teal/rend_graph_utils/graph_types.tl",
     },
     -- Resource declarations and the installer of the registered-resource constructors, generated from reflected
-    -- description structs into build/<target>/teal (templates/teal_res_types.tl.jinja and
-    -- templates/teal_rend_graph_res.tl.jinja), so their source files are relative to that directory.
+    -- description structs into build/<target>/teal (templates/teal_res_types.tl.lam and
+    -- templates/teal_rend_graph_res.tl.lam), so their source files are relative to that directory.
     {
         id = "rend_graph_utils.res_types",
         source_type = "script",
@@ -68,7 +68,7 @@ return {
         source_file = "rend_graph_utils/task_types.tl",
         path = "assets/scripts/teal/rend_graph_utils/task_types.lua",
     },
-    -- Reflection generates this module into build/<target>/teal (templates/teal_rend_graph_tasks.tl.jinja), so its source
+    -- Reflection generates this module into build/<target>/teal (templates/teal_rend_graph_tasks.tl.lam), so its source
     -- file is relative to that directory.
     {
         id = "rend_graph_utils.rend_graph_tasks",

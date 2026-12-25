@@ -1,0 +1,68 @@
+$;{
+Copyright 2026 OppositeNor
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+}
+$[Import* std]
+$[Import codegen_inputs]
+$[# data [% {codegen_inputs::input_teal_types}]]
+$;{Fn([String], String). Renders one Teal enum name line.}
+$[# {enum_line name} f"{        "$name"}"]
+$;{Fn([TealEnum], String). Renders one reflected enum declaration.}
+$[# {enum_block enum} {++ "\n" f"{    enum ${.name enum}
+${join "\n" {map {.names enum} enum_line}}
+    end
+}"}]
+$;{Fn([List(String)], String). Renders the optional is base list for an interface.}
+$[# {parent_suffix parents} {!if {isEmpty parents} "" {++ " is " {join ", " parents}}}]
+$;{Fn([TealField], String). Renders one Teal field declaration.}
+$[# {field_line field} f"{        ${.name field}: ${.type field}}"]
+$;{Fn([TealClass], String). Renders one reflected script interface declaration.}
+$[# {class_block cpp_class} {++ "\n" f"{    interface ${.name cpp_class}${parent_suffix {.parents cpp_class}}
+${join "\n" {map {.fields cpp_class} field_line}}
+    end
+}"}]
+-- ${.prefix data}
+-- Teal declarations of the WBE_REFLECT_SCRIPT types, which the ACP type-checks Teal scripts against: the engine's, and in
+-- targets that build the tests, those of the test executables. Scripts import them as types only, with
+-- `local type wbe = require("wbe")`, which generates no code.
+
+local record wbe
+    -- C++ writes a glm::vec2 as x and y, and also reads u and v, which scripts do not use.
+    record Vec2
+        x: number
+        y: number
+    end
+
+    record Vec3
+        x: number
+        y: number
+        z: number
+    end
+
+    record Vec4
+        x: number
+        y: number
+        z: number
+        w: number
+    end
+
+    record Quat
+        x: number
+        y: number
+        z: number
+        w: number
+    end
+${concat {map {.enums data} enum_block}}${concat {map {.classes data} class_block}}end
+
+return wbe

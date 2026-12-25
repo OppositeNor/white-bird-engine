@@ -13,16 +13,18 @@
 # limitations under the License.
 from contextlib import redirect_stdout
 from io import StringIO
+from typing import Any
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import unittest
 
-from jinja2 import Environment, FileSystemLoader
 import lupa.lua55
 
 from build_script.reflection.metadata_types import ClassMetadata, FieldMetadata, Metadata
-from build_script.reflection.teal_types import TEAL_FILTERS, teal_recipe_registrations
+from build_script.reflection.lamlet_renderer import LamletRenderer
+from build_script.reflection.teal_types import teal_recipe_registrations
+from build_script.reflection.template_data import prepare_template_data
 from build_script.resource.acp.acp_compiler_script import ACPCompilerScript
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -51,11 +53,16 @@ def _describe(p_classes: list[ClassMetadata]) -> list[dict[str, str]]:
 
 
 def _render(p_metadata: Metadata, p_template: str) -> str:
-    environment = Environment(loader=FileSystemLoader(_ROOT / "templates"), trim_blocks=True, lstrip_blocks=True)
-    environment.filters.update(TEAL_FILTERS)
-    return environment.get_template(p_template).render(metadata=p_metadata,
-                                                        recipe_registrations=["WBE_RECIPE_REGISTRATION"],
-                                                        reflect_script=["WBE_REFLECT_SCRIPT"], _prefix="Test.")
+    data: dict[str, Any] = {
+        "metadata": p_metadata,
+        "_prefix": "Test.",
+        "recipe_registrations": ["WBE_RECIPE_REGISTRATION"],
+        "reflect_script": ["WBE_REFLECT_SCRIPT"],
+    }
+    return LamletRenderer(_ROOT / "templates").render(
+        p_template,
+        prepare_template_data(p_template, data),
+    )
 
 
 class TealRecipeRegistrationsTest(unittest.TestCase):
@@ -90,8 +97,8 @@ class TealRecipeRegistrationsTest(unittest.TestCase):
 
     def test_generated_modules_type_check_and_install_the_constructors(self) -> None:
         metadata = Metadata(classes=_rend_objects() + [_description("RDParamsMeshVK", ["mesh", "MeshResourcesVK"])])
-        resource_types = _render(metadata, "teal_res_types.tl.jinja")
-        installer = _render(metadata, "teal_rend_graph_res.tl.jinja")
+        resource_types = _render(metadata, "teal_res_types.tl.lam")
+        installer = _render(metadata, "teal_rend_graph_res.tl.lam")
         self.assertIn("    mesh: function(key: string, description?: wbe.RDParamsMeshVK): Resource\n", resource_types)
         self.assertNotIn("registered_resource", resource_types)
         self.assertIn('local type res_types = require("rend_graph_utils.res_types")', installer)

@@ -14,7 +14,7 @@
 
 [[generate]]
 output_name = "executable_test.gen.cmake"
-template = "executable_test.cmake.jinja"
+template = "executable_test.cmake.lam"
 
 [generate.data]
 name = "wbe_rend_test"

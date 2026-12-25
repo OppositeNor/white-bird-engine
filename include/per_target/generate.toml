@@ -15,7 +15,7 @@
 [[generate]]
 out_dir = "${build_dir}/generated/include/generated"
 output_name = "serializables_sd.gen.hh"
-template = "serializables_sd.hh.jinja"
+template = "serializables_sd.hh.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -25,7 +25,7 @@ strict_deserializations = ".strict_deserializations"
 [[generate]]
 out_dir = "${build_dir}/generated/include/generated"
 output_name = "enum_reflection.gen.hh"
-template = "enum_reflection.hh.jinja"
+template = "enum_reflection.hh.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -34,7 +34,7 @@ reflected_enums = ".reflected_enums"
 [[generate]]
 out_dir = "${build_dir}/generated/include/generated"
 output_name = "serializables_access.gen.hh"
-template = "serializables_access.hh.jinja"
+template = "serializables_access.hh.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -43,7 +43,7 @@ static_serializables = ".static_serializables"
 [[generate]]
 out_dir = "${build_dir}/generated/include/generated"
 output_name = "serializable_factory.gen.hh"
-template = "serializable_factory.hh.jinja"
+template = "serializable_factory.hh.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -52,7 +52,7 @@ serializables = ".serializables"
 [[generate]]
 out_dir = "${build_dir}/generated/include/generated"
 output_name = "label_manager.gen.hh"
-template = "label_manager.hh.jinja"
+template = "label_manager.hh.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -62,7 +62,7 @@ dynamic_labels = ".dynamic_labels"
 [[generate]]
 out_dir = "${build_dir}/generated/include/generated"
 output_name = "type_uuid.gen.hh"
-template = "type_uuid.hh.jinja"
+template = "type_uuid.hh.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -70,7 +70,7 @@ metadata = ".metadata"
 [[generate]]
 out_dir = "${build_dir}/generated/include/generated"
 output_name = "cla_config.gen.hh"
-template = "cla_config.hh.jinja"
+template = "cla_config.hh.lam"
 
 [generate.data]
 metadata = ".metadata"

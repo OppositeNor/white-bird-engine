@@ -1,24 +1,29 @@
-{# Copyright 2026 OppositeNor
+$;{
+Copyright 2026 OppositeNor
 
-   Licensed under the Apache License, Version 2.0 (the "License");
-   you may not use this file except in compliance with the License.
-   You may obtain a copy of the License at
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
 
-       http://www.apache.org/licenses/LICENSE-2.0
+    http://www.apache.org/licenses/LICENSE-2.0
 
-   Unless required by applicable law or agreed to in writing, software
-   distributed under the License is distributed on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-   See the License for the specific language governing permissions and
-   limitations under the License.
-#}
--- {{ _prefix }}
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+}
+$[Import* std]
+$[Import codegen_inputs]
+$[# data [% {codegen_inputs::input_teal_res_types}]]
+$;{Fn([Registration], String). Renders one registered-resource constructor signature.}
+$[# {registration_line registration} f"{    ${.method registration}: function(key: string, description?: wbe.${.description_type registration}): Resource}"]
+-- ${.prefix data}
 -- Declarations of the resource handles of render-graph recipes and the functions of rend_graph_utils.res, which
 -- implements them. The registered-resource constructors come from the description structs annotated
 -- WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>), which rend_graph_utils.rend_graph_res installs. Import them as
 -- types only with `local type res_types = require("rend_graph_utils.res_types")`; recipes name them through
 -- rend_graph_utils.res (`res.Resource`).
-{% set registrations = metadata | teal_recipe_registrations(recipe_registrations, reflect_script) %}
 
 local type wbe = require("wbe")
 
@@ -75,9 +80,7 @@ local record res_types
     -- Entries registered on the render graph under key. With a description, the handle carries it, and the build
     -- registers the entry when a task names the handle, merging equal registrations of a key; without one, it names an
     -- entry registered elsewhere. They come from the description structs annotated WBE_RECIPE_REGISTRATION.
-{% for registration in registrations %}
-    {{ registration.method }}: function(key: string, description?: wbe.{{ registration.description_type }}): Resource
-{% endfor %}
+${join "\n" {map {.registrations data} registration_line}}
     -- A compute pipeline compiled from a variant of the shader shader: the default variant registered under the same key,
     -- or the named one under `<shader>[<variant>]`.
     compute_pipeline_of: function(shader: string, variant?: string): Resource

@@ -11,11 +11,11 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Jinja filters that describe reflected C++ types as Teal declarations in `wbe`, concrete render-task authoring
-interfaces and constructors in the `task_types` module of `rend_graph_utils.task`, and the registered-resource
-constructors of `rend_graph_utils.res`."""
+"""Describe reflected C++ types as Teal declarations in `wbe`, concrete render-task authoring interfaces and
+constructors in the `task_types` module of `rend_graph_utils.task`, and the registered-resource constructors of
+`rend_graph_utils.res`."""
 import re
-from typing import Any, Callable
+from typing import Any
 from build_script.reflection.metadata_types import ClassMetadata, FieldMetadata, Metadata
 
 
@@ -361,13 +361,3 @@ def teal_recipe_registrations(p_metadata: Metadata, p_recipe_registrations: list
             "object_type": object_type,
         }
     return [registrations[method] for method in sorted(registrations)]
-
-
-TEAL_FILTERS: dict[str, Callable[..., Any]] = {
-    "teal_type": teal_type,
-    "teal_name": teal_name,
-    "teal_field_name": teal_field_name,
-    "teal_parent": teal_parent,
-    "teal_rend_tasks": teal_rend_tasks,
-    "teal_recipe_registrations": teal_recipe_registrations,
-}

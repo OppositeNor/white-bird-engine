@@ -30,7 +30,7 @@ Install [Miniforge](https://github.com/conda-forge/miniforge) to manage the buil
 Install build dependencies:
 
 ```sh
-sudo pacman -S cmake clang ninja spirv-tools
+sudo pacman -S cmake clang ninja spirv-tools rust
 ```
 
 From the repository root, create and activate the build environment:
@@ -64,13 +64,18 @@ uv pip install --python python -r requirements.txt
 ```
 
 `environment.yml` uses Conda's platform selectors, so the same file works on Linux and Windows. It installs the
-conda-forge Python dependencies and `uv`; `uv` installs the pip-only `mesh-to-sdf` package from `requirements.txt`.
+conda-forge Python dependencies and `uv`; `uv` installs the pip-only `mesh-to-sdf` and Lamlet packages from
+`requirements.txt`.
 On Linux it also requests `libstdcxx-ng>=16` from conda-forge.
 The runtime provides `GLIBCXX_3.4.35`, required by the native model compiler when built with the current system toolchain.
 Updating the environment resolves the older Conda `libstdc++.so.6` mismatch without an `LD_PRELOAD` workaround.
 
 The build script builds the local `wbe-utils-model-compiler` and pyktx bindings automatically; no separate package
 installation is needed. Keep the environment activated when running `build.py`, `./build-debug`, or `validation.py`.
+Code generation uses Lamlet. Its pinned 0.4.5 source build needs a Rust toolchain with Cargo, which the package manager
+command above installs on Linux; on Windows install Rust through the rustup installer and keep `cargo` on `PATH`.
+Templates live in `templates/*.lam`; shared generation helpers and native input interfaces live in
+`templates/common/*.lam`. Python supplies each template's typed input through a registered native and a compile input.
 
 The first build fetches Slang and its submodules and builds the revision pinned in
 `build_script/build_dependency/build_dependency_slang.py`. All targets share the compiler under

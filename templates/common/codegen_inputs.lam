@@ -1,0 +1,191 @@
+$;{
+Copyright 2026 OppositeNor
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+}
+$[Import* std]
+
+$[# Named [% {Struct {'
+    {Field "name" String}}}]]
+$[# ClassBase [% {Struct {'
+    {Field "name" String}
+    {Field "in_header" String}
+    {Field "aliases" {List String}}}}]]
+$[# ClassFields [% {Struct {'
+    {Field "name" String}
+    {Field "in_header" String}
+    {Field "aliases" {List String}}
+    {Field "fields" {List Named}}}}]]
+$[# FactoryClass [% {Struct {'
+    {Field "name" String}
+    {Field "in_header" String}
+    {Field "aliases" {List String}}
+    {Field "index" Int}}}]]
+$[# FieldInput [% {Struct {'
+    {Field "name" String}
+    {Field "type" String}
+    {Field "aliases" {List String}}
+    {Field "is_optional" Bool}
+    {Field "is_required" Bool}}}]]
+$[# SDClass [% {Struct {'
+    {Field "name" String}
+    {Field "in_header" String}
+    {Field "aliases" {List String}}
+    {Field "extended_parents" {List String}}
+    {Field "fields" {List FieldInput}}
+    {Field "strict" Bool}
+    {Field "known_keys" {List String}}}}]]
+$[# EnumName [% {Struct {'
+    {Field "value" String}
+    {Field "name" String}}}]]
+$[# EnumInput [% {Struct {'
+    {Field "qualified_name" String}
+    {Field "values" {List Named}}
+    {Field "names" {List EnumName}}
+    {Field "duplicate_names" {List String}}}}]]
+$[# TaskInput [% {Struct {'
+    {Field "name" String}
+    {Field "in_header" String}
+    {Field "aliases" {List String}}
+    {Field "all_names" {List String}}
+    {Field "has_create" Bool}}}]]
+$[# TealField [% {Struct {'
+    {Field "name" String}
+    {Field "type" String}}}]]
+$[# TealEnum [% {Struct {'
+    {Field "name" String}
+    {Field "names" {List String}}}}]]
+$[# TealClass [% {Struct {'
+    {Field "name" String}
+    {Field "parents" {List String}}
+    {Field "fields" {List TealField}}}}]]
+$[# TealInterface [% {Struct {'
+    {Field "name" String}
+    {Field "fields" {List TealField}}}}]]
+$[# TealConstructor [% {Struct {'
+    {Field "method" String}
+    {Field "params_type" String}}}]]
+$[# Registration [% {Struct {'
+    {Field "method" String}
+    {Field "description_type" String}
+    {Field "object_type" String}}}]]
+$[# NodeKind [% {Variant {'
+    {Field "resource" Unit}
+    {Field "list" Unit}
+    {Field "map" Unit}
+    {Field "record" Unit}}}]]
+$[# ResourceNode [% {Struct {'
+    {Field "kind" NodeKind}
+    {Field "name" String}
+    {Field "scope" String}
+    {Field "expected_type" String}
+    {Field "element" Int}
+    {Field "fields" {List Int}}}}]]
+$[# TaskConstructor [% {Struct {'
+    {Field "method" String}
+    {Field "type" String}
+    {Field "nodes" {List ResourceNode}}
+    {Field "roots" {List Int}}}}]]
+$[# Exe [% {Struct {'
+    {Field "name" String}
+    {Field "sources" {List String}}}}]]
+
+$[# TypeUUIDInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "classes" {List ClassBase}}}}]]
+$[# LabelManagerInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "static_labels" {List Named}}
+    {Field "dynamic_labels" {List Named}}}}]]
+$[# ClaConfigInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "headers" {List String}}
+    {Field "classes" {List ClassFields}}}}]]
+$[# SerializableImplInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "headers" {List String}}
+    {Field "classes" {List ClassBase}}}}]]
+$[# SerializableFactoryInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "headers" {List String}}
+    {Field "classes" {List FactoryClass}}}}]]
+$[# SerializablesAccessInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "headers" {List String}}
+    {Field "classes" {List ClassFields}}}}]]
+$[# SerializablesSDInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "headers" {List String}}
+    {Field "classes" {List SDClass}}}}]]
+$[# EnumReflectionInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "headers" {List String}}
+    {Field "enums" {List EnumInput}}}}]]
+$[# RendTaskRegistryInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "tasks" {List TaskInput}}
+    {Field "names" {List String}}
+    {Field "errors" {List String}}}}]]
+$[# TealTypesInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "enums" {List TealEnum}}
+    {Field "classes" {List TealClass}}}}]]
+$[# TealTaskTypesInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "interfaces" {List TealInterface}}
+    {Field "constructors" {List TealConstructor}}
+    {Field "dispatch_type" String}}}]]
+$[# TealResTypesInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "registrations" {List Registration}}}}]]
+$[# TealRendGraphTasksInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "constructors" {List TaskConstructor}}}}]]
+$[# TlconfigInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "include_dirs" {List String}}}}]]
+$[# ExecutableTestInput [% {Struct {'
+    {Field "prefix" String}
+    {Field "name" String}
+    {Field "exes" {List Exe}}}}]]
+
+Fn([], TypeUUIDInput). The prepared input for the type UUID template.
+$[Native input_type_uuid {Fn {'} TypeUUIDInput} "wbe.codegen/type_uuid" Static]
+Fn([], LabelManagerInput). The prepared input for the label manager template.
+$[Native input_label_manager {Fn {'} LabelManagerInput} "wbe.codegen/label_manager" Static]
+Fn([], ClaConfigInput). The prepared input for the command-line configuration template.
+$[Native input_cla_config {Fn {'} ClaConfigInput} "wbe.codegen/cla_config" Static]
+Fn([], SerializableImplInput). The prepared input for the serializable implementation template.
+$[Native input_serializable_impl {Fn {'} SerializableImplInput} "wbe.codegen/serializable_impl" Static]
+Fn([], SerializableFactoryInput). The prepared input for the serializable factory template.
+$[Native input_serializable_factory {Fn {'} SerializableFactoryInput} "wbe.codegen/serializable_factory" Static]
+Fn([], SerializablesAccessInput). The prepared input for the serializables access template.
+$[Native input_serializables_access {Fn {'} SerializablesAccessInput} "wbe.codegen/serializables_access" Static]
+Fn([], SerializablesSDInput). The prepared input for the static serialization template.
+$[Native input_serializables_sd {Fn {'} SerializablesSDInput} "wbe.codegen/serializables_sd" Static]
+Fn([], EnumReflectionInput). The prepared input for the enum reflection template.
+$[Native input_enum_reflection {Fn {'} EnumReflectionInput} "wbe.codegen/enum_reflection" Static]
+Fn([], RendTaskRegistryInput). The prepared input for the render-task registry template.
+$[Native input_rend_task_registry {Fn {'} RendTaskRegistryInput} "wbe.codegen/rend_task_registry" Static]
+Fn([], TealTypesInput). The prepared input for the Teal type declarations template.
+$[Native input_teal_types {Fn {'} TealTypesInput} "wbe.codegen/teal_types" Static]
+Fn([], TealTaskTypesInput). The prepared input for the Teal task declarations template.
+$[Native input_teal_task_types {Fn {'} TealTaskTypesInput} "wbe.codegen/teal_task_types" Static]
+Fn([], TealResTypesInput). The prepared input for the Teal resource declarations and installer templates.
+$[Native input_teal_res_types {Fn {'} TealResTypesInput} "wbe.codegen/teal_res_types" Static]
+Fn([], TealRendGraphTasksInput). The prepared input for the Teal render-task installer template.
+$[Native input_teal_rend_graph_tasks {Fn {'} TealRendGraphTasksInput} "wbe.codegen/teal_rend_graph_tasks" Static]
+Fn([], TlconfigInput). The prepared input for the Teal language-server configuration template.
+$[Native input_tlconfig {Fn {'} TlconfigInput} "wbe.codegen/tlconfig" Static]
+Fn([], ExecutableTestInput). The prepared input for the test executable template.
+$[Native input_executable_test {Fn {'} ExecutableTestInput} "wbe.codegen/executable_test" Static]

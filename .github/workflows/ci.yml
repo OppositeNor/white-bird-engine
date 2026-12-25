@@ -36,7 +36,7 @@ jobs:
         shell: bash
         run: |
           pacman -Syu --noconfirm --needed \
-            git git-lfs clang llvm lld gcc cmake ninja ccache pkgconf \
+            git git-lfs clang llvm lld gcc cmake ninja ccache pkgconf rust \
             curl wget zip unzip tar \
             spirv-tools vulkan-headers vulkan-icd-loader vulkan-swrast mesa libglvnd \
             libx11 libxrandr libxinerama libxcursor libxi libxext wayland wayland-protocols libxkbcommon
@@ -53,6 +53,9 @@ jobs:
           environment-file: environment.yml
           activate-environment: white-bird-engine
           conda-remove-defaults: "true"
+
+      - name: Install Python packages
+        run: uv pip install --python python -r requirements.txt
 
       - name: Toolchain versions
         run: |

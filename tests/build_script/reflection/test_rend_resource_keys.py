@@ -19,10 +19,11 @@ import re
 from typing import Any
 import unittest
 
-from jinja2 import Environment, FileSystemLoader
 
 from build_script.reflection.metadata_types import ClassMetadata, FieldMetadata, Metadata, MethodMetadata
-from build_script.reflection.teal_types import TEAL_FILTERS, teal_rend_tasks
+from build_script.reflection.lamlet_renderer import LamletRenderer
+from build_script.reflection.teal_types import teal_rend_tasks
+from build_script.reflection.template_data import prepare_template_data
 from build_script.resource.acp.acp_compiler_script import ACPCompilerScript
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -57,33 +58,39 @@ def _describe(p_metadata: Metadata) -> dict[str, Any]:
 
 
 def _render(p_metadata: Metadata, p_template: str) -> str:
-    environment = Environment(loader=FileSystemLoader(_ROOT / "templates"), trim_blocks=True, lstrip_blocks=True)
-    environment.filters.update(TEAL_FILTERS)
-    return environment.get_template(p_template).render(metadata=p_metadata, rend_tasks=["WBE_REND_TASK"],
-                                                        recipe_registrations=["WBE_RECIPE_REGISTRATION"],
-                                                        reflect_script=["WBE_REFLECT_SCRIPT"], _prefix="Test.")
+    data: dict[str, Any] = {
+        "metadata": p_metadata,
+        "_prefix": "Test.",
+        "rend_tasks": ["WBE_REND_TASK"],
+        "recipe_registrations": ["WBE_RECIPE_REGISTRATION"],
+        "reflect_script": ["WBE_REFLECT_SCRIPT"],
+    }
+    return LamletRenderer(_ROOT / "templates").render(
+        p_template,
+        prepare_template_data(p_template, data),
+    )
 
 
 def _write_modules(p_directory: Path, p_metadata: Metadata) -> ACPCompilerScript:
     core_types = ["RendRecipeResourceVK", "RendImageViewParamsVK", "RendRecipeTriggerVK", "RendRecipeToggleVK",
                   "RendGraphRecipeVK", "RendResPrimaryUsageVK", "ImageFormatVK", "RendExtent2DParamsVK",
                   "ImageUsageFlagVK", "RendSamplerParamsVK", "RTParamsComputeDispatchVK"]
-    resource_types = _render(p_metadata, "teal_res_types.tl.jinja")
+    resource_types = _render(p_metadata, "teal_res_types.tl.lam")
     # The resource declarations name the wbe types of their descriptors.
     core_types += sorted(set(re.findall(r"\bwbe\.([A-Za-z_]\w*)", resource_types)) - set(core_types))
     metadata = Metadata(classes=p_metadata.classes + [_params(name, []) for name in core_types])
     (p_directory / "rend_graph_utils").mkdir()
-    (p_directory / "wbe.d.tl").write_text(_render(metadata, "teal_types.d.tl.jinja"))
+    (p_directory / "wbe.d.tl").write_text(_render(metadata, "teal_types.d.tl.lam"))
     (p_directory / "rend_graph_utils/res_types.tl").write_text(resource_types)
-    (p_directory / "rend_graph_utils/task_types.tl").write_text(_render(metadata, "teal_task_types.tl.jinja"))
-    (p_directory / "rend_graph_utils/rend_graph_tasks.tl").write_text(_render(metadata, "teal_rend_graph_tasks.tl.jinja"))
+    (p_directory / "rend_graph_utils/task_types.tl").write_text(_render(metadata, "teal_task_types.tl.lam"))
+    (p_directory / "rend_graph_utils/rend_graph_tasks.tl").write_text(_render(metadata, "teal_rend_graph_tasks.tl.lam"))
     return ACPCompilerScript(_ROOT / "dependencies/tl", [p_directory], p_directory)
 
 
 class DatabaseRecipeResourcesTest(unittest.TestCase):
     def test_rend_objects_do_not_expose_live_state_or_add_script_marker_types(self) -> None:
         metadata = _metadata([])
-        declarations = _render(metadata, "teal_types.d.tl.jinja")
+        declarations = _render(metadata, "teal_types.d.tl.lam")
         self.assertNotIn("interface MeshResourcesVK", declarations)
         self.assertNotIn("interface ROGraphicsPipelineVK", declarations)
         self.assertNotIn("private_cpp_state", declarations)

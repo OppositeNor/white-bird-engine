@@ -9,7 +9,6 @@ dependencies:
   - sel(linux): libgcc>=16
   - python-clang
   - gitpython
-  - jinja2
   - pydantic>=2
   - matplotlib
   - cffi

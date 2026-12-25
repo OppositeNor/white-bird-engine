@@ -15,7 +15,7 @@
 [[generate]]
 out_dir = "${build_dir}/generated/src"
 output_name = "serializable_impl.gen.cpp"
-template = "serializable_impl.cpp.jinja"
+template = "serializable_impl.cpp.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -24,7 +24,7 @@ serializables = ".serializables"
 [[generate]]
 out_dir = "${build_dir}/generated/src"
 output_name = "rend_task_registry.gen.cpp"
-template = "rend_task_registry.cpp.jinja"
+template = "rend_task_registry.cpp.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -33,7 +33,7 @@ rend_tasks = ".rend_tasks"
 [[generate]]
 out_dir = "${build_dir}/teal"
 output_name = "wbe.d.tl"
-template = "teal_types.d.tl.jinja"
+template = "teal_types.d.tl.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -42,7 +42,7 @@ reflect_script = ".reflect_script"
 [[generate]]
 out_dir = "${build_dir}/teal/rend_graph_utils"
 output_name = "task_types.tl"
-template = "teal_task_types.tl.jinja"
+template = "teal_task_types.tl.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -52,7 +52,7 @@ reflect_script = ".reflect_script"
 [[generate]]
 out_dir = "${build_dir}/teal/rend_graph_utils"
 output_name = "rend_graph_tasks.tl"
-template = "teal_rend_graph_tasks.tl.jinja"
+template = "teal_rend_graph_tasks.tl.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -62,7 +62,7 @@ reflect_script = ".reflect_script"
 [[generate]]
 out_dir = "${build_dir}/teal/rend_graph_utils"
 output_name = "res_types.tl"
-template = "teal_res_types.tl.jinja"
+template = "teal_res_types.tl.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -72,7 +72,7 @@ reflect_script = ".reflect_script"
 [[generate]]
 out_dir = "${build_dir}/teal/rend_graph_utils"
 output_name = "rend_graph_res.tl"
-template = "teal_rend_graph_res.tl.jinja"
+template = "teal_rend_graph_res.tl.lam"
 
 [generate.data]
 metadata = ".metadata"
@@ -82,7 +82,7 @@ reflect_script = ".reflect_script"
 [[generate]]
 out_dir = "${project_dir}"
 output_name = "tlconfig.lua"
-template = "tlconfig.lua.jinja"
+template = "tlconfig.lua.lam"
 
 [generate.data]
 include_dirs = ["${project_script_dir}", "${root_dir}/res/assets/scripts/teal", "${build_dir}/teal"]

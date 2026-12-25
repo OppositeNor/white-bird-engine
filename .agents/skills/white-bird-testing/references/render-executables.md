@@ -21,7 +21,7 @@ Do not add these hooks to non-rendering unit tests simply because they use rende
 
 ## Scripted input
 
-Every executable test links the `wbe_executable_test_utilities` static library (`tests/executable/utilities/`, linked through `templates/executable_test.cmake.jinja`). Its `InputManagerMocked` extends `InputManagerRegular` and must be passed as each test application's input manager:
+Every executable test links the `wbe_executable_test_utilities` static library (`tests/executable/utilities/`, linked through `templates/executable_test.cmake.lam`). Its `InputManagerMocked` extends `InputManagerRegular` and must be passed as each test application's input manager:
 
 ```cpp
 ApplicationVulkanDrawCubeTest()

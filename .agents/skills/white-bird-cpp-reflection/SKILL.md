@@ -6,7 +6,7 @@ description: Use and extend White Bird Engine's build-time C++ reflection and co
 # White Bird C++ Reflection
 
 Reflection is annotation-driven code generation, not runtime language reflection. Before CMake runs, `build.py` parses
-`WBE_META(...)` annotations in project `.hh` headers with Clang and renders Jinja templates into target-specific generated
+`WBE_META(...)` annotations in project `.hh` headers with Clang and renders Lamlet templates into target-specific generated
 files. In normal compilation `WBE_META(...)` expands to nothing.
 
 All serialization goes through `DataValue` (`core/data/data_value.hh`), a format-neutral tree of nil, bool, int64, double,
@@ -98,7 +98,7 @@ graph) so that it accepts resource handles, and only handles, there. See
 
 ## Script types and Teal declarations
 
-`templates/teal_types.d.tl.jinja` renders every `WBE_REFLECT_SCRIPT` class and enum into `build/<target>/teal/wbe.d.tl`,
+`templates/teal_types.d.tl.lam` renders every `WBE_REFLECT_SCRIPT` class and enum into `build/<target>/teal/wbe.d.tl`,
 and `tlconfig.lua` at the repo root points the Teal language server at it. Every script class is an `interface` that `is`
 its script bases; a script field or base naming a reflected type that is not `WBE_REFLECT_SCRIPT` fails generation.
 Test-executable types appear only in targets that build tests, because only those scan `tests/`. Reflection runs before the

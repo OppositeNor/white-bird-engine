@@ -219,7 +219,7 @@ gen_info = {
     "rend_tasks" : [
         "WBE_REND_TASK",
     ],
-    # Description structs that get a `res` constructor; see templates/teal_res_types.tl.jinja.
+    # Description structs that get a `res` constructor; see templates/teal_res_types.tl.lam.
     "recipe_registrations" : [
         "WBE_RECIPE_REGISTRATION",
     ],
@@ -227,7 +227,7 @@ gen_info = {
     "reflected_enums" : [
         "WBE_REFLECT_ENUM",
     ],
-    # Classes and enums visible to scripts, which the Teal declarations (templates/teal_types.d.tl.jinja) declare. They
+    # Classes and enums visible to scripts, which the Teal declarations (templates/teal_types.d.tl.lam) declare. They
     # cross the C++/script boundary as DataValue, so a script class is also a static serializable and a script enum is also
     # a reflected enum.
     "reflect_script" : [

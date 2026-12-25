@@ -216,7 +216,7 @@ For non-trivial implementation tasks:
   `{ id = <task id>, import = true }`) and appends it like any task. Imported tasks set no `type`, `params`, `trigger`, or
   `toggle`; their `bindings` alias the identifiers the C++ task uses to recipe resources, and what they leave unmapped
   resolves to itself. Supplied and imported tasks must match, like resource imports.
-- Recipes and their feature modules are Teal. `templates/teal_types.d.tl.jinja` generates the Teal declarations of the
+- Recipes and their feature modules are Teal. `templates/teal_types.d.tl.lam` generates the Teal declarations of the
   `WBE_REFLECT_SCRIPT` classes and enums (the `reflect_script` attribute group; such a class is also a static serializable
   and such an enum a reflected enum) into `build/<target>/teal/wbe.d.tl`; the test executables' types appear only in targets
   that build the tests, the only ones reflection scans them in. The ACP type-checks scripts against them, so reflection
@@ -231,7 +231,7 @@ For non-trivial implementation tasks:
   extend the reflected parameter structs. The generated repo-root `tlconfig.lua` points the Teal language server at the
   same paths for the last built target.
 - The typed task constructors (`task.compute()`, `task.draw_mesh()`, ...) are generated into `rend_graph_utils.rend_graph_tasks`
-  (`templates/teal_rend_graph_tasks.tl.jinja`) from the task classes annotated `WBE_REND_TASK(<method>)` and installed
+  (`templates/teal_rend_graph_tasks.tl.lam`) from the task classes annotated `WBE_REND_TASK(<method>)` and installed
   on the `task` module; each creates the task type of its class's first `WBE_SERIALIZATION_ALIASES` entry, and a bare
   `WBE_REND_TASK` only registers the type. Mark params fields that hold resource ids `WBE_RECIPE_RESOURCE` (graph
   resources) or `WBE_RECIPE_RESOURCE(registered, <RendObjectType>)` (keys registered on the graph) so the constructor
@@ -347,7 +347,7 @@ Per-directory CMakeLists.txt use `file(GLOB *.cpp)`; new test files are picked u
 
 - `include/<layer>/...` — public headers (mirrors `src/`).
 - `src/<layer>/...` — implementation (`.cpp`).
-- `templates/` — Jinja templates consumed by `build_script/reflection/`.
+- `templates/` — Lamlet templates consumed by `build_script/reflection/`.
 - `res/` — source assets and manifests; ACP writes deployment resources to `build/<target>/bin/res` and test resources to `test_env/res`.
 - `dependencies/` — vendored third-party (do not modify).
 - `todos/` — per-layer todo lists.
@@ -567,7 +567,16 @@ Document contracts, ownership, threading, and errors; do not restate signatures.
   metadata keeps as trimmed text in `attribute_parameters`; there is no assignment syntax. Declare serialization aliases as
   `WBE_SERIALIZATION_ALIASES(name, ...)`, each a name of letters, digits, and underscores.
 - Generated artifacts live in `*.gen.*` files; regenerated automatically each build. Do not edit by hand.
-- Templates for codegen live in `templates/*.jinja`.
+- Templates for codegen live in `templates/*.lam` and are direct Lamlet documents. `templates/common/codegen_inputs.lam`
+  declares each template's input type and `Static` native contract; `LamletRenderer` registers the Python native
+  implementations and passes the prepared input as a compile input with `compile_inputs`. The template binds it with
+  `[% ...]`, then uses it in prose regions. `template_data.py` supplies the shared input projections, and
+  `templates/common/reflection.lam` holds shared emitters. The generator still maps known legacy `.jinja` template
+  names to their `.lam` replacements for external projects.
+- Codegen helper functions carry a one-line Lamlet doc comment immediately above the declaration. Mirror `std` and write the
+  signature as `Fn([ArgTypes], ReturnType). Description.`: use `$;{...}` before the declaration in rendered templates so the
+  doc stays out of generated output, and use prose in package documents. The signatures are documentation; Lamlet still
+  infers the checked types. Shared input types are the `Type` values in `templates/common/codegen_inputs.lam`.
 - Each `[[generate]]` entry of a `generate.toml` supports `${name}` replacement in `output_name`, `template`, `out_dir`, and nested string values under `data`. Per-entry `params` override built-ins; built-ins include `build_target`, `build_dir`, `binary_dir`, `root_dir`, `include_dir`, `source_dir`, `project_dir`,
   and `project_script_dir` (the last two name the engine's own root and script directory when building without a project).
 

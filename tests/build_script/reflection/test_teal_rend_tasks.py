@@ -17,11 +17,12 @@ from tempfile import TemporaryDirectory
 from typing import Any
 import unittest
 
-from jinja2 import Environment, FileSystemLoader
 import lupa.lua55
 
 from build_script.reflection.metadata_types import ClassMetadata, FieldMetadata, Metadata, MethodMetadata
-from build_script.reflection.teal_types import TEAL_FILTERS, teal_rend_tasks
+from build_script.reflection.lamlet_renderer import LamletRenderer
+from build_script.reflection.teal_types import teal_rend_tasks
+from build_script.reflection.template_data import prepare_template_data
 from build_script.resource.acp.acp_compiler_script import ACPCompilerScript
 
 _ROOT = Path(__file__).resolve().parents[3]
@@ -52,6 +53,20 @@ def _field(p_name: str, p_type: str, p_scope: str | None = None) -> FieldMetadat
 
 def _describe(p_classes: list[ClassMetadata]) -> dict[str, Any]:
     return teal_rend_tasks(Metadata(classes=p_classes), ["WBE_REND_TASK"], ["WBE_REFLECT_SCRIPT"])
+
+
+def _render(p_metadata: Metadata, p_template: str) -> str:
+    data: dict[str, Any] = {
+        "metadata": p_metadata,
+        "_prefix": "Test.",
+        "rend_tasks": ["WBE_REND_TASK"],
+        "recipe_registrations": ["WBE_RECIPE_REGISTRATION"],
+        "reflect_script": ["WBE_REFLECT_SCRIPT"],
+    }
+    return LamletRenderer(_ROOT / "templates").render(
+        p_template,
+        prepare_template_data(p_template, data),
+    )
 
 
 class TealRendTasksTest(unittest.TestCase):
@@ -135,21 +150,15 @@ class TealRendTasksTest(unittest.TestCase):
         params = _params("RTParamsCopyVK", [_field("pipeline", "std::string"),
                                             _field("buffer", "std::optional<std::string>", "graph")])
         metadata = Metadata(classes=[params, _task("RTCopyVK", "copy", params.name)])
-        environment = Environment(loader=FileSystemLoader(_ROOT / "templates"), trim_blocks=True, lstrip_blocks=True)
-        environment.filters.update(TEAL_FILTERS)
-        module = environment.get_template("teal_rend_graph_tasks.tl.jinja").render(
-            metadata=metadata, rend_tasks=["WBE_REND_TASK"], reflect_script=["WBE_REFLECT_SCRIPT"], _prefix="Test.")
-        common = environment.get_template("teal_task_types.tl.jinja").render(
-            metadata=metadata, rend_tasks=["WBE_REND_TASK"], reflect_script=["WBE_REFLECT_SCRIPT"], _prefix="Test.")
+        module = _render(metadata, "teal_rend_graph_tasks.tl.lam")
+        common = _render(metadata, "teal_task_types.tl.lam")
         with TemporaryDirectory() as temporary:
             generated = Path(temporary) / "generated"
             (generated / "rend_graph_utils").mkdir(parents=True)
             (generated / "rend_graph_utils" / "rend_graph_tasks.tl").write_text(module)
             (generated / "rend_graph_utils/task_types.tl").write_text(common)
             # The generated task declarations name resources through the generated resource declarations.
-            resource_types = environment.get_template("teal_res_types.tl.jinja").render(
-                metadata=metadata, recipe_registrations=["WBE_RECIPE_REGISTRATION"],
-                reflect_script=["WBE_REFLECT_SCRIPT"], _prefix="Test.")
+            resource_types = _render(metadata, "teal_res_types.tl.lam")
             (generated / "rend_graph_utils/res_types.tl").write_text(resource_types)
             # A stand-in for the generated wbe declarations, declaring every wbe type the rendered modules name, so it
             # follows the templates as they change.

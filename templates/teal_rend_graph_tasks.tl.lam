@@ -1,0 +1,86 @@
+$;{
+Copyright 2026 OppositeNor
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+}
+$[Import* std]
+$[Import codegen_inputs]
+$[# data [% {codegen_inputs::input_teal_rend_graph_tasks}]]
+$;{Fn([String], String). Renders the optional Teal name field for a resource-field literal.}
+$[# {name_prefix name} {!if {= name ""} "" {++ "name = \"" {++ name "\", "}}}]
+$;{Fn([String], String). Renders the optional Teal expected_type field for a resource-field literal.}
+$[# {expected_suffix expected} {!if {= expected ""} "" {++ ", expected_type = \"" {++ expected "\""}}}]
+$;{Fn([List(ResourceNode), Int], String). Renders one resource-field literal and its nested field tree.}
+$[# {field_literal nodes index}
+  [# node {nth nodes index} name {.name node}]
+  {!case {.kind node}
+    {resource u
+      {++ "{ " {++ {name_prefix name} {++ "kind = \"resource\", scope = \"" {++ {.scope node} {++ "\"" {++ {expected_suffix {.expected_type node}} " }"}}}}}}}
+    {list u
+      {++ "{ " {++ {name_prefix name} {++ "kind = \"list\", element = " {++ {field_literal nodes {.element node}} " }"}}}}}
+    {map u
+      {++ "{ " {++ {name_prefix name} {++ "kind = \"map\", element = " {++ {field_literal nodes {.element node}} " }"}}}}}
+    {record u
+      {++ "{ " {++ {name_prefix name} {++ "kind = \"record\", fields = { " {++ {join ", " {map {.fields node} {^ {child} {field_literal nodes child}}}} " } }"}}}}}}]
+$;{Fn([TaskConstructor, Int], String). Renders one field literal with its list indentation and comma.}
+$[# {field_line constructor root} {++ "    " {++ {field_literal {.nodes constructor} root} ","}}]
+$;{Fn([TaskConstructor], String). Renders the generated field list for one render-task constructor.}
+$[# {constructor_block constructor} {++ "\n" f"{local ${.method constructor}_fields: {rend_graph_tasks.ResourceField} = {
+${join "\n" {map {.roots constructor} {^ {root} {field_line constructor root}}}}
+}
+}"}]
+$;{Fn([TaskConstructor], String). Renders one render-task constructor installer.}
+$[# {install_line constructor} f"{    module.${.method constructor} = function(params: any, options?: task_types.TaskOptions): task_types.Task
+        return make_task("${.type constructor}", params, options, ${.method constructor}_fields)
+    end}"]
+-- ${.prefix data}
+-- Installs the constructors of the render tasks annotated WBE_REND_TASK(<method>). Public task and params types live
+-- in task_types; this implementation module only describes fields for lowering and installs task constructors.
+
+local type task_types = require("rend_graph_utils.task_types")
+
+local record rend_graph_tasks
+    -- A params field that holds resource ids: an id ("resource"), or a list, a map, or a record of nested fields that
+    -- hold them. A "graph" id names a graph resource, which the task binds to itself, and a "registered" key identifies an
+    -- entry of expected_type registered on the render graph.
+    enum ResourceFieldKind
+        "resource"
+        "list"
+        "map"
+        "record"
+    end
+
+    enum ResourceScope
+        "graph"
+        "registered"
+    end
+
+    record ResourceField
+        name: string
+        kind: ResourceFieldKind
+        scope: ResourceScope
+        expected_type: string
+        element: ResourceField
+        fields: {ResourceField}
+    end
+end
+${concat {map {.constructors data} constructor_block}}
+-- Install the constructors on the task module. Each passes its task type, params, options, and resource fields to
+-- make_task.
+function rend_graph_tasks.install(module: task_types,
+    make_task: function(type_name: string, params: any, options: task_types.TaskOptions,
+        fields: {rend_graph_tasks.ResourceField}): task_types.Task)
+${join "\n" {map {.constructors data} install_line}}
+end
+
+return rend_graph_tasks

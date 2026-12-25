@@ -1,0 +1,29 @@
+$;{
+Copyright 2026 OppositeNor
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+}
+$[Import* std]
+$[Import codegen_inputs]
+$[# data [% {codegen_inputs::input_tlconfig}]]
+$;{Fn([String], String). Renders one include directory entry.}
+$[# {directory_line directory} f"{        "$directory",}"]
+-- ${.prefix data}
+-- Teal language server settings for the last built target: the module roots the ACP resolves script requires against
+-- (see ACPCompilerScript), including that target's generated declarations. The ACP sets the Lua target it generates
+-- for itself, so it is not configured here. The language server requires paths relative to the repository root.
+return {
+    include_dir = {
+${join "\n" {map {.include_dirs data} directory_line}}
+    },
+}

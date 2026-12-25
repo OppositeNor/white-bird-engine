@@ -1,0 +1,66 @@
+$;{
+Copyright 2026 OppositeNor
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+}
+$[Import* std]
+$[Import* reflection]
+$[Import codegen_inputs]
+$[# data [% {codegen_inputs::input_cla_config}]]
+$;{Fn([Named, String], String). Renders one boost::program_options option line for a field and its class.}
+$[# {option field class_name} f"{            ("${.name field}", boost::program_options::value<decltype($class_name::${.name field})>(), "Override ${.name field}.")}"]
+$;{Fn([Named], String). Renders the assignment of one parsed option to its field.}
+$[# {apply field} f"{        if (p_arguments.contains("${.name field}")) {
+            p_target.${.name field} = p_arguments["${.name field}"].as<decltype(p_target.${.name field})>();
+        }}"]
+$;{Fn([ClassFields], String). Renders the CLAConfig specialization for one command-line configuration class.}
+$[# {class_block cpp_class} f"{template <>
+class CLAConfig<${.name cpp_class}> {
+public:
+    static void add_options(boost::program_options::options_description& p_options) {
+        p_options.add_options()
+${join "\n" {map {.fields cpp_class} {^ {field} {option field {.name cpp_class}}}}}
+        ;
+    }
+
+    static void apply(const boost::program_options::variables_map& p_arguments, ${.name cpp_class}& p_target) {
+${join "\n" {map {.fields cpp_class} apply}}
+    }
+};
+}"]
+// ${.prefix data}
+#ifndef WBE_FILE_CLA_CONFIG_GEN_HH
+#define WBE_FILE_CLA_CONFIG_GEN_HH
+
+#include <boost/program_options/options_description.hpp>
+#include <boost/program_options/value_semantic.hpp>
+#include <boost/program_options/variables_map.hpp>
+#include <string>
+
+${includes {.headers data}}
+namespace WhiteBirdEngine {
+
+template <typename T>
+class CLAConfig {
+public:
+    static void add_options(boost::program_options::options_description& /*p_options*/) {
+    }
+
+    static void apply(const boost::program_options::variables_map& /*p_arguments*/, T& /*p_target*/) {
+    }
+};
+
+${concat {map {.classes data} class_block}}
+} // namespace WhiteBirdEngine
+
+#endif

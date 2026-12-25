@@ -67,18 +67,18 @@ replaced by the reflection attribute named by its data **key** (the `gen_info` l
 
 | Output | Template | generate.toml |
 | --- | --- | --- |
-| `serializables_sd.gen.hh` | `serializables_sd.hh.jinja` | `include/per_target/` |
-| `enum_reflection.gen.hh` | `enum_reflection.hh.jinja` | `include/per_target/` |
-| `serializables_access.gen.hh` | `serializables_access.hh.jinja` | `include/per_target/` |
-| `serializable_factory.gen.hh` | `serializable_factory.hh.jinja` | `include/per_target/` |
-| `label_manager.gen.hh` | `label_manager.hh.jinja` | `include/per_target/` |
-| `type_uuid.gen.hh` | `type_uuid.hh.jinja` | `include/per_target/` |
-| `cla_config.gen.hh` | `cla_config.hh.jinja` | `include/per_target/` |
-| `serializable_impl.gen.cpp` | `serializable_impl.cpp.jinja` | `src/generated/` |
-| `rend_task_registry.gen.cpp` | `rend_task_registry.cpp.jinja` | `src/generated/` |
-| `build/<target>/teal/wbe.d.tl` | `teal_types.d.tl.jinja` | `src/generated/` |
-| `tlconfig.lua` (repo root, gitignored) | `tlconfig.lua.jinja` | `src/generated/` |
-| `executable_test.gen.cmake` | `executable_test.cmake.jinja` | `tests/executable/function/render/` |
+| `serializables_sd.gen.hh` | `serializables_sd.hh.lam` | `include/per_target/` |
+| `enum_reflection.gen.hh` | `enum_reflection.hh.lam` | `include/per_target/` |
+| `serializables_access.gen.hh` | `serializables_access.hh.lam` | `include/per_target/` |
+| `serializable_factory.gen.hh` | `serializable_factory.hh.lam` | `include/per_target/` |
+| `label_manager.gen.hh` | `label_manager.hh.lam` | `include/per_target/` |
+| `type_uuid.gen.hh` | `type_uuid.hh.lam` | `include/per_target/` |
+| `cla_config.gen.hh` | `cla_config.hh.lam` | `include/per_target/` |
+| `serializable_impl.gen.cpp` | `serializable_impl.cpp.lam` | `src/generated/` |
+| `rend_task_registry.gen.cpp` | `rend_task_registry.cpp.lam` | `src/generated/` |
+| `build/<target>/teal/wbe.d.tl` | `teal_types.d.tl.lam` | `src/generated/` |
+| `tlconfig.lua` (repo root, gitignored) | `tlconfig.lua.lam` | `src/generated/` |
+| `executable_test.gen.cmake` | `executable_test.cmake.lam` | `tests/executable/function/render/` |
 
 ### Serialization (`serializables_sd.gen.hh`)
 
@@ -144,8 +144,11 @@ Test round trips, missing values, type mismatches, nested usage, and strictness.
 ### A category or consumer
 
 Add the category to the right `gen_info` set and template conditions; extend the metaparser only for structured parameters
-or different AST extraction. For a new consumer, add a focused Jinja template and a `generate.toml` entry, reuse existing
+or different AST extraction. For a new consumer, add a focused Lamlet template and a `generate.toml` entry, reuse existing
 metadata, keep generated includes sufficient for every emitted type spelling, and let `code_gen.py` manage writes.
+Document helper functions with a one-line `std`-style Lamlet doc comment directly above the declaration:
+`Fn([ArgTypes], ReturnType). Description.`. In rendered templates wrap the doc in a disabled region `$;{...}`; in package
+documents write it as prose. The signature is documentation only; Lamlet still infers the checked type.
 
 ## Examples and tests
 

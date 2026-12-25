@@ -25,7 +25,7 @@ LICENSE_HEADER_FILE_EXTENSIONS = {
     ".cpp",
     ".py",
     ".cmake",
-    ".jinja",
+    ".lam",
     ".toml",
     ".tl",
 }

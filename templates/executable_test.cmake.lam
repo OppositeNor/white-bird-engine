@@ -1,0 +1,48 @@
+$;{
+Copyright 2026 OppositeNor
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+}
+$[Import* std]
+$[Import codegen_inputs]
+$[# data [% {codegen_inputs::input_executable_test}]]
+$;{Fn([String, String], String). Renders the CMake source declaration for one test executable source or glob.}
+$[# {source_line exe_name source} {!if {endsWith source "/*"}
+    {++ f"{file(GLOB TEST_SOURCES_${str exe_name}_DIRECTORY CONFIGURE_DEPENDS "$${CMAKE_CURRENT_SOURCE_DIR}/$source")}" {++ "\n" f"{list(APPEND TEST_SOURCES_$exe_name $${TEST_SOURCES_${str exe_name}_DIRECTORY})}"}}
+    f"{list(APPEND TEST_SOURCES_${str exe_name} $source)}"}]
+$;{Fn([Exe], String). Renders the CMake executable, link, and rpath block for one test executable.}
+$[# {exe_block exe} f"{set(TEST_SOURCES_${.name exe})
+${join "\n" {map {.sources exe} {^ {source} {source_line {.name exe} source}}}}
+
+add_executable($${TEST_NAME}_${.name exe}
+    $${TEST_SOURCES_${.name exe}}
+)
+
+target_link_libraries($${TEST_NAME}_${.name exe}
+    $${libs}
+    wbe_executable_test_utilities
+    gtest_main
+)
+if (WBE_USE_RPATH_LIBRARY)
+    set_target_properties($${TEST_NAME}_${.name exe} PROPERTIES
+        BUILD_WITH_INSTALL_RPATH TRUE
+        INSTALL_RPATH "$$ORIGIN/libs"
+        SKIP_BUILD_RPATH FALSE
+    )
+endif()
+}"]
+# ${.prefix data}
+
+set(TEST_NAME ${.name data})
+
+${join "\n" {map {.exes data} exe_block}}

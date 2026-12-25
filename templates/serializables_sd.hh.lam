@@ -1,0 +1,174 @@
+$;{
+Copyright 2026 OppositeNor
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+}
+$[Import* std]
+$[Import* reflection]
+$[Import codegen_inputs]
+$[# data [% {codegen_inputs::input_serializables_sd}]]
+$;{Fn([String], String). Renders one serialization alias as a C++ string literal.}
+$[# {alias_quoted alias} {++ "\"" {++ alias "\""}}]
+$;{Fn([List(String)], String). Renders a comma-separated list of quoted aliases.}
+$[# {alias_list aliases} {join ", " {map aliases alias_quoted}}]
+$;{Fn([String], String). Renders one quoted known key for strict deserialization.}
+$[# {known_key key} {++ "\"" {++ key "\", "}}]
+$;{Fn([String], String). Renders the base-class serialize call for one parent.}
+$[# {serialize_parent parent} f"{    SerializableSD<$parent>::serialize(p_data, p_serializable);}"]
+$;{Fn([String], String). Renders the base-class deserialize_fields call for one parent.}
+$[# {deserialize_parent parent} f"{    SerializableSD<$parent>::deserialize_fields(p_data, p_serializable);}"]
+$;{Fn([List(String)], String). Renders the base-class serialize calls for all parents.}
+$[# {serialize_parent_lines parents} {!if {isEmpty parents} "" {++ "\n" {join "\n" {map parents serialize_parent}}}}]
+$;{Fn([List(String)], String). Renders the base-class deserialize_fields calls for all parents.}
+$[# {deserialize_parent_lines parents} {!if {isEmpty parents} "" {++ "\n" {join "\n" {map parents deserialize_parent}}}}]
+$;{Fn([FieldInput], String). Renders the serialization statements for one field.}
+$[# {serialize_field field} {!if {.is_optional field}
+    f"{    if (p_serializable.${.name field}.has_value()) {
+        SerializableSD<decltype(p_serializable.${.name field})>::serialize(result, p_serializable.${.name field});
+        p_data.set_entry("${.name field}", result);
+        result = DataValue();
+    }}"
+    f"{    SerializableSD<decltype(p_serializable.${.name field})>::serialize(result, p_serializable.${.name field});
+    p_data.set_entry("${.name field}", result);
+    result = DataValue();}"}]
+$;{Fn([FieldInput], String). Renders the deserialization statements for one field.}
+$[# {deserialize_field field} {!if {.is_required field}
+    f"{    const std::string_view field_key_${.name field} =
+        find_serializable_key(p_data, "${.name field}", { ${alias_list {.aliases field}} });
+    if (field_key_${.name field}.empty()) {
+    throw std::runtime_error("Required field missing: ${.name field}");
+    }
+    SerializableSD<decltype(p_serializable.${.name field})>::deserialize(
+        p_data.get_entry(field_key_${.name field}), p_serializable.${.name field});}"
+    f"{    const std::string_view field_key_${.name field} =
+        find_serializable_key(p_data, "${.name field}", { ${alias_list {.aliases field}} });
+    if (!field_key_${.name field}.empty()) {
+        SerializableSD<decltype(p_serializable.${.name field})>::deserialize(
+        p_data.get_entry(field_key_${.name field}), p_serializable.${.name field});
+    } else {
+        reset_if_optional(p_serializable.${.name field});
+    }}"}]
+$;{Fn([List(FieldInput)], String). Renders the serialization statements for all fields.}
+$[# {serialize_field_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields serialize_field}}}}]
+$;{Fn([List(FieldInput)], String). Renders the deserialization statements for all fields.}
+$[# {deserialize_field_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields deserialize_field}}}}]
+$;{Fn([SDClass], String). Renders the SerializableSD class declaration for one class.}
+$[# {declaration cpp_class} f"{/**
+ * @class SerializableSD<${.name cpp_class}>
+ * @brief Serializer/deserializer for ${.name cpp_class}.
+ */
+template <>
+class SerializableSD<${.name cpp_class}> {
+public:
+    SerializableSD() = default;
+    ~SerializableSD() {}
+    SerializableSD(const SerializableSD&) = delete;
+    SerializableSD(SerializableSD&&) = delete;
+    SerializableSD& operator=(const SerializableSD&) = delete;
+    SerializableSD& operator=(SerializableSD&&) = delete;
+
+    using ObjType = ${.name cpp_class};
+
+    /**
+     * @brief Serialize.
+     *
+     * @param p_data The data to insert result.
+     * @param p_serializable The object to serialize.
+     */
+    static void serialize(DataValue& p_data, const ObjType& p_serializable);
+
+    /**
+     * @brief Deserialize.
+     *
+${!if {.strict cpp_class} f"{     * Strict: a key that is neither a field nor a field alias of ${.name cpp_class} or one of its reflected bases throws
+     * std::runtime_error.
+     *
+}" ""}     * @param p_data The data to retrieve value from.
+     * @param p_serializable The object to deserialize.
+     */
+    static void deserialize(const DataValue& p_data, ObjType& p_serializable);
+
+    /**
+     * @brief Deserialize the fields of ${.name cpp_class} and its bases without rejecting unknown keys.
+     *
+     * Used for base classes, whose data also holds the keys of the derived class.
+     *
+     * @param p_data The data to retrieve value from.
+     * @param p_serializable The object to deserialize.
+     */
+    static void deserialize_fields(const DataValue& p_data, ObjType& p_serializable);
+};
+}"]
+$;{Fn([SDClass], String). Renders the SerializableSD method definitions for one class.}
+$[# {implementation cpp_class} f"{inline void SerializableSD<${.name cpp_class}>::serialize(DataValue& p_data, const ObjType& p_serializable) {${serialize_parent_lines {.extended_parents cpp_class}}
+    DataValue result;${serialize_field_lines {.fields cpp_class}}
+}
+
+inline void SerializableSD<${.name cpp_class}>::deserialize(const DataValue& p_data, ObjType& p_serializable) {
+${!if {.strict cpp_class} f"{    reject_unknown_serializable_keys(p_data, "${.name cpp_class}", { ${concat {map {.known_keys cpp_class} known_key}} });
+}" ""}    deserialize_fields(p_data, p_serializable);
+}
+
+inline void SerializableSD<${.name cpp_class}>::deserialize_fields(const DataValue& p_data, ObjType& p_serializable) {${deserialize_parent_lines {.extended_parents cpp_class}}
+${deserialize_field_lines {.fields cpp_class}}
+}
+}"]
+// ${.prefix data}
+#ifndef WBE_FILE_SERIALIZABLES_SD_GEN_HH
+#define WBE_FILE_SERIALIZABLES_SD_GEN_HH
+
+${includes {.headers data}}#include "core/data/data_value.hh"
+#include "core/reflection/reflection_defs.hh"
+#include "core/reflection/serializable_sd.hh"
+#include "generated/enum_reflection.gen.hh"
+
+#include <algorithm>
+#include <initializer_list>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace WhiteBirdEngine {
+
+inline std::string_view find_serializable_key(
+        const DataValue& p_data, std::string_view p_primary_key, std::initializer_list<std::string_view> p_aliases) {
+    if (p_data.contains(p_primary_key)) {
+        return p_primary_key;
+    }
+    for (std::string_view alias : p_aliases) {
+        if (p_data.contains(alias)) {
+            return alias;
+        }
+    }
+    return {};
+}
+/**
+ * @brief Throw if p_data has a key outside p_known_keys. Used by strict deserializers.
+ *
+ * @param p_data The data to check.
+ * @param p_type_name The name of the type being deserialized, for the error message.
+ * @param p_known_keys Every field name and alias the type accepts.
+ */
+inline void reject_unknown_serializable_keys(
+        const DataValue& p_data, std::string_view p_type_name, std::initializer_list<std::string_view> p_known_keys) {
+    for (const std::string& key : p_data.get_all_keys()) {
+        if (std::ranges::find(p_known_keys, std::string_view(key)) == p_known_keys.end()) {
+            throw std::runtime_error("Unknown field '" + key + "' for " + std::string(p_type_name) + ".");
+        }
+    }
+}
+
+${concat {map {.classes data} declaration}}
+${concat {map {.classes data} implementation}}} // namespace WhiteBirdEngine
+
+#endif

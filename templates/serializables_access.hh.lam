@@ -1,0 +1,137 @@
+$;{
+Copyright 2026 OppositeNor
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+}
+$[Import* std]
+$[Import* reflection]
+$[Import codegen_inputs]
+$[# data [% {codegen_inputs::input_serializables_access}]]
+$;{Fn([Named], String). Renders one field name in list_fields.}
+$[# {field_name_line field} f"{            "${.name field}",}"]
+$;{Fn([List(Named)], String). Renders all field names in list_fields.}
+$[# {field_name_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields field_name_line}}}}]
+$;{Fn([Named], String). Renders the mutable get_field branch for one field.}
+$[# {field_access field} f"{        if (p_name == "${.name field}") {
+            if constexpr (std::same_as<T, decltype(SerializableType::${.name field})>) {
+                return p_serializable.${.name field};
+            } else {
+                throw std::runtime_error("Field type mismatch: " + std::string(p_name));
+            }
+        }}"]
+$;{Fn([List(Named)], String). Renders all mutable get_field branches.}
+$[# {field_access_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields field_access}}}}]
+$;{Fn([Named], String). Renders the const get_field branch for one field.}
+$[# {field_const field} f"{        if (p_name == "${.name field}") {
+            if constexpr (std::same_as<T, decltype(SerializableType::${.name field})>) {
+                return p_serializable.${.name field};
+            } else {
+                throw std::runtime_error("Field type mismatch: " + std::string(p_name));
+            }
+        }}"]
+$;{Fn([List(Named)], String). Renders all const get_field branches.}
+$[# {field_const_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields field_const}}}}]
+$;{Fn([Named], String). Renders the get_pointer_to_member branch for one field.}
+$[# {field_pointer field} f"{        if (p_name == "${.name field}") {
+            if constexpr (std::same_as<T, decltype(SerializableType::${.name field})>) {
+                return &SerializableType::${.name field};
+            } else {
+                throw std::runtime_error("Field type mismatch: " + std::string(p_name));
+            }
+        }}"]
+$;{Fn([List(Named)], String). Renders all get_pointer_to_member branches.}
+$[# {field_pointer_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields field_pointer}}}}]
+$;{Fn([ClassFields], String). Renders the SerializableAccess specialization for one class.}
+$[# {class_block cpp_class} f"{/**
+ * @class SerializableAccess<${.name cpp_class}>
+ * @brief Accessor for ${.name cpp_class}.
+ */
+template <>
+class SerializableAccess<${.name cpp_class}> {
+public:
+    SerializableAccess() = default;
+    ~SerializableAccess() {}
+    SerializableAccess(const SerializableAccess&) = delete;
+    SerializableAccess(SerializableAccess&&) = delete;
+    SerializableAccess& operator=(const SerializableAccess&) = delete;
+    SerializableAccess& operator=(SerializableAccess&&) = delete;
+
+    using SerializableType = ${.name cpp_class};
+
+    /**
+     * @brief List all fields of the serializable.
+     *
+     * @return A vector of field names.
+     */
+    static std::vector<std::string> list_fields() {
+        return {${field_name_lines {.fields cpp_class}}
+        };
+    }
+
+    /**
+     * @brief Get the field by name.
+     *
+     * @param p_serializable The serializable instance.
+     * @param p_name The name of the field.
+     * @return A reference to the field.
+     */
+    template <typename T>
+    T& get_field(SerializableType& p_serializable, std::string_view p_name) const {${field_access_lines {.fields cpp_class}}
+        throw std::runtime_error("Field not found: " + std::string(p_name));
+    }
+
+    /**
+     * @brief Get the field by name.
+     *
+     * @param p_serializable The serializable instance.
+     * @param p_name The name of the field.
+     * @return A reference to the field.
+     */
+    template <typename T>
+    const T& get_field(const SerializableType& p_serializable, std::string_view p_name) const {${field_const_lines {.fields cpp_class}}
+        throw std::runtime_error("Field not found: " + std::string(p_name));
+    }
+
+    /**
+     * @brief Get the pointer-to-member for a field by name.
+     *
+     * @param p_name The name of the field.
+     * @return The pointer-to-member for the field.
+     */
+    template <typename T>
+    T SerializableType::* get_pointer_to_member(std::string_view p_name) const {${field_pointer_lines {.fields cpp_class}}
+        throw std::runtime_error("Field not found: " + std::string(p_name));
+    }
+};
+}"]
+// ${.prefix data}
+#ifndef WBE_FILE_SERIALIZABLES_ACCESS_GEN_HH
+#define WBE_FILE_SERIALIZABLES_ACCESS_GEN_HH
+
+#include <concepts>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+${includes {.headers data}}
+namespace WhiteBirdEngine {
+
+
+template <typename T>
+class SerializableAccess {};
+
+${concat {map {.classes data} class_block}}} // namespace WhiteBirdEngine
+
+
+#endif
