@@ -26,7 +26,7 @@ git submodule update --init --recursive
 安装构建依赖：
 
 ```sh
-sudo pacman -S cmake clang ninja spirv-tools
+sudo pacman -S cmake clang ninja spirv-tools rust
 ```
 
 安装 [Miniforge](https://github.com/conda-forge/miniforge)，使用 Conda 管理构建环境。
@@ -47,7 +47,8 @@ conda env update -n white-bird-engine -f environment.yml
 conda activate white-bird-engine
 ```
 
-`environment.yml` 从 conda-forge 安装 Python 依赖，并指定 `libstdcxx-ng>=16`。
+`environment.yml` 从 conda-forge 安装 Python 依赖，并通过 pip 安装 `mesh-to-sdf` 和 Lamlet，同时指定 `libstdcxx-ng>=16`。
+Lamlet 的源码位于 `dependencies/lamlet` 子模块，并从该子模块的本地源码构建。
 该运行库提供 `GLIBCXX_3.4.35`，满足当前系统工具链构建的原生模型编译器的要求。
 更新环境即可解决 Conda 中旧版 `libstdc++.so.6` 的不兼容问题，无需使用 `LD_PRELOAD`。
 

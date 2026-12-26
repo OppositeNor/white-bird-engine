@@ -15,8 +15,6 @@ limitations under the License.
 }
 $[Import* std]
 $[Import* reflection]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_serializables_sd}]]
 $;{Fn([String], String). Renders one serialization alias as a C++ string literal.}
 $[# {alias_quoted alias} {++ "\"" {++ alias "\""}}]
 $;{Fn([List(String)], String). Renders a comma-separated list of quoted aliases.}
@@ -123,7 +121,8 @@ inline void SerializableSD<${.name cpp_class}>::deserialize_fields(const DataVal
 ${deserialize_field_lines {.fields cpp_class}}
 }
 }"]
-// ${.prefix data}
+$;{Fn([SerializablesSDInput], String). Renders the static serializer/deserializer header.}
+$[# {render data} f"{// ${.prefix data}
 #ifndef WBE_FILE_SERIALIZABLES_SD_GEN_HH
 #define WBE_FILE_SERIALIZABLES_SD_GEN_HH
 
@@ -171,4 +170,4 @@ inline void reject_unknown_serializable_keys(
 ${concat {map {.classes data} declaration}}
 ${concat {map {.classes data} implementation}}} // namespace WhiteBirdEngine
 
-#endif
+#endif}"]

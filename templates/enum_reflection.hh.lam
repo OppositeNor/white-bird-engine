@@ -15,8 +15,6 @@ limitations under the License.
 }
 $[Import* std]
 $[Import* reflection]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_enum_reflection}]]
 $;{Fn([EnumInput, String], String). Renders the error for a duplicate enum name or alias.}
 $[# {duplicate_error enum name} f"{#error "${.qualified_name enum}: the name or alias '$name' is declared more than once.
 }"]
@@ -43,7 +41,8 @@ ${join "\n" {map {.names enum} {^ {name} {name_line enum name}}}}
 };
 
 }"]
-// ${.prefix data}
+$;{Fn([EnumReflectionInput], String). Renders the enum reflection header.}
+$[# {render data} f"{// ${.prefix data}
 #ifndef WBE_FILE_ENUM_REFLECTION_GEN_HH
 #define WBE_FILE_ENUM_REFLECTION_GEN_HH
 
@@ -55,4 +54,4 @@ namespace WhiteBirdEngine {
 
 ${concat {map {.enums data} enum_block}}} // namespace WhiteBirdEngine
 
-#endif
+#endif}"]

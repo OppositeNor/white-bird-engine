@@ -14,8 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 }
 $[Import* std]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_teal_task_types}]]
 $;{Fn([TealField], String). Renders one field of a task params interface.}
 $[# {interface_field field} f"{        ${.name field}: ${.type field}}"]
 $;{Fn([TealInterface], String). Renders one task params interface declaration.}
@@ -25,7 +23,8 @@ ${join "\n" {map {.fields interface} interface_field}}
 }"}]
 $;{Fn([TealConstructor], String). Renders one typed task constructor signature.}
 $[# {constructor_line constructor} f"{    ${.method constructor}: function(params: ${.params_type constructor}, options?: TaskOptions): Task}"]
--- ${.prefix data}
+$;{Fn([TealTaskTypesInput], String). Renders the Teal task declarations.}
+$[# {render data} f"{-- ${.prefix data}
 -- Declarations of the task handles of render-graph recipes and the functions of rend_graph_utils.task, which implements
 -- them. Task parameter interfaces and constructors come from reflected render-task classes and their resource
 -- annotations. Import them as types only with `local type task_types = require("rend_graph_utils.task_types")`; recipes
@@ -89,4 +88,4 @@ ${join "\n" {map {.constructors data} constructor_line}}
     multiplex: function(desc: MultiplexDesc): Task
 end
 
-return task_types
+return task_types}"]

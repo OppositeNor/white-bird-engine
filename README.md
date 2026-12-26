@@ -38,21 +38,20 @@ From the repository root, create and activate the build environment:
 ```sh
 conda env create -f environment.yml
 conda activate white-bird-engine
-uv pip install --python python -r requirements.txt
 ```
 
 ### Windows
 
 Install Visual Studio 2022 or newer with the "Desktop development with C++" workload, CMake, the Vulkan SDK 1.4.340 or
 newer (required for `VK_EXT_descriptor_heap`), LLVM (clang is used only for the reflection metaparser; the engine itself
-is built with MSVC), and Git for Windows (its Git Bash runs KTX's version script).
+is built with MSVC), Rust through rustup (with `cargo` on `PATH`, for the Lamlet source build), and Git for Windows (its
+Git Bash runs KTX's version script).
 
 From the repository root, create and activate the build environment:
 
 ```powershell
 conda env create -f environment.yml
 conda activate white-bird-engine
-uv pip install --python python -r requirements.txt
 ```
 
 ### Updating the build environment
@@ -60,22 +59,23 @@ uv pip install --python python -r requirements.txt
 ```sh
 conda env update -n white-bird-engine -f environment.yml
 conda activate white-bird-engine
-uv pip install --python python -r requirements.txt
 ```
 
 `environment.yml` uses Conda's platform selectors, so the same file works on Linux and Windows. It installs the
-conda-forge Python dependencies and `uv`; `uv` installs the pip-only `mesh-to-sdf` and Lamlet packages from
-`requirements.txt`.
+conda-forge Python dependencies and, through Conda's pip section, the pip-only `mesh-to-sdf` package and Lamlet. Lamlet
+is built from the pinned `dependencies/lamlet` submodule.
 On Linux it also requests `libstdcxx-ng>=16` from conda-forge.
 The runtime provides `GLIBCXX_3.4.35`, required by the native model compiler when built with the current system toolchain.
 Updating the environment resolves the older Conda `libstdc++.so.6` mismatch without an `LD_PRELOAD` workaround.
 
 The build script builds the local `wbe-utils-model-compiler` and pyktx bindings automatically; no separate package
 installation is needed. Keep the environment activated when running `build.py`, `./build-debug`, or `validation.py`.
-Code generation uses Lamlet. Its pinned 0.4.5 source build needs a Rust toolchain with Cargo, which the package manager
-command above installs on Linux; on Windows install Rust through the rustup installer and keep `cargo` on `PATH`.
-Templates live in `templates/*.lam`; shared generation helpers and native input interfaces live in
-`templates/common/*.lam`. Python supplies each template's typed input through a registered native and a compile input.
+Code generation uses Lamlet. Its source is the pinned `dependencies/lamlet` submodule; its 0.4.5 extension is built
+when the environment is created or updated and needs a Rust toolchain with Cargo, which the package manager command above
+installs on Linux and rustup installs on Windows.
+Templates live in `templates/*.lam` and shared generation helpers live in `templates/common/*.lam`. Each template
+defines a `render(data)` function; Python prepares the data from reflection metadata and the attribute categories and
+passes it to that function.
 
 The first build fetches Slang and its submodules and builds the revision pinned in
 `build_script/build_dependency/build_dependency_slang.py`. All targets share the compiler under

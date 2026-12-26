@@ -54,9 +54,6 @@ jobs:
           activate-environment: white-bird-engine
           conda-remove-defaults: "true"
 
-      - name: Install Python packages
-        run: uv pip install --python python -r requirements.txt
-
       - name: Toolchain versions
         run: |
           clang --version | head -n 1

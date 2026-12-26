@@ -567,15 +567,15 @@ Document contracts, ownership, threading, and errors; do not restate signatures.
   metadata keeps as trimmed text in `attribute_parameters`; there is no assignment syntax. Declare serialization aliases as
   `WBE_SERIALIZATION_ALIASES(name, ...)`, each a name of letters, digits, and underscores.
 - Generated artifacts live in `*.gen.*` files; regenerated automatically each build. Do not edit by hand.
-- Templates for codegen live in `templates/*.lam` and are direct Lamlet documents. `templates/common/codegen_inputs.lam`
-  declares each template's input type and `Static` native contract; `LamletRenderer` registers the Python native
-  implementations and passes the prepared input as a compile input with `compile_inputs`. The template binds it with
-  `[% ...]`, then uses it in prose regions. `template_data.py` supplies the shared input projections, and
-  `templates/common/reflection.lam` holds shared emitters.
+- Templates for codegen live in `templates/*.lam`. Each template defines a `render(data)` function that receives the
+  prepared input and returns the generated text. Lamlet infers the parameter's structural record constraints from the
+  fields the function uses. `LamletRenderer` compiles each template once and calls `render` through its Python instance;
+  `template_data.py` prepares the input from reflection metadata and the configured attribute categories, and
+  `templates/common/reflection.lam` holds shared emitters. No template input types or natives are declared in Lamlet.
 - Codegen helper functions carry a one-line Lamlet doc comment immediately above the declaration. Mirror `std` and write the
   signature as `Fn([ArgTypes], ReturnType). Description.`: use `$;{...}` before the declaration in rendered templates so the
   doc stays out of generated output, and use prose in package documents. The signatures are documentation; Lamlet still
-  infers the checked types. Shared input types are the `Type` values in `templates/common/codegen_inputs.lam`.
+  infers the checked types.
 - Each `[[generate]]` entry of a `generate.toml` supports `${name}` replacement in `output_name`, `template`, `out_dir`, and nested string values under `data`. Per-entry `params` override built-ins; built-ins include `build_target`, `build_dir`, `binary_dir`, `root_dir`, `include_dir`, `source_dir`, `project_dir`,
   and `project_script_dir` (the last two name the engine's own root and script directory when building without a project).
 

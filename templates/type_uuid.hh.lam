@@ -15,8 +15,6 @@ limitations under the License.
 }
 $[Import* std]
 $[Import* reflection]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_type_uuid}]]
 $;{Fn([ClassBase], String). Renders the TypeUUID specialization for one class.}
 $[# {type_block type} f"{/**
  * @class TypeUUID<${.name type}>
@@ -32,7 +30,8 @@ struct TypeUUID<${.name type}> {
 }"]
 $;{Fn([ClassBase, String], String). Renders one TypeUUIDManager name registration.}
 $[# {registration type name} {++ "\n" f"{        register_type_name("$name", TypeUUID<${.name type}>::UUID);}"}]
-// ${.prefix data}
+$;{Fn([TypeUUIDInput], String). Renders the type UUID header.}
+$[# {render data} f"{// ${.prefix data}
 #ifndef WBE_FILE_TYPE_UUID_GEN_HH
 #define WBE_FILE_TYPE_UUID_GEN_HH
 
@@ -120,4 +119,4 @@ private:
 
 } // namespace WhiteBirdEngine
 
-#endif
+#endif}"]

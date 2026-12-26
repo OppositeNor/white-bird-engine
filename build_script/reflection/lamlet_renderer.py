@@ -19,32 +19,9 @@ from typing import Any
 
 import lamlet
 
-CODEGEN_NATIVE_API_IDS = (
-    "wbe.codegen/type_uuid",
-    "wbe.codegen/label_manager",
-    "wbe.codegen/cla_config",
-    "wbe.codegen/serializable_impl",
-    "wbe.codegen/serializable_factory",
-    "wbe.codegen/serializables_access",
-    "wbe.codegen/serializables_sd",
-    "wbe.codegen/enum_reflection",
-    "wbe.codegen/rend_task_registry",
-    "wbe.codegen/teal_types",
-    "wbe.codegen/teal_task_types",
-    "wbe.codegen/teal_res_types",
-    "wbe.codegen/teal_rend_graph_tasks",
-    "wbe.codegen/tlconfig",
-    "wbe.codegen/executable_test",
-)
-
-
-def _read_compile_input(context: lamlet.NativeContext) -> Any:
-    """Read the prepared data passed to the code-generation templates."""
-    return context.input("data")
-
 
 class LamletRenderer:
-    """Own the Lamlet engine and native implementations used by one code generator."""
+    """Own the compiled Lamlet templates used by one code generator."""
 
     def __init__(self, template_dir: Path) -> None:
         """Load the shared Lamlet packages and prepare the template engine.
@@ -54,6 +31,7 @@ class LamletRenderer:
         """
         self._template_dir = template_dir
         self._engine = lamlet.Engine()
+        self._documents: dict[str, lamlet.Document] = {}
         common_dir = template_dir / "common"
         if common_dir.is_dir():
             for source_path in sorted(common_dir.glob("*.lam")):
@@ -61,12 +39,9 @@ class LamletRenderer:
                     source_path.stem,
                     source_path.read_text(encoding="utf-8"),
                 )
-        for api_id in CODEGEN_NATIVE_API_IDS:
-            self._engine.add_native(api_id, _read_compile_input)
-        self._engine.set_require_linked(True)
 
     def render(self, template: str, data: dict[str, Any]) -> str:
-        """Render a direct Lamlet document using a prepared compile-time input.
+        """Render a template's ``render`` function with a prepared input value.
 
         Args:
             template: The template path relative to the template directory.
@@ -77,22 +52,24 @@ class LamletRenderer:
 
         Raises:
             FileNotFoundError: If the template does not exist.
-            RuntimeError: If Lamlet cannot compile or evaluate the template, or if rendering does not produce a
+            RuntimeError: If Lamlet cannot compile or evaluate the template, or if the entry point does not return a
                 string.
         """
-        template_path = self._template_dir / template
-        if not template_path.is_file():
-            raise FileNotFoundError(f"Lamlet template not found: {template_path}")
+        document = self._documents.get(template)
+        if document is None:
+            template_path = self._template_dir / template
+            if not template_path.is_file():
+                raise FileNotFoundError(f"Lamlet template not found: {template_path}")
+            try:
+                document = self._engine.compile(
+                    template_path.read_text(encoding="utf-8"),
+                    filename=str(template_path),
+                )
+            except lamlet.LamletError as error:
+                raise RuntimeError(f"Failed to compile Lamlet template '{template}': {error}") from error
+            self._documents[template] = document
         try:
-            document = self._engine.compile(
-                template_path.read_text(encoding="utf-8"),
-                filename=str(template_path),
-                compile_inputs={"data": data},
-            )
-        except lamlet.LamletError as error:
-            raise RuntimeError(f"Failed to compile Lamlet template '{template}': {error}") from error
-        try:
-            output = document.render()
+            output = document.instance().call("render", data)
         except lamlet.LamletError as error:
             raise RuntimeError(f"Failed to render Lamlet template '{template}': {error}") from error
         if not isinstance(output, str):

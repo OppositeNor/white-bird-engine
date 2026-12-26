@@ -15,8 +15,6 @@ limitations under the License.
 }
 $[Import* std]
 $[Import* reflection]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_cla_config}]]
 $;{Fn([Named, String], String). Renders one boost::program_options option line for a field and its class.}
 $[# {option field class_name} f"{            ("${.name field}", boost::program_options::value<decltype($class_name::${.name field})>(), "Override ${.name field}.")}"]
 $;{Fn([Named], String). Renders the assignment of one parsed option to its field.}
@@ -38,7 +36,8 @@ ${join "\n" {map {.fields cpp_class} apply}}
     }
 };
 }"]
-// ${.prefix data}
+$;{Fn([ClaConfigInput], String). Renders the command-line configuration header.}
+$[# {render data} f"{// ${.prefix data}
 #ifndef WBE_FILE_CLA_CONFIG_GEN_HH
 #define WBE_FILE_CLA_CONFIG_GEN_HH
 
@@ -63,4 +62,4 @@ public:
 ${concat {map {.classes data} class_block}}
 } // namespace WhiteBirdEngine
 
-#endif
+#endif}"]

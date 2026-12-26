@@ -14,8 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 }
 $[Import* std]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_label_manager}]]
 $;{Fn([Named], String). Renders the static LabelName specialization for one label.}
 $[# {label_block label} f"{/**
  * @class LabelName<static_hash("${.name label}")>
@@ -29,7 +27,8 @@ struct LabelName<static_hash("${.name label}")> {
 $;{Fn([Named], String). Renders the dynamic label map insertions for one label.}
 $[# {dynamic_lines label} f"{        label_to_name.insert({static_hash("${.name label}"), std::string("${.name label}")});
         name_to_label.insert({std::string("${.name label}"), static_hash("${.name label}")});}"]
-// ${.prefix data}
+$;{Fn([LabelManagerInput], String). Renders the label manager header.}
+$[# {render data} f"{// ${.prefix data}
 #ifndef WBE_FILE_LABEL_MANAGER_GEN_HH
 #define WBE_FILE_LABEL_MANAGER_GEN_HH
 
@@ -126,4 +125,4 @@ private:
 
 } // namespace WhiteBirdEngine
 
-#endif
+#endif}"]

@@ -1,5 +1,0 @@
-# pip-only; its dependencies come from the conda environment (environment.yml).
-mesh-to-sdf==0.0.15
-
-# Code-generation templates. Lamlet 0.4.5 is not on PyPI; build it from the tagged source revision.
-lamlet @ git+https://github.com/lamlet/lamlet.git@v0.4.5#subdirectory=crates/lamlet-python

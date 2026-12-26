@@ -14,8 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 }
 $[Import* std]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_teal_rend_graph_tasks}]]
 $;{Fn([String], String). Renders the optional Teal name field for a resource-field literal.}
 $[# {name_prefix name} {!if {= name ""} "" {++ "name = \"" {++ name "\", "}}}]
 $;{Fn([String], String). Renders the optional Teal expected_type field for a resource-field literal.}
@@ -43,7 +41,8 @@ $;{Fn([TaskConstructor], String). Renders one render-task constructor installer.
 $[# {install_line constructor} f"{    module.${.method constructor} = function(params: any, options?: task_types.TaskOptions): task_types.Task
         return make_task("${.type constructor}", params, options, ${.method constructor}_fields)
     end}"]
--- ${.prefix data}
+$;{Fn([TealRendGraphTasksInput], String). Renders the Teal render-task installer.}
+$[# {render data} f"{-- ${.prefix data}
 -- Installs the constructors of the render tasks annotated WBE_REND_TASK(<method>). Public task and params types live
 -- in task_types; this implementation module only describes fields for lowering and installs task constructors.
 
@@ -83,4 +82,4 @@ function rend_graph_tasks.install(module: task_types,
 ${join "\n" {map {.constructors data} install_line}}
 end
 
-return rend_graph_tasks
+return rend_graph_tasks}"]

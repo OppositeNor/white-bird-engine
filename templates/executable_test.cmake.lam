@@ -14,8 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 }
 $[Import* std]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_executable_test}]]
 $;{Fn([String, String], String). Renders the CMake source declaration for one test executable source or glob.}
 $[# {source_line exe_name source} {!if {endsWith source "/*"}
     {++ f"{file(GLOB TEST_SOURCES_${str exe_name}_DIRECTORY CONFIGURE_DEPENDS "$${CMAKE_CURRENT_SOURCE_DIR}/$source")}" {++ "\n" f"{list(APPEND TEST_SOURCES_$exe_name $${TEST_SOURCES_${str exe_name}_DIRECTORY})}"}}
@@ -41,8 +39,10 @@ if (WBE_USE_RPATH_LIBRARY)
     )
 endif()
 }"]
-# ${.prefix data}
+$;{Fn([ExecutableTestInput], String). Renders the test executable CMake file.}
+$[# {render data} f"{# ${.prefix data}
 
 set(TEST_NAME ${.name data})
 
 ${join "\n" {map {.exes data} exe_block}}
+}"]

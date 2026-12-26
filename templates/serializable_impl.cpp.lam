@@ -15,8 +15,6 @@ limitations under the License.
 }
 $[Import* std]
 $[Import* reflection]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_serializable_impl}]]
 $;{Fn([ClassBase], String). Renders the serialize and deserialize definitions for one serializable class.}
 $[# {serializable_block cpp_class} {++ "\n" f"{void ${.name cpp_class}::serialize(DataValue& p_data) const {
     SerializableSD<${.name cpp_class}>::serialize(p_data, *this);
@@ -25,10 +23,11 @@ void ${.name cpp_class}::deserialize(const DataValue& p_data) {
     SerializableSD<${.name cpp_class}>::deserialize(p_data, *this);
 }
 }"}]
-// ${.prefix data}
+$;{Fn([SerializableImplInput], String). Renders the serializable implementation source.}
+$[# {render data} f"{// ${.prefix data}
 
 ${includes {.headers data}}#include "generated/serializables_sd.gen.hh"
 
 namespace WhiteBirdEngine {
 ${concat {map {.classes data} serializable_block}}
-} // namespace WhiteBirdEngine
+} // namespace WhiteBirdEngine}"]

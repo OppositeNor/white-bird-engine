@@ -28,5 +28,8 @@ dependencies:
   - scikit-image
   - scikit-learn
   - trimesh
-  # Installs the pip-only requirements from requirements.txt; see the README.
-  - uv
+  # Installs the pip-only packages. Lamlet is built from the dependencies/lamlet submodule.
+  - pip
+  - pip:
+      - mesh-to-sdf==0.0.15
+      - ./dependencies/lamlet/crates/lamlet-python

@@ -17,7 +17,7 @@ import unittest
 
 import lamlet
 
-from build_script.reflection.lamlet_renderer import CODEGEN_NATIVE_API_IDS, LamletRenderer
+from build_script.reflection.lamlet_renderer import LamletRenderer
 from build_script.reflection.metadata_types import (
     ClassMetadata,
     EnumMetadata,
@@ -165,11 +165,6 @@ class TemplateDataTest(unittest.TestCase):
         self.assertIn('    { name = "pipeline", kind = "resource", scope = "graph" },', output)
         self.assertIn('make_task("wire_compute", params, options, compute_fields)', output)
 
-    def test_native_api_ids_are_declared_in_the_interface_package(self) -> None:
-        interface = (_ROOT / "templates/common/codegen_inputs.lam").read_text()
-        for api_id in CODEGEN_NATIVE_API_IDS:
-            self.assertIn(f'"{api_id}"', interface)
-
     def test_template_helper_functions_have_doc_comments(self) -> None:
         for path in sorted((_ROOT / "templates").glob("*.lam")):
             lines = path.read_text(encoding="utf-8").splitlines()
@@ -181,15 +176,15 @@ class TemplateDataTest(unittest.TestCase):
                     f"{path.name}:{index + 1}: helper function needs a one-line Lamlet doc comment",
                 )
 
-    def test_shared_function_and_native_contracts_have_doc_comments(self) -> None:
+    def test_shared_functions_have_doc_comments(self) -> None:
         for path in sorted((_ROOT / "templates/common").glob("*.lam")):
             lines = path.read_text(encoding="utf-8").splitlines()
             for index, line in enumerate(lines):
-                if not (line.startswith("$[# {") or line.startswith("$[Native ")):
+                if not line.startswith("$[# {"):
                     continue
                 self.assertTrue(
                     index > 0 and lines[index - 1].startswith("Fn("),
-                    f"{path.name}:{index + 1}: shared function or native contract needs a Lamlet doc comment",
+                    f"{path.name}:{index + 1}: shared function needs a Lamlet doc comment",
                 )
 
     def test_every_generation_template_has_data_preparation(self) -> None:

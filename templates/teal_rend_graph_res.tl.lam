@@ -14,13 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 }
 $[Import* std]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_teal_res_types}]]
 $;{Fn([Registration], String). Renders one registered-resource constructor installer.}
 $[# {install_line registration} f"{    module.${.method registration} = function(key: string, description?: any): res_types.Resource
         return make_registered(key, "${.description_type registration}", "${.object_type registration}", description)
     end}"]
--- ${.prefix data}
+$;{Fn([TealResTypesInput], String). Renders the Teal registered-resource installer.}
+$[# {render data} f"{-- ${.prefix data}
 -- Installs the registered-resource constructors of the description structs annotated
 -- WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>). Their declarations live in res_types.
 
@@ -37,4 +36,4 @@ function rend_graph_res.install(module: res_types,
 ${join "\n" {map {.registrations data} install_line}}
 end
 
-return rend_graph_res
+return rend_graph_res}"]

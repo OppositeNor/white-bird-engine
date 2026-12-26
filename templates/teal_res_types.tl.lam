@@ -14,11 +14,10 @@ See the License for the specific language governing permissions and
 limitations under the License.
 }
 $[Import* std]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_teal_res_types}]]
 $;{Fn([Registration], String). Renders one registered-resource constructor signature.}
 $[# {registration_line registration} f"{    ${.method registration}: function(key: string, description?: wbe.${.description_type registration}): Resource}"]
--- ${.prefix data}
+$;{Fn([TealResTypesInput], String). Renders the Teal resource declarations.}
+$[# {render data} f"{-- ${.prefix data}
 -- Declarations of the resource handles of render-graph recipes and the functions of rend_graph_utils.res, which
 -- implements them. The registered-resource constructors come from the description structs annotated
 -- WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>), which rend_graph_utils.rend_graph_res installs. Import them as
@@ -90,4 +89,4 @@ ${join "\n" {map {.registrations data} registration_line}}
     import: function(id: string): Resource
 end
 
-return res_types
+return res_types}"]

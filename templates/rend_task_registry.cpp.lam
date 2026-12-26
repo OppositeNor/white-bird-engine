@@ -15,8 +15,6 @@ limitations under the License.
 }
 $[Import* std]
 $[Import* reflection]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_rend_task_registry}]]
 $;{Fn([String], String). Renders one generated #error directive.}
 $[# {error_line message} f"{#error "$message"
 }"]
@@ -29,7 +27,8 @@ $[# {dispatch_entry task name} f"{    {.name = "$name",
         .make_factory = &make_rend_task_factory<${.name task}>,
         .add_task = &add_rend_task<${.name task}>,
         .prepare_task = &prepare_rend_task<${.name task}>},}"]
-// ${.prefix data}
+$;{Fn([RendTaskRegistryInput], String). Renders the render-task registry source.}
+$[# {render data} f"{// ${.prefix data}
 #include "function/rend_vk/rend_task_registry_vk.hh"
 ${includes {map {.tasks data} .in_header}}#include "core/memory/unique.hh"
 #include "core/data/data_value.hh"
@@ -209,4 +208,4 @@ std::span<const std::string_view> RendTaskRegistryVK::get_task_types() {
     return REND_TASK_TYPE_NAMES;
 }
 
-} // namespace WhiteBirdEngine
+} // namespace WhiteBirdEngine}"]

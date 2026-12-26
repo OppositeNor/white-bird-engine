@@ -20,7 +20,7 @@ import unittest
 from build_script.reflection.lamlet_renderer import LamletRenderer
 
 _ROOT = Path(__file__).resolve().parents[3]
-_TYPE_UUID_INPUT: dict[str, Any] = {
+_INPUT: dict[str, Any] = {
     "prefix": "tag",
     "classes": [
         {"name": "a", "in_header": "a.hh", "aliases": []},
@@ -44,20 +44,21 @@ class LamletRendererTest(unittest.TestCase):
     def _renderer(self) -> LamletRenderer:
         return LamletRenderer(self._templates)
 
-    def _write_type_uuid_template(self) -> None:
+    def _write_template(self) -> None:
         self._write(
             "values.lam",
             '''$[Import* std]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_type_uuid}]]
-// ${.prefix data}
+$[# {render data} f"{// ${.prefix data}
 ${join "," {map {.classes data} .name}}
+}"]
 ''',
         )
 
-    def test_renders_nested_records_and_lists(self) -> None:
-        self._write_type_uuid_template()
-        output = self._renderer().render("values.lam", _TYPE_UUID_INPUT)
+    def test_renders_structural_records_and_lists(self) -> None:
+        self._write_template()
+        data = dict(_INPUT)
+        data["ignored"] = {"the": "template does not need to declare this"}
+        output = self._renderer().render("values.lam", data)
         self.assertEqual(output, "// tag\na,b\n")
 
     def test_shared_package_is_available_to_templates(self) -> None:
@@ -70,33 +71,32 @@ $[# {decorate value} {++ "[" {++ value "]"}}]
         self._write(
             "uses_shared.lam",
             '''$[Import* std]
-$[Import codegen_inputs]
 $[Import* shared]
-$[# data [% {codegen_inputs::input_type_uuid}]]
-${decorate {.prefix data}}
+$[# {render data} f"{${decorate {.prefix data}}
+}"]
 ''',
         )
-        self.assertEqual(self._renderer().render("uses_shared.lam", _TYPE_UUID_INPUT), "[tag]\n")
+        self.assertEqual(self._renderer().render("uses_shared.lam", _INPUT), "[tag]\n")
 
     def test_missing_template_fails(self) -> None:
         with self.assertRaises(FileNotFoundError):
             self._renderer().render("missing.lam", {})
 
-    def test_invalid_input_type_fails(self) -> None:
-        self._write_type_uuid_template()
+    def test_missing_render_function_fails(self) -> None:
+        self._write("missing_render.lam", '$[# {other data} 42]\n')
         with self.assertRaises(RuntimeError):
+            self._renderer().render("missing_render.lam", _INPUT)
+
+    def test_missing_data_field_fails_at_render_time(self) -> None:
+        self._write_template()
+        with self.assertRaises(RuntimeError) as context:
             self._renderer().render("values.lam", {"prefix": "tag"})
+        self.assertIn("classes", str(context.exception))
 
     def test_compilation_diagnostics_name_the_template(self) -> None:
-        self._write(
-            "check.lam",
-            '''$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_type_uuid}]]
-${missing_name}
-''',
-        )
+        self._write("check.lam", '$[# {render data} f"{${missing_name}}"]\n')
         with self.assertRaises(RuntimeError) as context:
-            self._renderer().render("check.lam", _TYPE_UUID_INPUT)
+            self._renderer().render("check.lam", _INPUT)
         message = str(context.exception)
         self.assertIn("check.lam", message)
         self.assertIn("missing_name", message)
@@ -105,33 +105,25 @@ ${missing_name}
         self._write(
             "runtime.lam",
             '''$[Import* std]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_type_uuid}]]
-${error "boom"}
+$[# {render data} {error "boom"}]
 ''',
         )
         with self.assertRaises(RuntimeError) as context:
-            self._renderer().render("runtime.lam", _TYPE_UUID_INPUT)
+            self._renderer().render("runtime.lam", _INPUT)
         message = str(context.exception)
         self.assertIn("runtime.lam", message)
         self.assertIn("boom", message)
 
-    def test_non_text_region_fails(self) -> None:
-        self._write(
-            "non_text.lam",
-            """$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_type_uuid}]]
-${.classes data}
-""",
-        )
+    def test_non_string_result_fails(self) -> None:
+        self._write("non_string.lam", '$[# {render data} 42]\n')
         with self.assertRaises(RuntimeError):
-            self._renderer().render("non_text.lam", _TYPE_UUID_INPUT)
+            self._renderer().render("non_string.lam", _INPUT)
 
-    def test_repeated_rendering_uses_different_compile_inputs(self) -> None:
-        self._write_type_uuid_template()
+    def test_repeated_rendering_uses_different_values(self) -> None:
+        self._write_template()
         renderer = self._renderer()
-        first = {"prefix": "first", "classes": _TYPE_UUID_INPUT["classes"]}
-        second = {"prefix": "second", "classes": _TYPE_UUID_INPUT["classes"]}
+        first = {"prefix": "first", "classes": _INPUT["classes"]}
+        second = {"prefix": "second", "classes": _INPUT["classes"]}
         self.assertEqual(renderer.render("values.lam", first), "// first\na,b\n")
         self.assertEqual(renderer.render("values.lam", second), "// second\na,b\n")
 

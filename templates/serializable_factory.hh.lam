@@ -15,8 +15,6 @@ limitations under the License.
 }
 $[Import* std]
 $[Import* reflection]
-$[Import codegen_inputs]
-$[# data [% {codegen_inputs::input_serializable_factory}]]
 $;{Fn([FactoryClass, String], String). Renders one factory name or alias registration.}
 $[# {register_line cpp_class name} f"{        register_serializable_name("$name", ${.index cpp_class});}"]
 $;{Fn([FactoryClass], String). Renders the registrations for a class name and its aliases.}
@@ -48,7 +46,8 @@ $[# {in_place_case cpp_class} f"{        case ${.index cpp_class}:
                 throw std::runtime_error("Serializable type '" + std::string(p_serializable_name) +
                                          "' cannot be returned as Serializable or does not support this parser data type.");
             }}"]
-// ${.prefix data}
+$;{Fn([SerializableFactoryInput], String). Renders the serializable factory header.}
+$[# {render data} f"{// ${.prefix data}
 #ifndef WBE_FILE_SERIALIZABLE_FACTORY_GEN_HH
 #define WBE_FILE_SERIALIZABLE_FACTORY_GEN_HH
 
@@ -167,4 +166,4 @@ private:
 
 } // namespace WhiteBirdEngine
 
-#endif
+#endif}"]
