@@ -15,6 +15,7 @@ limitations under the License.
 }
 $[Import* std]
 $[Import* reflection]
+$[Import* codegen]
 $;{Fn([String], String). Renders one serialization alias as a C++ string literal.}
 $[# {alias_quoted alias} {++ "\"" {++ alias "\""}}]
 $;{Fn([List(String)], String). Renders a comma-separated list of quoted aliases.}
@@ -29,7 +30,7 @@ $;{Fn([List(String)], String). Renders the base-class serialize calls for all pa
 $[# {serialize_parent_lines parents} {!if {isEmpty parents} "" {++ "\n" {join "\n" {map parents serialize_parent}}}}]
 $;{Fn([List(String)], String). Renders the base-class deserialize_fields calls for all parents.}
 $[# {deserialize_parent_lines parents} {!if {isEmpty parents} "" {++ "\n" {join "\n" {map parents deserialize_parent}}}}]
-$;{Fn([FieldInput], String). Renders the serialization statements for one field.}
+$;{Fn([{name: String, aliases: List(String), is_optional: Bool, is_required: Bool}], String). Renders the serialization statements for one field.}
 $[# {serialize_field field} {!if {.is_optional field}
     f"{    if (p_serializable.${.name field}.has_value()) {
         SerializableSD<decltype(p_serializable.${.name field})>::serialize(result, p_serializable.${.name field});
@@ -39,7 +40,7 @@ $[# {serialize_field field} {!if {.is_optional field}
     f"{    SerializableSD<decltype(p_serializable.${.name field})>::serialize(result, p_serializable.${.name field});
     p_data.set_entry("${.name field}", result);
     result = DataValue();}"}]
-$;{Fn([FieldInput], String). Renders the deserialization statements for one field.}
+$;{Fn([{name: String, aliases: List(String), is_optional: Bool, is_required: Bool}], String). Renders the deserialization statements for one field.}
 $[# {deserialize_field field} {!if {.is_required field}
     f"{    const std::string_view field_key_${.name field} =
         find_serializable_key(p_data, "${.name field}", { ${alias_list {.aliases field}} });
@@ -56,11 +57,11 @@ $[# {deserialize_field field} {!if {.is_required field}
     } else {
         reset_if_optional(p_serializable.${.name field});
     }}"}]
-$;{Fn([List(FieldInput)], String). Renders the serialization statements for all fields.}
+$;{Fn([List({name: String, aliases: List(String), is_optional: Bool, is_required: Bool})], String). Renders the serialization statements for all fields.}
 $[# {serialize_field_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields serialize_field}}}}]
-$;{Fn([List(FieldInput)], String). Renders the deserialization statements for all fields.}
+$;{Fn([List({name: String, aliases: List(String), is_optional: Bool, is_required: Bool})], String). Renders the deserialization statements for all fields.}
 $[# {deserialize_field_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields deserialize_field}}}}]
-$;{Fn([SDClass], String). Renders the SerializableSD class declaration for one class.}
+$;{Fn([{name: String, extended_parents: List(String), fields: List({name: String, aliases: List(String), is_optional: Bool, is_required: Bool}), strict: Bool, known_keys: List(String)}], String). Renders the SerializableSD class declaration for one class.}
 $[# {declaration cpp_class} f"{/**
  * @class SerializableSD<${.name cpp_class}>
  * @brief Serializer/deserializer for ${.name cpp_class}.
@@ -107,7 +108,7 @@ ${!if {.strict cpp_class} f"{     * Strict: a key that is neither a field nor a 
     static void deserialize_fields(const DataValue& p_data, ObjType& p_serializable);
 };
 }"]
-$;{Fn([SDClass], String). Renders the SerializableSD method definitions for one class.}
+$;{Fn([{name: String, extended_parents: List(String), fields: List({name: String, aliases: List(String), is_optional: Bool, is_required: Bool}), strict: Bool, known_keys: List(String)}], String). Renders the SerializableSD method definitions for one class.}
 $[# {implementation cpp_class} f"{inline void SerializableSD<${.name cpp_class}>::serialize(DataValue& p_data, const ObjType& p_serializable) {${serialize_parent_lines {.extended_parents cpp_class}}
     DataValue result;${serialize_field_lines {.fields cpp_class}}
 }
@@ -121,12 +122,40 @@ inline void SerializableSD<${.name cpp_class}>::deserialize_fields(const DataVal
 ${deserialize_field_lines {.fields cpp_class}}
 }
 }"]
-$;{Fn([SerializablesSDInput], String). Renders the static serializer/deserializer header.}
-$[# {render data} f"{// ${.prefix data}
+$;{Fn([{name: String, type: String, attribute: List(String), aliases: List(String)}], {name: String, aliases: List(String), is_optional: Bool, is_required: Bool}). Derives the serializer field input from one reflected field.}
+$[# {sdField field}
+  {. name {.name field}
+     aliases {.aliases field}
+     is_optional {containsText {.type field} "std::optional<"}
+     is_required {contains {.attribute field} "WBE_REFLECT_REQUIRED"}}]
+$;{Fn([List({name: String, extended_parents: List(String), fields: List({name: String, ...}), ...}), {name: String, extended_parents: List(String), fields: List({name: String, ...}), ...}, List(String)], List(String)). The serializable keys accepted by one class and its reflected bases.}
+$[# {knownKeys classes cpp_class visiting}
+  [# {unchecked}
+    [# visit {cons {.name cpp_class} visiting}]
+    [# parentKeys {fold {.extended_parents cpp_class} {'} {^ {keys parentName}
+        {caseOption {find classes {^ {parent} {= {.name parent} parentName}}}
+          {^ {} keys}
+          {^ {parent} {append keys {knownKeys classes parent visit}}}}}}]
+    {fold {.fields cpp_class} parentKeys {^ {keys field} {append keys {cons {.name field} {.aliases field}}}}}]
+  {!if {contains visiting {.name cpp_class}}
+    {error f"{The reflected base classes of ${.name cpp_class} contain a cycle.}"}
+    {unchecked}}]
+$;{Fn([List({name: String, extended_parents: List(String), fields: List({name: String, ...}), ...}), {name: String, extended_parents: List(String), fields: List({name: String, type: String, attribute: List(String), aliases: List(String)}), attribute: List(String), ...}, List(String)], {name: String, extended_parents: List(String), fields: List({name: String, aliases: List(String), is_optional: Bool, is_required: Bool}), strict: Bool, known_keys: List(String)}). Derives the serializer class input from one reflected class.}
+$[# {sdClass classes cpp_class strictCategories}
+  {. name {.name cpp_class}
+     extended_parents {.extended_parents cpp_class}
+     fields {map {.fields cpp_class} sdField}
+     strict {hasCategory {.attribute cpp_class} strictCategories}
+     known_keys {knownKeys classes cpp_class {'}}}]
+$;{Fn([{_prefix: String, metadata: {classes: List({name: String, extended_parents: List(String), fields: List({name: String, ...}), attribute: List(String), ...}), ...}, static_serializables: List(String), strict_deserializations: List(String)}], String). Renders the static serializer/deserializer header.}
+$[# {render data}
+  [# classes {selectedItems {.classes {.metadata data}} {.static_serializables data}}]
+  [# entries {map classes {^ {cpp_class} {sdClass {.classes {.metadata data}} cpp_class {.strict_deserializations data}}}}]
+  f"{// ${._prefix data}
 #ifndef WBE_FILE_SERIALIZABLES_SD_GEN_HH
 #define WBE_FILE_SERIALIZABLES_SD_GEN_HH
 
-${includes {.headers data}}#include "core/data/data_value.hh"
+${includes {map classes .in_header}}#include "core/data/data_value.hh"
 #include "core/reflection/reflection_defs.hh"
 #include "core/reflection/serializable_sd.hh"
 #include "generated/enum_reflection.gen.hh"
@@ -167,7 +196,7 @@ inline void reject_unknown_serializable_keys(
     }
 }
 
-${concat {map {.classes data} declaration}}
-${concat {map {.classes data} implementation}}} // namespace WhiteBirdEngine
+${concat {map entries declaration}}
+${concat {map entries implementation}}} // namespace WhiteBirdEngine
 
 #endif}"]

@@ -63,7 +63,8 @@ Every `generate.toml` in the repo is used (except under `.cache`, `.git`, `.gith
 from the entry's `params`, then built-ins (`build_target`, `build_dir`, `binary_dir`, `root_dir`, `include_dir`,
 `source_dir`), then environment variables; an unresolved name is an error. A `data` string value starting with `.` is
 replaced by the reflection attribute named by its data **key** (the `gen_info` lists plus `metadata`); keys starting with
-`_` are rejected.
+`_` are rejected. Reflection models and configuration tables become Lamlet records, mapping-typed model fields become
+sorted key/value pairs, and templates select and derive their own input from the resulting data.
 
 | Output | Template | generate.toml |
 | --- | --- | --- |

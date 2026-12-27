@@ -18,31 +18,33 @@ $;{Fn([String], String). Renders the optional Teal name field for a resource-fie
 $[# {name_prefix name} {!if {= name ""} "" {++ "name = \"" {++ name "\", "}}}]
 $;{Fn([String], String). Renders the optional Teal expected_type field for a resource-field literal.}
 $[# {expected_suffix expected} {!if {= expected ""} "" {++ ", expected_type = \"" {++ expected "\""}}}]
-$;{Fn([List(ResourceNode), Int], String). Renders one resource-field literal and its nested field tree.}
+$;{Fn([List({kind: String, name: String, scope: String, expected_type: String, element: Int, fields: List(Int)}), Int], String). Renders one resource-field literal and its nested field tree.}
 $[# {field_literal nodes index}
   [# node {nth nodes index} name {.name node}]
-  {!case {.kind node}
-    {resource u
-      {++ "{ " {++ {name_prefix name} {++ "kind = \"resource\", scope = \"" {++ {.scope node} {++ "\"" {++ {expected_suffix {.expected_type node}} " }"}}}}}}}
-    {list u
-      {++ "{ " {++ {name_prefix name} {++ "kind = \"list\", element = " {++ {field_literal nodes {.element node}} " }"}}}}}
-    {map u
-      {++ "{ " {++ {name_prefix name} {++ "kind = \"map\", element = " {++ {field_literal nodes {.element node}} " }"}}}}}
-    {record u
-      {++ "{ " {++ {name_prefix name} {++ "kind = \"record\", fields = { " {++ {join ", " {map {.fields node} {^ {child} {field_literal nodes child}}}} " } }"}}}}}}]
-$;{Fn([TaskConstructor, Int], String). Renders one field literal with its list indentation and comma.}
+  {!if {= {.kind node} "resource"}
+    {++ "{ " {++ {name_prefix name} {++ "kind = \"resource\", scope = \"" {++ {.scope node} {++ "\"" {++ {expected_suffix {.expected_type node}} " }"}}}}}}
+    {!if {= {.kind node} "list"}
+      {++ "{ " {++ {name_prefix name} {++ "kind = \"list\", element = " {++ {field_literal nodes {.element node}} " }"}}}}
+      {!if {= {.kind node} "map"}
+        {++ "{ " {++ {name_prefix name} {++ "kind = \"map\", element = " {++ {field_literal nodes {.element node}} " }"}}}}
+        {!if {= {.kind node} "record"}
+          {++ "{ " {++ {name_prefix name} {++ "kind = \"record\", fields = { " {++ {join ", " {map {.fields node} {^ {child} {field_literal nodes child}}}} " } }"}}}}
+          {error f"{Unknown resource field kind '${.kind node}'.}"}}}}}]
+$;{Fn([{nodes: List({kind: String, name: String, scope: String, expected_type: String, element: Int, fields: List(Int)})}, Int], String). Renders one field literal with its list indentation and comma.}
 $[# {field_line constructor root} {++ "    " {++ {field_literal {.nodes constructor} root} ","}}]
-$;{Fn([TaskConstructor], String). Renders the generated field list for one render-task constructor.}
+$;{Fn([{method: String, nodes: List({kind: String, name: String, scope: String, expected_type: String, element: Int, fields: List(Int)}), roots: List(Int)}], String). Renders the generated field list for one render-task constructor.}
 $[# {constructor_block constructor} {++ "\n" f"{local ${.method constructor}_fields: {rend_graph_tasks.ResourceField} = {
 ${join "\n" {map {.roots constructor} {^ {root} {field_line constructor root}}}}
 }
 }"}]
-$;{Fn([TaskConstructor], String). Renders one render-task constructor installer.}
+$;{Fn([{method: String, type: String}], String). Renders one render-task constructor installer.}
 $[# {install_line constructor} f"{    module.${.method constructor} = function(params: any, options?: task_types.TaskOptions): task_types.Task
         return make_task("${.type constructor}", params, options, ${.method constructor}_fields)
     end}"]
-$;{Fn([TealRendGraphTasksInput], String). Renders the Teal render-task installer.}
-$[# {render data} f"{-- ${.prefix data}
+$;{Fn([{_prefix: String, _analysis: {teal: {tasks: {constructors: List({method: String, type: String, nodes: List({kind: String, name: String, scope: String, expected_type: String, element: Int, fields: List(Int)}), roots: List(Int)})}}}}], String). Renders the Teal render-task installer.}
+$[# {render data}
+  [# tasksView {.tasks {.teal {._analysis data}}}]
+  f"{-- ${._prefix data}
 -- Installs the constructors of the render tasks annotated WBE_REND_TASK(<method>). Public task and params types live
 -- in task_types; this implementation module only describes fields for lowering and installs task constructors.
 
@@ -73,13 +75,13 @@ local record rend_graph_tasks
         fields: {ResourceField}
     end
 end
-${concat {map {.constructors data} constructor_block}}
+${concat {map {.constructors tasksView} constructor_block}}
 -- Install the constructors on the task module. Each passes its task type, params, options, and resource fields to
 -- make_task.
 function rend_graph_tasks.install(module: task_types,
     make_task: function(type_name: string, params: any, options: task_types.TaskOptions,
         fields: {rend_graph_tasks.ResourceField}): task_types.Task)
-${join "\n" {map {.constructors data} install_line}}
+${join "\n" {map {.constructors tasksView} install_line}}
 end
 
 return rend_graph_tasks}"]

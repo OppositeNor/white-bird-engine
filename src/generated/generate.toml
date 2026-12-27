@@ -86,3 +86,4 @@ template = "tlconfig.lua.lam"
 
 [generate.data]
 include_dirs = ["${project_script_dir}", "${root_dir}/res/assets/scripts/teal", "${build_dir}/teal"]
+project_dir = "${project_dir}"

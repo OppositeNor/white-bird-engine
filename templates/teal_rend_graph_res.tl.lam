@@ -14,12 +14,14 @@ See the License for the specific language governing permissions and
 limitations under the License.
 }
 $[Import* std]
-$;{Fn([Registration], String). Renders one registered-resource constructor installer.}
+$;{Fn([{method: String, description_type: String, object_type: String}], String). Renders one registered-resource constructor installer.}
 $[# {install_line registration} f"{    module.${.method registration} = function(key: string, description?: any): res_types.Resource
         return make_registered(key, "${.description_type registration}", "${.object_type registration}", description)
     end}"]
-$;{Fn([TealResTypesInput], String). Renders the Teal registered-resource installer.}
-$[# {render data} f"{-- ${.prefix data}
+$;{Fn([{_prefix: String, _analysis: {teal: {registrations: List({method: String, description_type: String, object_type: String})}}}], String). Renders the Teal registered-resource installer.}
+$[# {render data}
+  [# registrations {.registrations {.teal {._analysis data}}}]
+  f"{-- ${._prefix data}
 -- Installs the registered-resource constructors of the description structs annotated
 -- WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>). Their declarations live in res_types.
 
@@ -33,7 +35,7 @@ end
 function rend_graph_res.install(module: res_types,
     make_registered: function(key: string, description_type: string, object_type: string,
         description: any): res_types.Resource)
-${join "\n" {map {.registrations data} install_line}}
+${join "\n" {map registrations install_line}}
 end
 
 return rend_graph_res}"]

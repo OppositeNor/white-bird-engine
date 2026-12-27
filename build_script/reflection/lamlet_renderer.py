@@ -41,11 +41,11 @@ class LamletRenderer:
                 )
 
     def render(self, template: str, data: dict[str, Any]) -> str:
-        """Render a template's ``render`` function with a prepared input value.
+        """Render a template's ``render`` function with a converted input record.
 
         Args:
             template: The template path relative to the template directory.
-            data: The prepared input record passed to the template.
+            data: The generation data record passed to the template.
 
         Returns:
             The generated text.

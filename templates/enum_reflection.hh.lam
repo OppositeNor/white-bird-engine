@@ -15,19 +15,20 @@ limitations under the License.
 }
 $[Import* std]
 $[Import* reflection]
-$;{Fn([EnumInput, String], String). Renders the error for a duplicate enum name or alias.}
+$[Import* codegen]
+$;{Fn([{qualified_name: String}, String], String). Renders the error for a duplicate enum name or alias.}
 $[# {duplicate_error enum name} f"{#error "${.qualified_name enum}: the name or alias '$name' is declared more than once.
 }"]
-$;{Fn([EnumInput], String). Renders the error for a reflected enum without enumerators.}
+$;{Fn([{qualified_name: String, values: List({name: String})}], String). Renders the error for a reflected enum without enumerators.}
 $[# {empty_values_error enum} {!if {isEmpty {.values enum}} f"{#error "${.qualified_name enum} is a WBE_REFLECT_ENUM but declares no enumerators.
 }" ""}]
-$;{Fn([EnumInput], String). Renders all generated errors for one reflected enum.}
+$;{Fn([{qualified_name: String, values: List({name: String}), names: List({value: String, name: String}), duplicate_names: List(String)}], String). Renders all generated errors for one reflected enum.}
 $[# {enum_errors enum} {++ {concat {map {.duplicate_names enum} {^ {name} {duplicate_error enum name}}}} {empty_values_error enum}}]
-$;{Fn([EnumInput, Named], String). Renders one ENUMERATORS entry.}
+$;{Fn([{qualified_name: String}, {name: String}], String). Renders one ENUMERATORS entry.}
 $[# {enumerator_line enum value} f"{        {"${.name value}", ::${.qualified_name enum}::${.name value}},}"]
-$;{Fn([EnumInput, EnumName], String). Renders one NAMES entry.}
+$;{Fn([{qualified_name: String}, {value: String, name: String}], String). Renders one NAMES entry.}
 $[# {name_line enum name} f"{        {"${.name name}", ::${.qualified_name enum}::${.value name}},}"]
-$;{Fn([EnumInput], String). Renders one EnumReflection specialization.}
+$;{Fn([{qualified_name: String, values: List({name: String}), names: List({value: String, name: String}), duplicate_names: List(String)}], String). Renders one EnumReflection specialization.}
 $[# {enum_block enum} f"{${enum_errors enum}template <>
 struct EnumReflection<::${.qualified_name enum}>
     : EnumReflectionBase<::${.qualified_name enum}, EnumReflection<::${.qualified_name enum}>> {
@@ -41,17 +42,38 @@ ${join "\n" {map {.names enum} {^ {name} {name_line enum name}}}}
 };
 
 }"]
-$;{Fn([EnumReflectionInput], String). Renders the enum reflection header.}
-$[# {render data} f"{// ${.prefix data}
+$;{Fn([List(String)], List(String)). The names that occur more than once, each repeated occurrence in order.}
+$[# {duplicateNames names}
+  [# result {fold names {. seen {'} duplicates {'}} {^ {acc name}
+      {!if {contains {.seen acc} name}
+        {. seen {.seen acc} duplicates {push {.duplicates acc} name}}
+        {. seen {push {.seen acc} name} duplicates {.duplicates acc}}}}}]
+  {.duplicates result}]
+$;{Fn([{qualified_name: String, values: List({name: String, attribute: List(String), aliases: List(String), ...}), ...}], {qualified_name: String, values: List({name: String}), names: List({value: String, name: String}), duplicate_names: List(String)}). Derives the enum reflection data from one reflected enum.}
+$[# {enumInfo enum}
+  [# values {filter {.values enum} {^ {value} {not {contains {.attribute value} "WBE_REFLECT_ENUM_IGNORE"}}}}]
+  [# flatNames {flatten {map values {^ {value} {cons {.name value} {.aliases value}}}}}]
+  [# names {flatten {map values {^ {value} {map {cons {.name value} {.aliases value}} {^ {name} {. value {.name value} name name}}}}}}]
+  {. qualified_name {.qualified_name enum}
+     values {map values {^ {value} {. name {.name value}}}}
+     names names
+     duplicate_names {duplicateNames flatNames}}]
+$;{Fn([{_prefix: String, metadata: {enums: List({attribute: List(String), in_header: String, ...})}, reflected_enums: List(String)}], String). Renders the enum reflection header.}
+$[# {render data}
+  [# meta {.metadata data}]
+  [# enums {selectedItems {.enums meta} {.reflected_enums data}}]
+  [# headers {unique {map enums .in_header}}]
+  [# infos {map enums enumInfo}]
+  f"{// ${._prefix data}
 #ifndef WBE_FILE_ENUM_REFLECTION_GEN_HH
 #define WBE_FILE_ENUM_REFLECTION_GEN_HH
 
-${includes {.headers data}}#include "core/reflection/enum_reflection.hh"
+${includes headers}#include "core/reflection/enum_reflection.hh"
 #include <array>
 #include <string_view>
 
 namespace WhiteBirdEngine {
 
-${concat {map {.enums data} enum_block}}} // namespace WhiteBirdEngine
+${concat {map infos enum_block}}} // namespace WhiteBirdEngine
 
 #endif}"]

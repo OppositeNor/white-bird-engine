@@ -15,22 +15,42 @@ limitations under the License.
 }
 $[Import* std]
 $[Import* reflection]
+$[Import* codegen]
 $;{Fn([String], String). Renders one generated #error directive.}
 $[# {error_line message} f"{#error "$message"
 }"]
-$;{Fn([RendTaskRegistryInput], String). Renders the generated validation errors.}
+$;{Fn([{errors: List(String)}], String). Renders the generated validation errors.}
 $[# {error_block data} {++ "\n" {concat {map {.errors data} error_line}}}]
 $;{Fn([String], String). Renders one REND_TASK_TYPE_NAMES entry.}
 $[# {type_name_line name} f"{    "$name",}"]
-$;{Fn([TaskInput, String], String). Renders one REND_TASK_TYPES entry for a task type name.}
+$;{Fn([{name: String}, String], String). Renders one REND_TASK_TYPES entry for a task type name.}
 $[# {dispatch_entry task name} f"{    {.name = "$name",
         .make_factory = &make_rend_task_factory<${.name task}>,
         .add_task = &add_rend_task<${.name task}>,
         .prepare_task = &prepare_rend_task<${.name task}>},}"]
-$;{Fn([RendTaskRegistryInput], String). Renders the render-task registry source.}
-$[# {render data} f"{// ${.prefix data}
+$;{Fn([{methods: List({method_name: String, is_static: Bool, ...}), ...}], Bool). True when a class declares the reflected static create method.}
+$[# {hasStaticCreate task}
+  {any {.methods task} {^ {method} {!and {= {.method_name method} "create"} {.is_static method}}}}]
+$;{Fn([List({name: String, in_header: String, aliases: List(String), methods: List({method_name: String, is_static: Bool, ...}), ...})], {tasks: List({name: String, in_header: String, all_names: List(String)}), names: List(String), errors: List(String)}). Derives the render-task registry entries, unique names, and validation errors.}
+$[# {taskRegistry tasks}
+  {fold tasks {. tasks {'} names {'} errors {'}} {^ {acc task}
+    [# allNames {cons {.name task} {.aliases task}}]
+    [# entry {. name {.name task} in_header {.in_header task} all_names allNames}]
+    [# errorsAfterCreate {!if {hasStaticCreate task}
+        acc
+        {. tasks {.tasks acc} names {.names acc} errors {push {.errors acc} f"{${.name task} is a WBE_REND_TASK but declares no static create() annotated with WBE_META(WBE_REFLECT).}"}}}]
+    [# stateAfterNames {fold allNames {. names {.names errorsAfterCreate} errors {.errors errorsAfterCreate}} {^ {state name}
+        {!if {contains {.names state} name}
+          {. names {.names state} errors {push {.errors state} f"{Render task type name '$name' is registered by more than one WBE_REND_TASK.}"}}
+          {. names {push {.names state} name} errors {.errors state}}}}}]
+    {. tasks {push {.tasks acc} entry} names {.names stateAfterNames} errors {.errors stateAfterNames}}
+  }}]
+$;{Fn([{_prefix: String, metadata: {classes: List({attribute: List(String), name: String, in_header: String, aliases: List(String), methods: List({method_name: String, is_static: Bool, ...}), ...})}, rend_tasks: List(String)}], String). Renders the render-task registry source.}
+$[# {render data}
+  [# registry {taskRegistry {selectedItems {.classes {.metadata data}} {.rend_tasks data}}}]
+  f"{// ${._prefix data}
 #include "function/rend_vk/rend_task_registry_vk.hh"
-${includes {map {.tasks data} .in_header}}#include "core/memory/unique.hh"
+${includes {map {.tasks registry} .in_header}}#include "core/memory/unique.hh"
 #include "core/data/data_value.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
@@ -46,7 +66,7 @@ ${includes {map {.tasks data} .in_header}}#include "core/memory/unique.hh"
 #include <string>
 #include <string_view>
 #include <utility>
-${error_block data}namespace WhiteBirdEngine {
+${error_block registry}namespace WhiteBirdEngine {
 
 namespace {
 
@@ -130,12 +150,12 @@ struct RendTaskTypeEntry {
 };
 
 // The dispatch table, in the same order as REND_TASK_TYPE_NAMES.
-constexpr std::array<RendTaskTypeEntry, ${length {.names data}}> REND_TASK_TYPES = { {
-${join "\n" {map {.tasks data} {^ {task} {join "\n" {map {.all_names task} {^ {name} {dispatch_entry task name}}}}}}}
+constexpr std::array<RendTaskTypeEntry, ${length {.names registry}}> REND_TASK_TYPES = { {
+${join "\n" {map {.tasks registry} {^ {task} {join "\n" {map {.all_names task} {^ {name} {dispatch_entry task name}}}}}}}
 } };
 
-constexpr std::array<std::string_view, ${length {.names data}}> REND_TASK_TYPE_NAMES = { {
-${join "\n" {map {.names data} type_name_line}}
+constexpr std::array<std::string_view, ${length {.names registry}}> REND_TASK_TYPE_NAMES = { {
+${join "\n" {map {.names registry} type_name_line}}
 } };
 
 const RendTaskTypeEntry* find_rend_task_type(std::string_view p_task_type) {

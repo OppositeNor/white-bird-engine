@@ -568,10 +568,12 @@ Document contracts, ownership, threading, and errors; do not restate signatures.
   `WBE_SERIALIZATION_ALIASES(name, ...)`, each a name of letters, digits, and underscores.
 - Generated artifacts live in `*.gen.*` files; regenerated automatically each build. Do not edit by hand.
 - Templates for codegen live in `templates/*.lam`. Each template defines a `render(data)` function that receives the
-  prepared input and returns the generated text. Lamlet infers the parameter's structural record constraints from the
-  fields the function uses. `LamletRenderer` compiles each template once and calls `render` through its Python instance;
-  `template_data.py` prepares the input from reflection metadata and the configured attribute categories, and
-  `templates/common/reflection.lam` holds shared emitters. No template input types or natives are declared in Lamlet.
+  resolved generation entry and returns the generated text. Lamlet infers the parameter's structural record constraints
+  from the fields the function uses. `LamletRenderer` compiles each template once and calls `render` through its Python
+  instance. `template_data.py` converts host data into Lamlet values generically: reflection models and configuration
+  tables become records, mapping-typed model fields become sorted key/value pairs, and `_analysis` holds the
+  template-independent Teal view when its category lists are present. Templates select and derive their own inputs;
+  `templates/common/` holds shared Lamlet helpers. No template input types or natives are declared in Lamlet.
 - Codegen helper functions carry a one-line Lamlet doc comment immediately above the declaration. Mirror `std` and write the
   signature as `Fn([ArgTypes], ReturnType). Description.`: use `$;{...}` before the declaration in rendered templates so the
   doc stays out of generated output, and use prose in package documents. The signatures are documentation; Lamlet still

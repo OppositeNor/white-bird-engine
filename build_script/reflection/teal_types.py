@@ -29,6 +29,17 @@ def _strip(p_type: str) -> str:
     return result.strip()
 
 
+def _script_scope(metadata: Metadata, reflect_script: list[str]) -> dict[str, list[str]]:
+    """The names the Teal type analysis can refer to."""
+    script = set(reflect_script)
+    return {
+        "classes": [cpp_class.name for cpp_class in metadata.classes if script & set(cpp_class.attribute)],
+        "enums": [cpp_enum.name for cpp_enum in metadata.enums if script & set(cpp_enum.attribute)],
+        "reflected": [cpp_class.name for cpp_class in metadata.classes]
+                     + [cpp_enum.name for cpp_enum in metadata.enums],
+    }
+
+
 _STRING_TYPES = {"std::string", "std::string_view", "const char *", "const char*"}
 _BOOLEAN_TYPES = {"bool"}
 _INTEGER_TYPES = {
@@ -166,13 +177,8 @@ class _RendTaskDescriber:
     """Describes render-task constructors and the authoring interfaces of the params whose fields hold resource ids."""
 
     def __init__(self, p_metadata: Metadata, p_reflect_script: list[str]) -> None:
-        script = set(p_reflect_script)
         self._classes = {cpp_class.name: cpp_class for cpp_class in p_metadata.classes}
-        self._scope: dict[str, Any] = {
-            "classes": [cpp_class.name for cpp_class in p_metadata.classes if script & set(cpp_class.attribute)],
-            "enums": [cpp_enum.name for cpp_enum in p_metadata.enums if script & set(cpp_enum.attribute)],
-            "reflected": [cpp_class.name for cpp_class in p_metadata.classes] + [cpp_enum.name for cpp_enum in p_metadata.enums],
-        }
+        self._scope = _script_scope(p_metadata, p_reflect_script)
         self._resource_fields: dict[str, list[dict[str, Any]]] = {}
         self._visiting: set[str] = set()
         self.interfaces: dict[str, dict[str, Any]] = {}
@@ -361,3 +367,89 @@ def teal_recipe_registrations(p_metadata: Metadata, p_recipe_registrations: list
             "object_type": object_type,
         }
     return [registrations[method] for method in sorted(registrations)]
+
+
+def teal_declarations(metadata: Metadata, reflect_script: list[str]) -> dict[str, Any]:
+    """The Teal declarations of all reflected script enums and interfaces."""
+    scope = _script_scope(metadata, reflect_script)
+    script = set(reflect_script)
+    enums = []
+    for enum in metadata.enums:
+        if not script & set(enum.attribute):
+            continue
+        enums.append({
+            "name": teal_name(enum.name),
+            "names": [
+                name
+                for value in enum.values
+                if "WBE_REFLECT_ENUM_IGNORE" not in value.attribute
+                for name in [value.name] + value.aliases
+            ],
+        })
+    classes = []
+    for cpp_class in metadata.classes:
+        if not script & set(cpp_class.attribute):
+            continue
+        parents = [parent_name for parent in cpp_class.extended_parents
+                   if (parent_name := teal_parent(str(parent), scope))]
+        fields = []
+        for field in cpp_class.fields:
+            field_type = teal_type(field.type, scope)
+            for name in [field.name] + field.aliases:
+                fields.append({"name": teal_field_name(name), "type": field_type})
+        classes.append({
+            "name": teal_name(cpp_class.name),
+            "parents": parents,
+            "fields": fields,
+        })
+    return {"enums": enums, "classes": classes}
+
+
+def _flatten_resource_fields(fields: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[int]]:
+    """Represent a resource-field tree as a flat node list with child indices."""
+    nodes: list[dict[str, Any]] = []
+    roots: list[int] = []
+
+    def add(description: dict[str, Any]) -> int:
+        index = len(nodes)
+        nodes.append({})
+        kind = description["kind"]
+        node: dict[str, Any] = {
+            "kind": kind,
+            "name": description.get("name", ""),
+            "scope": description.get("scope", ""),
+            "expected_type": description.get("expected_type", ""),
+            "element": -1,
+            "fields": [],
+        }
+        if kind in ("list", "map"):
+            node["element"] = add(description["element"])
+        elif kind == "record":
+            node["fields"] = [add(child) for child in description["fields"]]
+        elif kind != "resource":
+            raise ValueError(f"Unknown resource field kind '{kind}'.")
+        nodes[index] = node
+        return index
+
+    for field in fields:
+        roots.append(add(field))
+    return nodes, roots
+
+
+def teal_model(metadata: Metadata, reflect_script: list[str],
+               rend_tasks: list[str] | None = None,
+               recipe_registrations: list[str] | None = None) -> dict[str, Any]:
+    """The generic Teal view of the reflected types, render tasks, and registered resources."""
+    model: dict[str, Any] = {"types": teal_declarations(metadata, reflect_script)}
+    if rend_tasks is not None:
+        tasks = teal_rend_tasks(metadata, rend_tasks, reflect_script)
+        for constructor in tasks["constructors"]:
+            constructor["nodes"], constructor["roots"] = _flatten_resource_fields(constructor["fields"])
+        model["tasks"] = tasks
+    if recipe_registrations is not None:
+        model["registrations"] = teal_recipe_registrations(
+            metadata,
+            recipe_registrations,
+            reflect_script,
+        )
+    return model

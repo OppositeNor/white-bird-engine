@@ -14,15 +14,32 @@ See the License for the specific language governing permissions and
 limitations under the License.
 }
 $[Import* std]
+$;{Fn([String], List(String)). Splits a path into components with forward slashes.}
+$[# {path_parts path}
+  {split {replace path "\\" "/"} "/"}]
+$;{Fn([List(String), List(String)], List(String)). The common prefix of two component lists.}
+$[# {common_prefix xs ys}
+  {!if {isEmpty xs} {'} {!if {isEmpty ys} {'} {!if {= {head xs} {head ys}} {cons {head xs} {common_prefix {tail xs} {tail ys}}} {'}}}}]
+$;{Fn([String, String], String). A path relative to the project root, with forward slashes.}
+$[# {relative_path project path}
+  [# projectParts {path_parts project}]
+  [# targetParts {path_parts path}]
+  [# prefix {common_prefix projectParts targetParts}]
+  [# up {map {drop projectParts {length prefix}} {^ {part} ".."}}]
+  [# down {drop targetParts {length prefix}}]
+  [# parts {append up down}]
+  {!if {isEmpty parts} "." {join "/" parts}}]
 $;{Fn([String], String). Renders one include directory entry.}
 $[# {directory_line directory} f"{        "$directory",}"]
-$;{Fn([TlconfigInput], String). Renders the Teal language-server configuration.}
-$[# {render data} f"{-- ${.prefix data}
+$;{Fn([{_prefix: String, include_dirs: List(String), project_dir: String}], String). Renders the Teal language-server configuration.}
+$[# {render data}
+  [# directories {unique {map {.include_dirs data} {^ {directory} {relative_path {.project_dir data} directory}}}}]
+  f"{-- ${._prefix data}
 -- Teal language server settings for the last built target: the module roots the ACP resolves script requires against
 -- (see ACPCompilerScript), including that target's generated declarations. The ACP sets the Lua target it generates
 -- for itself, so it is not configured here. The language server requires paths relative to the repository root.
 return {
     include_dir = {
-${join "\n" {map {.include_dirs data} directory_line}}
+${join "\n" {map directories directory_line}}
     },
 }}"]

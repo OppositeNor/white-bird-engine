@@ -74,8 +74,8 @@ Code generation uses Lamlet. Its source is the pinned `dependencies/lamlet` subm
 when the environment is created or updated and needs a Rust toolchain with Cargo, which the package manager command above
 installs on Linux and rustup installs on Windows.
 Templates live in `templates/*.lam` and shared generation helpers live in `templates/common/*.lam`. Each template
-defines a `render(data)` function; Python prepares the data from reflection metadata and the attribute categories and
-passes it to that function.
+defines a `render(data)` function. Python converts the resolved generation data and reflection metadata into Lamlet
+values and passes them to that function; the templates select and derive the data they need.
 
 The first build fetches Slang and its submodules and builds the revision pinned in
 `build_script/build_dependency/build_dependency_slang.py`. All targets share the compiler under
