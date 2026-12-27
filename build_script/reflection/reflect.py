@@ -12,14 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import json
-import os
+from pathlib import Path
 from typing import Any, Callable
 from build_script.reflection.code_gen import CodeGenerator
 from build_script.reflection.metadata_types import Metadata
 from build_script.reflection.gen_file_info import GenFileInfo
 from build_script.reflection.parameter_resolver import DictParameterSource
 from build_config import gen_info
-from build_script.utils import hash_str
+from build_script.utils import hash_str, write_text_if_changed
 import build_setup
 
 class Reflector:
@@ -77,8 +77,7 @@ class Reflector:
         self._check_hashing_collision("channels", self.metadata.labels, lambda label: hash_str(label.name))
 
     def _write_to_file(self, path : str, str_content : str) -> None:
-        with open(path, "w+") as channel_file:
-            channel_file.write(str_content)
+        write_text_if_changed(Path(path), str_content)
 
     def _check_redefinition(self, objs: list[Any], get_name: Callable[[Any], str] = lambda obj: obj.name) -> None:
         seen: set[str] = set()

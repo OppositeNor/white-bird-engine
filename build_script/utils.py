@@ -73,6 +73,39 @@ def hash_str_sha256(str_input : str) -> str:
     hasher.update(str_input.encode("utf-8"))
     return hasher.hexdigest()
 
+
+def write_text_if_changed(path: Path, text: str) -> bool:
+    """Write UTF-8 text unless the file already has the same content.
+
+    The existing file is compared as text, so platform line-ending translation does not cause a rewrite.
+    Returns whether the file was written.
+    """
+    try:
+        if path.read_text(encoding="utf-8") == text:
+            return False
+    except (FileNotFoundError, UnicodeDecodeError):
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="")
+    return True
+
+
+def copy_file_if_changed(source: Path, destination: Path) -> bool:
+    """Copy a file unless the destination already has the same bytes.
+
+    Returns whether the destination was written.
+    """
+    source_bytes = source.read_bytes()
+    try:
+        if destination.read_bytes() == source_bytes:
+            return False
+    except FileNotFoundError:
+        pass
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(source_bytes)
+    return True
+
+
 def list_files(dir: str | Path, ignore_dirs: list[str] | None = None) -> list[str]:
     """List all the file in a directory (recursivly).
 

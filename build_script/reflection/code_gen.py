@@ -12,10 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import os
 from pathlib import Path
 from typing import Any
-from build_script.utils import hash_file, hash_str_sha256
+from build_script.utils import write_text_if_changed
 from build_script.reflection.gen_file_info import GenFileInfo
 from build_script.reflection.lamlet_renderer import LamletRenderer
 from build_script.reflection.parameter_resolver import (
@@ -73,10 +72,5 @@ class CodeGenerator:
             prepare_generation_data(data),
         )
 
-        output_path = os.path.join(resolved.out_dir, resolved.output_name)
-        os.makedirs(resolved.out_dir, exist_ok=True)
-        if not os.path.exists(output_path) or hash_file(output_path) != hash_str_sha256(output):
-            # Only export when found different from what was generated to not trigger
-            # the CMake compilation.
-            with open(output_path, "w") as f:
-                f.write(output)
+        output_path = Path(resolved.out_dir) / resolved.output_name
+        write_text_if_changed(output_path, output)

@@ -18,7 +18,7 @@ import tomllib
 import traceback
 from typing import Any
 from build_script import on_build
-from build_script.utils import as_posix_path
+from build_script.utils import as_posix_path, copy_file_if_changed
 import shutil
 import build_config
 from build_script.reflection.code_gen import GenFileInfo
@@ -91,7 +91,7 @@ def _ensure_ktx_public_header() -> None:
         raise RuntimeError(f"Failed to find the KTX dfdutils header: {source}.")
     destination = Path(build_setup.per_target_include_dir) / "KHR" / "khr_df.h"
     destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, destination)
+    copy_file_if_changed(source, destination)
 
 _ensure_ktx_public_header()
 
