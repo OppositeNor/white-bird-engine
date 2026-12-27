@@ -29,7 +29,10 @@ struct TypeUUID<${.name type}> {
 };
 }"]
 $;{Fn([{name: String, aliases: List(String)}, String], String). Renders one TypeUUIDManager name registration.}
-$[# {registration type name} {++ "\n" f"{        register_type_name("$name", TypeUUID<${.name type}>::UUID);}"}]
+$[# {registration type name} f"{        register_type_name("$name", TypeUUID<${.name type}>::UUID);}"]
+$;{Fn([List({name: String, aliases: List(String)})], String). Renders all TypeUUIDManager name registrations.}
+$[# {typeRegistrations classes}
+  {join "\n" {flatten {map classes {^ {type} {map {cons {.name type} {.aliases type}} {^ {name} {registration type name}}}}}}}]
 $;{Fn([{_prefix: String, metadata: {classes: List({name: String, in_header: String, aliases: List(String), ...})}}], String). Renders the type UUID header.}
 $[# {render data}
   [# meta {.metadata data}]
@@ -57,7 +60,8 @@ ${concat {map {.classes meta} type_block}}
 class TypeUUIDManager : public ISingleton<TypeUUIDManager> {
 public:
     TypeUUIDManager() : ISingleton<TypeUUIDManager>() {
-        singleton = this;${concat {map {.classes meta} {^ {type} {concat {map {cons {.name type} {.aliases type}} {^ {name} {registration type name}}}}}}}
+        singleton = this;
+${typeRegistrations {.classes meta}}
     }
     virtual ~TypeUUIDManager() override {
         singleton = nullptr;

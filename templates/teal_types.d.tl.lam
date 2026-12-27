@@ -64,6 +64,8 @@ local record wbe
         z: number
         w: number
     end
-${concat {map {.enums types} enum_block}}${concat {map {.classes types} class_block}}end
+${concat {map {.enums types} enum_block}}
+${concat {map {.classes types} class_block}}
+end
 
 return wbe}"]

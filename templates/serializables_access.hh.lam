@@ -133,7 +133,8 @@ namespace WhiteBirdEngine {
 template <typename T>
 class SerializableAccess {};
 
-${concat {map classes class_block}}} // namespace WhiteBirdEngine
+${concat {map classes class_block}}
+} // namespace WhiteBirdEngine
 
 
 #endif}"]

@@ -155,7 +155,8 @@ $[# {render data}
 #ifndef WBE_FILE_SERIALIZABLES_SD_GEN_HH
 #define WBE_FILE_SERIALIZABLES_SD_GEN_HH
 
-${includes {map classes .in_header}}#include "core/data/data_value.hh"
+${includes {map classes .in_header}}
+#include "core/data/data_value.hh"
 #include "core/reflection/reflection_defs.hh"
 #include "core/reflection/serializable_sd.hh"
 #include "generated/enum_reflection.gen.hh"
@@ -197,6 +198,7 @@ inline void reject_unknown_serializable_keys(
 }
 
 ${concat {map entries declaration}}
-${concat {map entries implementation}}} // namespace WhiteBirdEngine
+${concat {map entries implementation}}
+} // namespace WhiteBirdEngine
 
 #endif}"]

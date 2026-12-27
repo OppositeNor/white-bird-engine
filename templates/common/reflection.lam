@@ -16,7 +16,7 @@ limitations under the License.
 $[Import* std]
 
 Fn([String], String). One C++ include directive.
-$[# {include header} {++ f"{#include "$header"}" "\n"}]
+$[# {include header} f"{#include "$header"}"]
 
 Fn([List(String)], String). C++ include directives in order.
-$[# {includes headers} {concat {map headers include}}]
+$[# {includes headers} {join "\n" {map headers include}}]

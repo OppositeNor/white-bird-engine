@@ -48,9 +48,12 @@ $[# {taskRegistry tasks}
 $;{Fn([{_prefix: String, metadata: {classes: List({attribute: List(String), name: String, in_header: String, aliases: List(String), methods: List({method_name: String, is_static: Bool, ...}), ...})}, rend_tasks: List(String)}], String). Renders the render-task registry source.}
 $[# {render data}
   [# registry {taskRegistry {selectedItems {.classes {.metadata data}} {.rend_tasks data}}}]
+  [# dispatchLines {join "\n" {map {.tasks registry} {^ {task} {join "\n" {map {.all_names task} {^ {name} {dispatch_entry task name}}}}}}}]
+  [# typeNameLines {map {.names registry} type_name_line}]
   f"{// ${._prefix data}
 #include "function/rend_vk/rend_task_registry_vk.hh"
-${includes {map {.tasks registry} .in_header}}#include "core/memory/unique.hh"
+${includes {map {.tasks registry} .in_header}}
+#include "core/memory/unique.hh"
 #include "core/data/data_value.hh"
 #include "function/render/i_rend_graph.hh"
 #include "function/rend_vk/i_rend_task_vk.hh"
@@ -66,7 +69,8 @@ ${includes {map {.tasks registry} .in_header}}#include "core/memory/unique.hh"
 #include <string>
 #include <string_view>
 #include <utility>
-${error_block registry}namespace WhiteBirdEngine {
+${error_block registry}
+namespace WhiteBirdEngine {
 
 namespace {
 
@@ -151,11 +155,11 @@ struct RendTaskTypeEntry {
 
 // The dispatch table, in the same order as REND_TASK_TYPE_NAMES.
 constexpr std::array<RendTaskTypeEntry, ${length {.names registry}}> REND_TASK_TYPES = { {
-${join "\n" {map {.tasks registry} {^ {task} {join "\n" {map {.all_names task} {^ {name} {dispatch_entry task name}}}}}}}
+$dispatchLines
 } };
 
 constexpr std::array<std::string_view, ${length {.names registry}}> REND_TASK_TYPE_NAMES = { {
-${join "\n" {map {.names registry} type_name_line}}
+${join "\n" typeNameLines}
 } };
 
 const RendTaskTypeEntry* find_rend_task_type(std::string_view p_task_type) {

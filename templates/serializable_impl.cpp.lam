@@ -29,7 +29,8 @@ $[# {render data}
   [# classes {selectedItems {.classes {.metadata data}} {.serializables data}}]
   f"{// ${._prefix data}
 
-${includes {map classes .in_header}}#include "generated/serializables_sd.gen.hh"
+${includes {map classes .in_header}}
+#include "generated/serializables_sd.gen.hh"
 
 namespace WhiteBirdEngine {
 ${concat {map classes serializable_block}}

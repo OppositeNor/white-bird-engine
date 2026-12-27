@@ -68,12 +68,14 @@ $[# {render data}
 #ifndef WBE_FILE_ENUM_REFLECTION_GEN_HH
 #define WBE_FILE_ENUM_REFLECTION_GEN_HH
 
-${includes headers}#include "core/reflection/enum_reflection.hh"
+${includes headers}
+#include "core/reflection/enum_reflection.hh"
 #include <array>
 #include <string_view>
 
 namespace WhiteBirdEngine {
 
-${concat {map infos enum_block}}} // namespace WhiteBirdEngine
+${concat {map infos enum_block}}
+} // namespace WhiteBirdEngine
 
 #endif}"]
