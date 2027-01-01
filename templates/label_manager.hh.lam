@@ -16,7 +16,7 @@ limitations under the License.
 $[Import* std]
 $[Import* codegen]
 $;{Fn([{name: String}], String). Renders the static LabelName specialization for one label.}
-$[# {label_block label} f"{/**
+$[# {label_block label} f"cpp{/**
  * @class LabelName<static_hash("${.name label}")>
  * @brief Label name finder for ${.name label}.
  */
@@ -26,12 +26,12 @@ struct LabelName<static_hash("${.name label}")> {
 };
 }"]
 $;{Fn([{name: String}], String). Renders the dynamic label map insertions for one label.}
-$[# {dynamic_lines label} f"{        label_to_name.insert({static_hash("${.name label}"), std::string("${.name label}")});
+$[# {dynamic_lines label} f"cpp{        label_to_name.insert({static_hash("${.name label}"), std::string("${.name label}")});
         name_to_label.insert({std::string("${.name label}"), static_hash("${.name label}")});}"]
 $;{Fn([{_prefix: String, metadata: {labels: List({attribute: List(String), name: String, ...})}, static_labels: List(String), dynamic_labels: List(String)}], String). Renders the label manager header.}
 $[# {render data}
   [# meta {.metadata data} static {selectedItems {.labels meta} {.static_labels data}} dynamic {selectedItems {.labels meta} {.dynamic_labels data}}]
-  f"{// ${._prefix data}
+  f"cpp{// ${._prefix data}
 #ifndef WBE_FILE_LABEL_MANAGER_GEN_HH
 #define WBE_FILE_LABEL_MANAGER_GEN_HH
 

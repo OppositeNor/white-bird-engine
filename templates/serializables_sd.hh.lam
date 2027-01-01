@@ -17,39 +17,39 @@ $[Import* std]
 $[Import* reflection]
 $[Import* codegen]
 $;{Fn([String], String). Renders one serialization alias as a C++ string literal.}
-$[# {alias_quoted alias} {++ "\"" {++ alias "\""}}]
+$[# {alias_quoted alias} f"cpp{"$alias"}"]
 $;{Fn([List(String)], String). Renders a comma-separated list of quoted aliases.}
 $[# {alias_list aliases} {join ", " {map aliases alias_quoted}}]
 $;{Fn([String], String). Renders one quoted known key for strict deserialization.}
-$[# {known_key key} {++ "\"" {++ key "\", "}}]
+$[# {known_key key} f"cpp{"$key", }"]
 $;{Fn([String], String). Renders the base-class serialize call for one parent.}
-$[# {serialize_parent parent} f"{    SerializableSD<$parent>::serialize(p_data, p_serializable);}"]
+$[# {serialize_parent parent} f"cpp{    SerializableSD<$parent>::serialize(p_data, p_serializable);}"]
 $;{Fn([String], String). Renders the base-class deserialize_fields call for one parent.}
-$[# {deserialize_parent parent} f"{    SerializableSD<$parent>::deserialize_fields(p_data, p_serializable);}"]
+$[# {deserialize_parent parent} f"cpp{    SerializableSD<$parent>::deserialize_fields(p_data, p_serializable);}"]
 $;{Fn([List(String)], String). Renders the base-class serialize calls for all parents.}
 $[# {serialize_parent_lines parents} {!if {isEmpty parents} "" {++ "\n" {join "\n" {map parents serialize_parent}}}}]
 $;{Fn([List(String)], String). Renders the base-class deserialize_fields calls for all parents.}
 $[# {deserialize_parent_lines parents} {!if {isEmpty parents} "" {++ "\n" {join "\n" {map parents deserialize_parent}}}}]
 $;{Fn([{name: String, aliases: List(String), is_optional: Bool, is_required: Bool}], String). Renders the serialization statements for one field.}
 $[# {serialize_field field} {!if {.is_optional field}
-    f"{    if (p_serializable.${.name field}.has_value()) {
+    f"cpp{    if (p_serializable.${.name field}.has_value()) {
         SerializableSD<decltype(p_serializable.${.name field})>::serialize(result, p_serializable.${.name field});
         p_data.set_entry("${.name field}", result);
         result = DataValue();
     }}"
-    f"{    SerializableSD<decltype(p_serializable.${.name field})>::serialize(result, p_serializable.${.name field});
+    f"cpp{    SerializableSD<decltype(p_serializable.${.name field})>::serialize(result, p_serializable.${.name field});
     p_data.set_entry("${.name field}", result);
     result = DataValue();}"}]
 $;{Fn([{name: String, aliases: List(String), is_optional: Bool, is_required: Bool}], String). Renders the deserialization statements for one field.}
 $[# {deserialize_field field} {!if {.is_required field}
-    f"{    const std::string_view field_key_${.name field} =
+    f"cpp{    const std::string_view field_key_${.name field} =
         find_serializable_key(p_data, "${.name field}", { ${alias_list {.aliases field}} });
     if (field_key_${.name field}.empty()) {
     throw std::runtime_error("Required field missing: ${.name field}");
     }
     SerializableSD<decltype(p_serializable.${.name field})>::deserialize(
         p_data.get_entry(field_key_${.name field}), p_serializable.${.name field});}"
-    f"{    const std::string_view field_key_${.name field} =
+    f"cpp{    const std::string_view field_key_${.name field} =
         find_serializable_key(p_data, "${.name field}", { ${alias_list {.aliases field}} });
     if (!field_key_${.name field}.empty()) {
         SerializableSD<decltype(p_serializable.${.name field})>::deserialize(
@@ -62,7 +62,7 @@ $[# {serialize_field_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" 
 $;{Fn([List({name: String, aliases: List(String), is_optional: Bool, is_required: Bool})], String). Renders the deserialization statements for all fields.}
 $[# {deserialize_field_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields deserialize_field}}}}]
 $;{Fn([{name: String, extended_parents: List(String), fields: List({name: String, aliases: List(String), is_optional: Bool, is_required: Bool}), strict: Bool, known_keys: List(String)}], String). Renders the SerializableSD class declaration for one class.}
-$[# {declaration cpp_class} f"{/**
+$[# {declaration cpp_class} f"cpp{/**
  * @class SerializableSD<${.name cpp_class}>
  * @brief Serializer/deserializer for ${.name cpp_class}.
  */
@@ -89,7 +89,7 @@ public:
     /**
      * @brief Deserialize.
      *
-${!if {.strict cpp_class} f"{     * Strict: a key that is neither a field nor a field alias of ${.name cpp_class} or one of its reflected bases throws
+${!if {.strict cpp_class} f"cpp{     * Strict: a key that is neither a field nor a field alias of ${.name cpp_class} or one of its reflected bases throws
      * std::runtime_error.
      *
 }" ""}     * @param p_data The data to retrieve value from.
@@ -109,12 +109,12 @@ ${!if {.strict cpp_class} f"{     * Strict: a key that is neither a field nor a 
 };
 }"]
 $;{Fn([{name: String, extended_parents: List(String), fields: List({name: String, aliases: List(String), is_optional: Bool, is_required: Bool}), strict: Bool, known_keys: List(String)}], String). Renders the SerializableSD method definitions for one class.}
-$[# {implementation cpp_class} f"{inline void SerializableSD<${.name cpp_class}>::serialize(DataValue& p_data, const ObjType& p_serializable) {${serialize_parent_lines {.extended_parents cpp_class}}
+$[# {implementation cpp_class} f"cpp{inline void SerializableSD<${.name cpp_class}>::serialize(DataValue& p_data, const ObjType& p_serializable) {${serialize_parent_lines {.extended_parents cpp_class}}
     DataValue result;${serialize_field_lines {.fields cpp_class}}
 }
 
 inline void SerializableSD<${.name cpp_class}>::deserialize(const DataValue& p_data, ObjType& p_serializable) {
-${!if {.strict cpp_class} f"{    reject_unknown_serializable_keys(p_data, "${.name cpp_class}", { ${concat {map {.known_keys cpp_class} known_key}} });
+${!if {.strict cpp_class} f"cpp{    reject_unknown_serializable_keys(p_data, "${.name cpp_class}", { ${concat {map {.known_keys cpp_class} known_key}} });
 }" ""}    deserialize_fields(p_data, p_serializable);
 }
 
@@ -151,7 +151,7 @@ $;{Fn([{_prefix: String, metadata: {classes: List({name: String, extended_parent
 $[# {render data}
   [# classes {selectedItems {.classes {.metadata data}} {.static_serializables data}}]
   [# entries {map classes {^ {cpp_class} {sdClass {.classes {.metadata data}} cpp_class {.strict_deserializations data}}}}]
-  f"{// ${._prefix data}
+  f"cpp{// ${._prefix data}
 #ifndef WBE_FILE_SERIALIZABLES_SD_GEN_HH
 #define WBE_FILE_SERIALIZABLES_SD_GEN_HH
 

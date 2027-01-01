@@ -15,13 +15,13 @@ limitations under the License.
 }
 $[Import* std]
 $;{Fn([{method: String, description_type: String, object_type: String}], String). Renders one registered-resource constructor installer.}
-$[# {install_line registration} f"{    module.${.method registration} = function(key: string, description?: any): res_types.Resource
+$[# {install_line registration} f"teal{    module.${.method registration} = function(key: string, description?: any): res_types.Resource
         return make_registered(key, "${.description_type registration}", "${.object_type registration}", description)
     end}"]
 $;{Fn([{_prefix: String, _analysis: {teal: {registrations: List({method: String, description_type: String, object_type: String})}}}], String). Renders the Teal registered-resource installer.}
 $[# {render data}
   [# registrations {.registrations {.teal {._analysis data}}}]
-  f"{-- ${._prefix data}
+  f"teal{-- ${._prefix data}
 -- Installs the registered-resource constructors of the description structs annotated
 -- WBE_RECIPE_REGISTRATION(<method>, <RendObjectType>). Their declarations live in res_types.
 

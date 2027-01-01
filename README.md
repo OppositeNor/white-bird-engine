@@ -70,7 +70,7 @@ Updating the environment resolves the older Conda `libstdc++.so.6` mismatch with
 
 The build script builds the local `wbe-utils-model-compiler` and pyktx bindings automatically; no separate package
 installation is needed. Keep the environment activated when running `build.py`, `./build-debug`, or `validation.py`.
-Code generation uses Lamlet. Its source is the pinned `dependencies/lamlet` submodule; its 0.4.5 extension is built
+Code generation uses Lamlet. Its source is the pinned `dependencies/lamlet` submodule; its 0.4.6 extension is built
 when the environment is created or updated and needs a Rust toolchain with Cargo, which the package manager command above
 installs on Linux and rustup installs on Windows.
 Templates live in `templates/*.lam` and shared generation helpers live in `templates/common/*.lam`. Each template

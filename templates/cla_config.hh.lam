@@ -17,13 +17,13 @@ $[Import* std]
 $[Import* reflection]
 $[Import* codegen]
 $;{Fn([{name: String}, String], String). Renders one boost::program_options option line for a field and its class.}
-$[# {option field class_name} f"{            ("${.name field}", boost::program_options::value<decltype($class_name::${.name field})>(), "Override ${.name field}.")}"]
+$[# {option field class_name} f"cpp{            ("${.name field}", boost::program_options::value<decltype($class_name::${.name field})>(), "Override ${.name field}.")}"]
 $;{Fn([{name: String}], String). Renders the assignment of one parsed option to its field.}
-$[# {apply field} f"{        if (p_arguments.contains("${.name field}")) {
+$[# {apply field} f"cpp{        if (p_arguments.contains("${.name field}")) {
             p_target.${.name field} = p_arguments["${.name field}"].as<decltype(p_target.${.name field})>();
         }}"]
 $;{Fn([{name: String, fields: List({name: String})}], String). Renders the CLAConfig specialization for one command-line configuration class.}
-$[# {class_block cpp_class} f"{template <>
+$[# {class_block cpp_class} f"cpp{template <>
 class CLAConfig<${.name cpp_class}> {
 public:
     static void add_options(boost::program_options::options_description& p_options) {
@@ -40,7 +40,7 @@ ${join "\n" {map {.fields cpp_class} apply}}
 $;{Fn([{_prefix: String, metadata: {classes: List({attribute: List(String), name: String, in_header: String, fields: List({name: String, ...}), ...})}, cla_configs: List(String)}], String). Renders the command-line configuration header.}
 $[# {render data}
   [# classes {selectedItems {.classes {.metadata data}} {.cla_configs data}}]
-  f"{// ${._prefix data}
+  f"cpp{// ${._prefix data}
 #ifndef WBE_FILE_CLA_CONFIG_GEN_HH
 #define WBE_FILE_CLA_CONFIG_GEN_HH
 

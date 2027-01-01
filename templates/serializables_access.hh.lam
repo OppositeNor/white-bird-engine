@@ -17,11 +17,11 @@ $[Import* std]
 $[Import* reflection]
 $[Import* codegen]
 $;{Fn([{name: String}], String). Renders one field name in list_fields.}
-$[# {field_name_line field} f"{            "${.name field}",}"]
+$[# {field_name_line field} f"cpp{            "${.name field}",}"]
 $;{Fn([List({name: String})], String). Renders all field names in list_fields.}
 $[# {field_name_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields field_name_line}}}}]
 $;{Fn([{name: String}], String). Renders the mutable get_field branch for one field.}
-$[# {field_access field} f"{        if (p_name == "${.name field}") {
+$[# {field_access field} f"cpp{        if (p_name == "${.name field}") {
             if constexpr (std::same_as<T, decltype(SerializableType::${.name field})>) {
                 return p_serializable.${.name field};
             } else {
@@ -31,7 +31,7 @@ $[# {field_access field} f"{        if (p_name == "${.name field}") {
 $;{Fn([List({name: String})], String). Renders all mutable get_field branches.}
 $[# {field_access_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields field_access}}}}]
 $;{Fn([{name: String}], String). Renders the const get_field branch for one field.}
-$[# {field_const field} f"{        if (p_name == "${.name field}") {
+$[# {field_const field} f"cpp{        if (p_name == "${.name field}") {
             if constexpr (std::same_as<T, decltype(SerializableType::${.name field})>) {
                 return p_serializable.${.name field};
             } else {
@@ -41,7 +41,7 @@ $[# {field_const field} f"{        if (p_name == "${.name field}") {
 $;{Fn([List({name: String})], String). Renders all const get_field branches.}
 $[# {field_const_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields field_const}}}}]
 $;{Fn([{name: String}], String). Renders the get_pointer_to_member branch for one field.}
-$[# {field_pointer field} f"{        if (p_name == "${.name field}") {
+$[# {field_pointer field} f"cpp{        if (p_name == "${.name field}") {
             if constexpr (std::same_as<T, decltype(SerializableType::${.name field})>) {
                 return &SerializableType::${.name field};
             } else {
@@ -51,7 +51,7 @@ $[# {field_pointer field} f"{        if (p_name == "${.name field}") {
 $;{Fn([List({name: String})], String). Renders all get_pointer_to_member branches.}
 $[# {field_pointer_lines fields} {!if {isEmpty fields} "" {++ "\n" {join "\n" {map fields field_pointer}}}}]
 $;{Fn([{name: String, fields: List({name: String})}], String). Renders the SerializableAccess specialization for one class.}
-$[# {class_block cpp_class} f"{/**
+$[# {class_block cpp_class} f"cpp{/**
  * @class SerializableAccess<${.name cpp_class}>
  * @brief Accessor for ${.name cpp_class}.
  */
@@ -116,7 +116,7 @@ public:
 $;{Fn([{_prefix: String, metadata: {classes: List({attribute: List(String), name: String, in_header: String, fields: List({name: String, ...}), ...})}, static_serializables: List(String)}], String). Renders the serializable field-access header.}
 $[# {render data}
   [# classes {selectedItems {.classes {.metadata data}} {.static_serializables data}}]
-  f"{// ${._prefix data}
+  f"cpp{// ${._prefix data}
 #ifndef WBE_FILE_SERIALIZABLES_ACCESS_GEN_HH
 #define WBE_FILE_SERIALIZABLES_ACCESS_GEN_HH
 

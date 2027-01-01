@@ -30,11 +30,11 @@ $[# {relative_path project path}
   [# parts {append up down}]
   {!if {isEmpty parts} "." {join "/" parts}}]
 $;{Fn([String], String). Renders one include directory entry.}
-$[# {directory_line directory} f"{        "$directory",}"]
+$[# {directory_line directory} f"lua{        "$directory",}"]
 $;{Fn([{_prefix: String, include_dirs: List(String), project_dir: String}], String). Renders the Teal language-server configuration.}
 $[# {render data}
   [# directories {unique {map {.include_dirs data} {^ {directory} {relative_path {.project_dir data} directory}}}}]
-  f"{-- ${._prefix data}
+  f"lua{-- ${._prefix data}
 -- Teal language server settings for the last built target: the module roots the ACP resolves script requires against
 -- (see ACPCompilerScript), including that target's generated declarations. The ACP sets the Lua target it generates
 -- for itself, so it is not configured here. The language server requires paths relative to the repository root.

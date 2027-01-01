@@ -16,10 +16,10 @@ limitations under the License.
 $[Import* std]
 $;{Fn([String, String], String). Renders the CMake source declaration for one test executable source or glob.}
 $[# {source_line exe_name source} {!if {endsWith source "/*"}
-    {++ f"{file(GLOB TEST_SOURCES_${str exe_name}_DIRECTORY CONFIGURE_DEPENDS "$${CMAKE_CURRENT_SOURCE_DIR}/$source")}" {++ "\n" f"{list(APPEND TEST_SOURCES_$exe_name $${TEST_SOURCES_${str exe_name}_DIRECTORY})}"}}
-    f"{list(APPEND TEST_SOURCES_${str exe_name} $source)}"}]
+    {++ f"cmake{file(GLOB TEST_SOURCES_${str exe_name}_DIRECTORY CONFIGURE_DEPENDS "$${CMAKE_CURRENT_SOURCE_DIR}/$source")}" {++ "\n" f"cmake{list(APPEND TEST_SOURCES_$exe_name $${TEST_SOURCES_${str exe_name}_DIRECTORY})}"}}
+    f"cmake{list(APPEND TEST_SOURCES_${str exe_name} $source)}"}]
 $;{Fn([{name: String, sources: List(String)}], String). Renders the CMake executable, link, and rpath block for one test executable.}
-$[# {exe_block exe} f"{set(TEST_SOURCES_${.name exe})
+$[# {exe_block exe} f"cmake{set(TEST_SOURCES_${.name exe})
 ${join "\n" {map {.sources exe} {^ {source} {source_line {.name exe} source}}}}
 
 add_executable($${TEST_NAME}_${.name exe}
@@ -40,9 +40,8 @@ if (WBE_USE_RPATH_LIBRARY)
 endif()
 }"]
 $;{Fn([{_prefix: String, name: String, exes: List({name: String, sources: List(String)})}], String). Renders the test executable CMake file.}
-$[# {render data} f"{# ${._prefix data}
+$[# {render data} f"cmake{# ${._prefix data}
 
 set(TEST_NAME ${.name data})
 
-${join "\n" {map {.exes data} exe_block}}
-}"]
+${join "\n" {map {.exes data} exe_block}}}"]

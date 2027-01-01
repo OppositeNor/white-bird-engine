@@ -17,7 +17,7 @@ $[Import* std]
 $[Import* reflection]
 $[Import* codegen]
 $;{Fn([{name: String}], String). Renders the serialize and deserialize definitions for one serializable class.}
-$[# {serializable_block cpp_class} {++ "\n" f"{void ${.name cpp_class}::serialize(DataValue& p_data) const {
+$[# {serializable_block cpp_class} {++ "\n" f"cpp{void ${.name cpp_class}::serialize(DataValue& p_data) const {
     SerializableSD<${.name cpp_class}>::serialize(p_data, *this);
 }
 void ${.name cpp_class}::deserialize(const DataValue& p_data) {
@@ -27,7 +27,7 @@ void ${.name cpp_class}::deserialize(const DataValue& p_data) {
 $;{Fn([{_prefix: String, metadata: {classes: List({attribute: List(String), name: String, in_header: String, ...})}, serializables: List(String)}], String). Renders the serializable implementation source.}
 $[# {render data}
   [# classes {selectedItems {.classes {.metadata data}} {.serializables data}}]
-  f"{// ${._prefix data}
+  f"cpp{// ${._prefix data}
 
 ${includes {map classes .in_header}}
 #include "generated/serializables_sd.gen.hh"

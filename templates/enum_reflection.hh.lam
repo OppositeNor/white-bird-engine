@@ -17,19 +17,19 @@ $[Import* std]
 $[Import* reflection]
 $[Import* codegen]
 $;{Fn([{qualified_name: String}, String], String). Renders the error for a duplicate enum name or alias.}
-$[# {duplicate_error enum name} f"{#error "${.qualified_name enum}: the name or alias '$name' is declared more than once.
+$[# {duplicate_error enum name} f"cpp{#error "${.qualified_name enum}: the name or alias '$name' is declared more than once.
 }"]
 $;{Fn([{qualified_name: String, values: List({name: String})}], String). Renders the error for a reflected enum without enumerators.}
-$[# {empty_values_error enum} {!if {isEmpty {.values enum}} f"{#error "${.qualified_name enum} is a WBE_REFLECT_ENUM but declares no enumerators.
+$[# {empty_values_error enum} {!if {isEmpty {.values enum}} f"cpp{#error "${.qualified_name enum} is a WBE_REFLECT_ENUM but declares no enumerators.
 }" ""}]
 $;{Fn([{qualified_name: String, values: List({name: String}), names: List({value: String, name: String}), duplicate_names: List(String)}], String). Renders all generated errors for one reflected enum.}
 $[# {enum_errors enum} {++ {concat {map {.duplicate_names enum} {^ {name} {duplicate_error enum name}}}} {empty_values_error enum}}]
 $;{Fn([{qualified_name: String}, {name: String}], String). Renders one ENUMERATORS entry.}
-$[# {enumerator_line enum value} f"{        {"${.name value}", ::${.qualified_name enum}::${.name value}},}"]
+$[# {enumerator_line enum value} f"cpp{        {"${.name value}", ::${.qualified_name enum}::${.name value}},}"]
 $;{Fn([{qualified_name: String}, {value: String, name: String}], String). Renders one NAMES entry.}
-$[# {name_line enum name} f"{        {"${.name name}", ::${.qualified_name enum}::${.value name}},}"]
+$[# {name_line enum name} f"cpp{        {"${.name name}", ::${.qualified_name enum}::${.value name}},}"]
 $;{Fn([{qualified_name: String, values: List({name: String}), names: List({value: String, name: String}), duplicate_names: List(String)}], String). Renders one EnumReflection specialization.}
-$[# {enum_block enum} f"{${enum_errors enum}template <>
+$[# {enum_block enum} f"cpp{${enum_errors enum}template <>
 struct EnumReflection<::${.qualified_name enum}>
     : EnumReflectionBase<::${.qualified_name enum}, EnumReflection<::${.qualified_name enum}>> {
     static constexpr std::string_view TYPE_NAME = "${.qualified_name enum}";
@@ -64,7 +64,7 @@ $[# {render data}
   [# enums {selectedItems {.enums meta} {.reflected_enums data}}]
   [# headers {unique {map enums .in_header}}]
   [# infos {map enums enumInfo}]
-  f"{// ${._prefix data}
+  f"cpp{// ${._prefix data}
 #ifndef WBE_FILE_ENUM_REFLECTION_GEN_HH
 #define WBE_FILE_ENUM_REFLECTION_GEN_HH
 

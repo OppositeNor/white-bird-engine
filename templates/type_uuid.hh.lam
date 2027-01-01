@@ -16,7 +16,7 @@ limitations under the License.
 $[Import* std]
 $[Import* reflection]
 $;{Fn([{name: String}], String). Renders the TypeUUID specialization for one class.}
-$[# {type_block type} f"{/**
+$[# {type_block type} f"cpp{/**
  * @class TypeUUID<${.name type}>
  * @brief Type UUID of <${.name type}>
  */
@@ -29,14 +29,14 @@ struct TypeUUID<${.name type}> {
 };
 }"]
 $;{Fn([{name: String, aliases: List(String)}, String], String). Renders one TypeUUIDManager name registration.}
-$[# {registration type name} f"{        register_type_name("$name", TypeUUID<${.name type}>::UUID);}"]
+$[# {registration type name} f"cpp{        register_type_name("$name", TypeUUID<${.name type}>::UUID);}"]
 $;{Fn([List({name: String, aliases: List(String)})], String). Renders all TypeUUIDManager name registrations.}
 $[# {typeRegistrations classes}
   {join "\n" {flatten {map classes {^ {type} {map {cons {.name type} {.aliases type}} {^ {name} {registration type name}}}}}}}]
 $;{Fn([{_prefix: String, metadata: {classes: List({name: String, in_header: String, aliases: List(String), ...})}}], String). Renders the type UUID header.}
 $[# {render data}
   [# meta {.metadata data}]
-  f"{// ${._prefix data}
+  f"cpp{// ${._prefix data}
 #ifndef WBE_FILE_TYPE_UUID_GEN_HH
 #define WBE_FILE_TYPE_UUID_GEN_HH
 

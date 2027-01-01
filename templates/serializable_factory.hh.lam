@@ -17,11 +17,11 @@ $[Import* std]
 $[Import* reflection]
 $[Import* codegen]
 $;{Fn([{name: String, aliases: List(String), index: Int}, String], String). Renders one factory name or alias registration.}
-$[# {register_line cpp_class name} f"{        register_serializable_name("$name", ${.index cpp_class});}"]
+$[# {register_line cpp_class name} f"cpp{        register_serializable_name("$name", ${.index cpp_class});}"]
 $;{Fn([{name: String, aliases: List(String), index: Int}], String). Renders the registrations for a class name and its aliases.}
 $[# {register_lines cpp_class} {join "\n" {map {cons {.name cpp_class} {.aliases cpp_class}} {^ {name} {register_line cpp_class name}}}}]
 $;{Fn([{name: String, aliases: List(String), index: Int}], String). Renders the unique-object factory switch case for one class.}
-$[# {unique_case cpp_class} f"{        case ${.index cpp_class}:
+$[# {unique_case cpp_class} f"cpp{        case ${.index cpp_class}:
             if constexpr (SERIALIZABLE_FACTORY_CAN_RETURN_SERIALIZABLE_BASE<${.name cpp_class}> &&
                           SERIALIZABLE_FACTORY_DESERIALIZABLE_FROM_PARSER<${.name cpp_class}>) {
                 return create_serializable_object_impl<${.name cpp_class}>(p_data);
@@ -30,7 +30,7 @@ $[# {unique_case cpp_class} f"{        case ${.index cpp_class}:
                                          "' cannot be returned as Serializable or does not support this parser data type.");
             }}"]
 $;{Fn([{name: String, aliases: List(String), index: Int}], String). Renders the reference-counted factory switch case for one class.}
-$[# {ref_case cpp_class} f"{        case ${.index cpp_class}:
+$[# {ref_case cpp_class} f"cpp{        case ${.index cpp_class}:
             if constexpr (SERIALIZABLE_FACTORY_CAN_RETURN_SERIALIZABLE_BASE<${.name cpp_class}> &&
                           SERIALIZABLE_FACTORY_DESERIALIZABLE_FROM_PARSER<${.name cpp_class}>) {
                 return create_serializable_object_ref_impl<${.name cpp_class}>(p_data);
@@ -39,7 +39,7 @@ $[# {ref_case cpp_class} f"{        case ${.index cpp_class}:
                                          "' cannot be returned as Serializable or does not support this parser data type.");
             }}"]
 $;{Fn([{name: String, aliases: List(String), index: Int}], String). Renders the in-place factory switch case for one class.}
-$[# {in_place_case cpp_class} f"{        case ${.index cpp_class}:
+$[# {in_place_case cpp_class} f"cpp{        case ${.index cpp_class}:
             if constexpr (SERIALIZABLE_FACTORY_CAN_RETURN_SERIALIZABLE_BASE<${.name cpp_class}> &&
                           SERIALIZABLE_FACTORY_DESERIALIZABLE_FROM_PARSER<${.name cpp_class}>) {
                 return create_serializable_object_in_place_impl<${.name cpp_class}>(p_data, p_memory);
@@ -53,7 +53,7 @@ $[# {render data}
   [# indexedClasses {indexed {.classes {.metadata data}}}]
   [# factorySource {filter indexedClasses {^ {pair} {!and {hasCategory {.attribute {.second pair}} {.serializables data}} {not {= {.name {.second pair}} "Serializable"}}}}}]
   [# classes {map factorySource {^ {pair} {. name {.name {.second pair}} aliases {.aliases {.second pair}} index {.first pair}}}}]
-  f"{// ${._prefix data}
+  f"cpp{// ${._prefix data}
 #ifndef WBE_FILE_SERIALIZABLE_FACTORY_GEN_HH
 #define WBE_FILE_SERIALIZABLE_FACTORY_GEN_HH
 

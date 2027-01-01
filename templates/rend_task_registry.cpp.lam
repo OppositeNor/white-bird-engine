@@ -17,14 +17,14 @@ $[Import* std]
 $[Import* reflection]
 $[Import* codegen]
 $;{Fn([String], String). Renders one generated #error directive.}
-$[# {error_line message} f"{#error "$message"
+$[# {error_line message} f"cpp{#error "$message"
 }"]
 $;{Fn([{errors: List(String)}], String). Renders the generated validation errors.}
 $[# {error_block data} {++ "\n" {concat {map {.errors data} error_line}}}]
 $;{Fn([String], String). Renders one REND_TASK_TYPE_NAMES entry.}
-$[# {type_name_line name} f"{    "$name",}"]
+$[# {type_name_line name} f"cpp{    "$name",}"]
 $;{Fn([{name: String}, String], String). Renders one REND_TASK_TYPES entry for a task type name.}
-$[# {dispatch_entry task name} f"{    {.name = "$name",
+$[# {dispatch_entry task name} f"cpp{    {.name = "$name",
         .make_factory = &make_rend_task_factory<${.name task}>,
         .add_task = &add_rend_task<${.name task}>,
         .prepare_task = &prepare_rend_task<${.name task}>},}"]
@@ -50,7 +50,7 @@ $[# {render data}
   [# registry {taskRegistry {selectedItems {.classes {.metadata data}} {.rend_tasks data}}}]
   [# dispatchLines {join "\n" {map {.tasks registry} {^ {task} {join "\n" {map {.all_names task} {^ {name} {dispatch_entry task name}}}}}}}]
   [# typeNameLines {map {.names registry} type_name_line}]
-  f"{// ${._prefix data}
+  f"cpp{// ${._prefix data}
 #include "function/rend_vk/rend_task_registry_vk.hh"
 ${includes {map {.tasks registry} .in_header}}
 #include "core/memory/unique.hh"
